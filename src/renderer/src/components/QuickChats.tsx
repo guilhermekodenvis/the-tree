@@ -3,10 +3,12 @@
 // trabalho. Por baixo, são conversas do "projeto" interno QUICK_PROJECT_ID, então
 // têm o mesmo chat das conversas de projeto (modelo, bypass, skills globais, anexos).
 import { useEffect, useRef, useState } from 'react'
-import { AGENTS, agentName } from '../../../shared/agents'
+import { agentName } from '../../../shared/agents'
 import { QUICK_PROJECT_ID, type AgentId, type Conversation } from '../../../shared/types'
 import type { ConversationsState } from '../hooks/useConversations'
+import { refreshAgentStatus, useReadyAgents } from '../hooks/useReadyAgents'
 import { ChatView } from './ChatView'
+import { NewAgentMenu } from './NewAgentMenu'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 
@@ -24,10 +26,14 @@ interface ListProps {
 /** Seção "Chats rápidos" do menu lateral. */
 export function QuickChatList({ state, active, collapsed, onOpen }: ListProps) {
   const [menu, setMenu] = useState(false)
+  const anchor = useRef<HTMLDivElement>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
 
   useEffect(() => state.loadList(QUICK_PROJECT_ID), [state.loadList])
+  // Confere as contas já ao abrir o app (o ChatGPT leva uns 15 s), para os menus de
+  // novo agente não ficarem esperando no primeiro clique.
+  useEffect(() => void refreshAgentStatus(), [])
 
   const list = state.listOf(QUICK_PROJECT_ID) ?? []
   const selected = state.selectedOf(QUICK_PROJECT_ID)
@@ -43,7 +49,7 @@ export function QuickChatList({ state, active, collapsed, onOpen }: ListProps) {
       <hr className="nav__divider" />
       <div className="quick__header">
         <span className="quick__label">Chats rápidos</span>
-        <div className="popover-anchor">
+        <div className="popover-anchor" ref={anchor}>
           <IconButton
             icon="add"
             label="Novo chat rápido"
@@ -52,7 +58,13 @@ export function QuickChatList({ state, active, collapsed, onOpen }: ListProps) {
             onClick={() => setMenu((open) => !open)}
           />
           {menu && (
-            <AgentMenu onPick={(agent) => void create(agent)} onClose={() => setMenu(false)} />
+            <NewAgentMenu
+              anchor={anchor}
+              align="start"
+              title="Novo chat rápido com"
+              onPick={(agent) => void create(agent)}
+              onClose={() => setMenu(false)}
+            />
           )}
         </div>
       </div>
@@ -159,48 +171,9 @@ function QuickItem(props: {
   )
 }
 
-function AgentMenu({ onPick, onClose }: { onPick(agent: AgentId): void; onClose(): void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const onPointer = (event: PointerEvent): void => {
-      if (!ref.current?.parentElement?.contains(event.target as Node)) onClose()
-    }
-    const onKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    ref.current?.querySelector('button')?.focus()
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [onClose])
-
-  return (
-    <div className="popover quick__menu" role="menu" ref={ref}>
-      <p className="popover__title">Novo chat rápido com</p>
-      {AGENTS.map((agent) => (
-        <button
-          key={agent.id}
-          type="button"
-          role="menuitem"
-          className="popover__item"
-          onClick={() => onPick(agent.id)}
-        >
-          <span className={`dot dot--${agent.id}`} />
-          <span className="card__body">
-            <span className="popover__item-name">{agent.name}</span>
-            <span className="text-caption">{agent.tool}</span>
-          </span>
-        </button>
-      ))}
-    </div>
-  )
-}
-
 /** Área de trabalho de um chat rápido. */
 export function QuickChatScreen({ state }: { state: ConversationsState }) {
+  const agents = useReadyAgents()
   const list = state.listOf(QUICK_PROJECT_ID)
   const selected = state.selectedOf(QUICK_PROJECT_ID)
   const conversation = list?.find((c) => c.id === selected) ?? null
@@ -215,8 +188,13 @@ export function QuickChatScreen({ state }: { state: ConversationsState }) {
         <Icon name="chat" className="empty-state__icon" />
         <p className="empty-state__title">Nenhum chat rápido aberto</p>
         <p>Converse fora dos projetos, para tirar uma dúvida ou fazer uma tarefa rápida.</p>
+        {agents?.length === 0 && (
+          <p className="text-caption">
+            Nenhum modelo conectado. Conecte o Claude ou o ChatGPT em Modelos de IA.
+          </p>
+        )}
         <div className="screen__actions empty-state__action">
-          {AGENTS.map((agent) => (
+          {agents?.map((agent) => (
             <Button
               key={agent.id}
               icon="add"

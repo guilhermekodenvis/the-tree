@@ -1,8 +1,8 @@
 // Lista de agentes (conversas) do projeto, na lateral da aba "Agentes".
 // Cada item pode ser renomeado, excluído e arrastado para outra posição.
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { AGENTS } from '../../../shared/agents'
 import type { AgentId, Conversation } from '../../../shared/types'
+import { NewAgentMenu } from './NewAgentMenu'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 
@@ -22,6 +22,7 @@ interface Props {
 export function AgentList(props: Props) {
   const { conversations, selected, error, onCreate, onMove, onManageGeminiKey } = props
   const [menuOpen, setMenuOpen] = useState(false)
+  const anchor = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<string | null>(null)
   const [dropIndex, setDropIndex] = useState<number | null>(null)
 
@@ -40,7 +41,7 @@ export function AgentList(props: Props) {
     <nav className="split__side" aria-label="Agentes do projeto">
       <div className="split__side-header">
         <span>Agentes</span>
-        <div className="popover-anchor">
+        <div className="popover-anchor" ref={anchor}>
           <IconButton
             icon="add"
             label="Novo agente"
@@ -50,15 +51,30 @@ export function AgentList(props: Props) {
           />
           {menuOpen && (
             <NewAgentMenu
+              anchor={anchor}
+              align="start"
+              title="Novo agente"
               onPick={(agent) => {
                 setMenuOpen(false)
                 onCreate(agent)
               }}
-              onManageGeminiKey={() => {
-                setMenuOpen(false)
-                onManageGeminiKey()
-              }}
               onClose={() => setMenuOpen(false)}
+              footer={
+                <>
+                  <hr className="popover__divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="popover__item"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onManageGeminiKey()
+                    }}
+                  >
+                    <span className="text-caption">Chave do Gemini…</span>
+                  </button>
+                </>
+              }
             />
           )}
         </div>
@@ -240,59 +256,5 @@ function AgentItem(props: ItemProps) {
         <IconButton icon="delete" label={`Excluir ${conversation.name}`} danger onClick={() => setMode('confirm')} />
       </span>
     </li>
-  )
-}
-
-function NewAgentMenu({
-  onPick,
-  onManageGeminiKey,
-  onClose
-}: {
-  onPick(agent: AgentId): void
-  onManageGeminiKey(): void
-  onClose(): void
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-
-  // Fecha ao clicar fora ou apertar Esc.
-  useEffect(() => {
-    const onPointer = (event: PointerEvent): void => {
-      if (!ref.current?.parentElement?.contains(event.target as Node)) onClose()
-    }
-    const onKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    ref.current?.querySelector('button')?.focus()
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [onClose])
-
-  return (
-    <div className="popover" role="menu" ref={ref}>
-      <p className="popover__title">Novo agente</p>
-      {AGENTS.map((agent) => (
-        <button
-          key={agent.id}
-          type="button"
-          role="menuitem"
-          className="popover__item"
-          onClick={() => onPick(agent.id)}
-        >
-          <span className={`dot dot--${agent.id}`} />
-          <span className="card__body">
-            <span className="popover__item-name">{agent.name}</span>
-            <span className="text-caption">{agent.tool}</span>
-          </span>
-        </button>
-      ))}
-      <hr className="popover__divider" />
-      <button type="button" role="menuitem" className="popover__item" onClick={onManageGeminiKey}>
-        <span className="text-caption">Chave do Gemini…</span>
-      </button>
-    </div>
   )
 }

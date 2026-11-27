@@ -6,6 +6,7 @@
 // O Gemini não aparece aqui (decisão do dono); a chave dele continua na aba Agentes.
 import { useCallback, useEffect, useState } from 'react'
 import type { AccountStatus } from '../../../shared/types'
+import { updateAgentStatus } from '../hooks/useReadyAgents'
 import { messageOf } from '../lib/errors'
 import { ConnectionsPage, type AddedItem, type NewItem } from './connections/ConnectionsPage'
 import { Button } from './ui/Button'
@@ -32,7 +33,10 @@ export function ModelsScreen() {
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
-    setAccounts(await window.api.accounts.status())
+    const status = await window.api.accounts.status()
+    setAccounts(status)
+    // Conectar ou remover aqui muda quais agentes aparecem nos menus de novo agente.
+    updateAgentStatus(status)
   }, [])
 
   useEffect(() => {

@@ -127,6 +127,16 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   `components/ui/Logo.tsx`, cores em tokens `--color-brand-*`.
 - **O Gemini saiu das telas de conexão** (pedido do dono). A chave dele continua na aba
   Agentes do projeto ("Chave do Gemini…").
+- **Menus de novo agente só listam agentes prontos** (pedido do dono, v1.2): conta
+  conectada (Claude, ChatGPT) ou chave salva (Gemini). Vale para "Novo agente", "Novo
+  chat rápido", a tela vazia do chat rápido e o passo de agente das automações (que
+  mantém o agente já escolhido no passo). O status fica em `hooks/useReadyAgents.ts`,
+  lido ao abrir o app e conferido de novo ao abrir um menu (no máximo 1 vez por minuto,
+  porque o Codex leva uns 15 s); conta que não deu para conferir continua aparecendo.
+  "Chave do Gemini…" segue no menu da aba Agentes, como o caminho para ligar o Gemini.
+- Menus suspensos dentro de painéis com rolagem usam `ui/FloatingMenu.tsx` (desenhado
+  no `<body>`, posição medida do botão): o menu lateral e a lista de agentes cortavam
+  o menu pela borda.
 
 ### Modelos de IA
 

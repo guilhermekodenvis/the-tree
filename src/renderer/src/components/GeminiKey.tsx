@@ -2,6 +2,7 @@
 // A chave é digitada aqui e vai direto para o processo principal, que a guarda
 // criptografada. A interface nunca a recebe de volta: só sabe se ela existe.
 import { useCallback, useEffect, useState } from 'react'
+import { updateAgentStatus } from '../hooks/useReadyAgents'
 import { messageOf } from '../lib/errors'
 import { Button } from './ui/Button'
 
@@ -18,7 +19,13 @@ export function useGeminiKey(): GeminiKeyState {
   const refresh = useCallback(() => {
     window.api.settings.geminiKey
       .has()
-      .then(setConfigured)
+      .then((has) => {
+        setConfigured(has)
+        // Com chave, o Gemini passa a aparecer nos menus de novo agente (e some sem ela).
+        updateAgentStatus([
+          { id: 'gemini', connected: has, detail: has ? 'Chave de API salva' : null }
+        ])
+      })
       .catch(() => setConfigured(false))
   }, [])
   useEffect(refresh, [refresh])

@@ -1150,6 +1150,15 @@ button.group__title:hover {
   box-shadow: var(--shadow-flyout);
 }
 
+/* Menu fora do painel (FloatingMenu): a posição vem do botão, medida na hora. A margem
+   de cima é o espaço até o botão e também a folga até a borda da janela. */
+.popover--floating {
+  position: fixed;
+  right: auto;
+  margin-top: var(--space-1);
+  max-width: calc(100vw - 2 * var(--space-1));
+}
+
 .popover__title {
   padding: var(--space-2) var(--space-3) var(--space-1);
   color: var(--color-text-secondary);
@@ -2607,11 +2616,6 @@ button.group__title:hover {
 .nav--collapsed .quick__header {
   justify-content: center;
   padding-left: 0;
-}
-
-.quick__menu {
-  left: 0;
-  right: auto;
 }
 
 .quick__list {

@@ -76,8 +76,8 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
               {list && list.length > 0 ? 'Escolha um agente na lista' : 'Nenhum agente neste projeto'}
             </p>
             <p>
-              Cada agente é uma conversa separada com o Claude, o ChatGPT ou o Gemini. Crie quantos
-              quiser pelo + da lista.
+              Cada agente é uma conversa separada com um dos modelos de IA conectados. Crie
+              quantos quiser pelo + da lista.
             </p>
           </div>
         ) : (

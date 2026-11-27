@@ -18,6 +18,7 @@ import {
   type VarType
 } from '../../../../shared/automation'
 import type { AgentId, Skill } from '../../../../shared/types'
+import { useReadyAgents } from '../../hooks/useReadyAgents'
 import { IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { CodeField } from './CodeField'
@@ -489,6 +490,7 @@ function AgentFields({
     window.api.skills.available(projectId).then(setSkills, () => setSkills([]))
   }, [projectId])
   const info = agentInfo(step.agent)
+  const ready = useReadyAgents()
 
   return (
     <>
@@ -503,7 +505,8 @@ function AgentFields({
               onChange({ ...step, agent, model: settings.model, effort: settings.effort })
             }}
           >
-            {AGENTS.map((a) => (
+            {/* Só os agentes prontos, mais o que o passo já usa (para não trocar sozinho). */}
+            {AGENTS.filter((a) => a.id === step.agent || ready?.includes(a)).map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
