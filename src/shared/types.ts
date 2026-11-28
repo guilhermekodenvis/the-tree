@@ -8,6 +8,7 @@ import type {
   RunSummary
 } from './automation'
 import type { McpDraft, McpServerInfo, McpTestResult } from './mcp'
+import type { Board } from './board'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
 
@@ -361,6 +362,30 @@ export interface TreeApi {
     disconnectTool(id: ToolConnectorId): Promise<ToolConnectorStatus>
     /** Faz um uso de teste; devolve o que deu certo, em português. */
     testTool(id: ToolConnectorId): Promise<string>
+  }
+  boards: {
+    // Quadro de atividades do projeto (aba Atividades). Toda ação devolve o quadro
+    // inteiro como ficou. Chats rápidos não têm quadro.
+    /** O quadro do projeto; sem quadro ainda, o padrão (A fazer, Fazendo, Testes, Concluído). */
+    get(projectId: string): Promise<Board>
+    addColumn(projectId: string, name: string): Promise<Board>
+    renameColumn(projectId: string, columnId: string, name: string): Promise<Board>
+    /** Põe a coluna na posição `toIndex` (0 = primeira). */
+    moveColumn(projectId: string, columnId: string, toIndex: number): Promise<Board>
+    /** Exclui a coluna; com cards, `moveCardsTo` é a coluna para onde eles vão. */
+    removeColumn(projectId: string, columnId: string, moveCardsTo: string | null): Promise<Board>
+    /** Cria um card no fim da coluna. */
+    addCard(projectId: string, columnId: string, title: string): Promise<Board>
+    updateCard(
+      projectId: string,
+      cardId: string,
+      change: { title?: string; description?: string }
+    ): Promise<Board>
+    /** Põe o card na posição `toIndex` da coluna (mesma coluna = só reordena). */
+    moveCard(projectId: string, cardId: string, columnId: string, toIndex: number): Promise<Board>
+    removeCard(projectId: string, cardId: string): Promise<Board>
+    /** O quadro mudou sem ser pela tela (automação ou agente). */
+    onChanged(listener: (projectId: string) => void): () => void
   }
   mcp: {
     /** MCPs cadastrados no The Tree. Valores secretos nunca vêm: só se estão guardados. */

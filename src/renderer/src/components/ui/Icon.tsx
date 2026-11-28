@@ -40,6 +40,8 @@ export type IconName =
   | 'fit'
   | 'sparkle'
   | 'settings'
+  | 'board'
+  | 'more'
 
 const paths: Record<IconName, ReactNode> = {
   folder: (
@@ -101,6 +103,12 @@ const paths: Record<IconName, ReactNode> = {
   settings: (
     <path d="M2.75 4.75h5.5M11.75 4.75h1.5M2.75 11.25h1.5M7.75 11.25h5.5M10 6.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5ZM6 13a1.75 1.75 0 1 0 0-3.5A1.75 1.75 0 0 0 6 13Z" />
   ),
+  // Quadro com três colunas de alturas diferentes: o kanban da aba Atividades.
+  board: (
+    <path d="M2.75 3.75c0-.55.45-1 1-1h8.5c.55 0 1 .45 1 1v8.5c0 .55-.45 1-1 1h-8.5c-.55 0-1-.45-1-1v-8.5ZM5 5v5.5M8 5v3.5M11 5v6" />
+  ),
+  // Três pontos: abre o menu de uma coluna.
+  more: <path d="M3.75 8h.01M8 8h.01M12.25 8h.01" strokeWidth="2.2" />,
   tree: (
     <>
       <path d="M8 14.25V8.5M8 11 5.25 8.75M8 9.75l2.5-2" />

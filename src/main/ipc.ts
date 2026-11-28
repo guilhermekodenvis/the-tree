@@ -11,6 +11,7 @@ import type {
 import * as projects from './projects/store'
 import * as projectSettings from './projects/settings'
 import * as mcpStore from './mcp/store'
+import * as boards from './boards/store'
 import { testMcp } from './mcp/test'
 import * as files from './files/service'
 import * as watcher from './files/watcher'
@@ -51,6 +52,7 @@ export function registerIpc(hooks: Pick<EngineHooks, 'notify'>): {
     await skills.removeProject(id)
     await engine.removeProject(id)
     await projectSettings.remove(id)
+    await boards.remove(id)
   })
   /** Só projetos que existem: a tela não escolhe caminhos nem ids inventados. */
   const projectOf = async (id: unknown) => {
@@ -176,6 +178,47 @@ export function registerIpc(hooks: Pick<EngineHooks, 'notify'>): {
   })
   ipcMain.handle('connectors:testTool', (_e, id: unknown) =>
     toolId(id) === 'maps' ? mapsTools.test() : browserTools.test()
+  )
+
+  // Quadro de atividades. Só projetos que existem; o resto é conferido no serviço
+  // (coluna e card existem, textos limpos). Mudanças vindas da tela não voltam como
+  // aviso: a tela já recebe o quadro novo como resposta.
+  const boardOf = async (id: unknown): Promise<string> => (await projectOf(id)).id
+  const you = { kind: 'user' as const }
+  boards.setHooks({
+    changed: (projectId, by) => {
+      if (by.kind !== 'user') broadcast('boards:changed', projectId)
+    }
+  })
+  // (p = projeto, c = coluna, k = card; tudo chega como unknown e é conferido.)
+  ipcMain.handle('boards:get', async (_e, p: unknown) => boards.get(await boardOf(p)))
+  ipcMain.handle('boards:addColumn', async (_e, p: unknown, name: unknown) =>
+    boards.addColumn(await boardOf(p), name)
+  )
+  ipcMain.handle('boards:renameColumn', async (_e, p: unknown, c: unknown, name: unknown) =>
+    boards.renameColumn(await boardOf(p), c, name)
+  )
+  ipcMain.handle('boards:moveColumn', async (_e, p: unknown, c: unknown, toIndex: unknown) =>
+    boards.moveColumn(await boardOf(p), c, toIndex)
+  )
+  ipcMain.handle('boards:removeColumn', async (_e, p: unknown, c: unknown, moveTo: unknown) =>
+    boards.removeColumn(await boardOf(p), c, moveTo)
+  )
+  ipcMain.handle('boards:addCard', async (_e, p: unknown, c: unknown, title: unknown) => {
+    return (await boards.addCard(await boardOf(p), { columnId: c, title }, you)).board
+  })
+  ipcMain.handle('boards:updateCard', async (_e, p: unknown, k: unknown, change: unknown) => {
+    const { title, description } = (change && typeof change === 'object' ? change : {}) as {
+      title?: unknown
+      description?: unknown
+    }
+    return (await boards.updateCard(await boardOf(p), k, { title, description }, you)).board
+  })
+  ipcMain.handle('boards:moveCard', async (_e, p: unknown, k: unknown, c: unknown, at: unknown) => {
+    return (await boards.moveCard(await boardOf(p), k, c, at, you)).board
+  })
+  ipcMain.handle('boards:removeCard', async (_e, p: unknown, k: unknown) =>
+    boards.removeCard(await boardOf(p), k)
   )
 
   ipcMain.handle('mcp:list', () => mcpStore.list())

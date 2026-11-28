@@ -80,6 +80,24 @@ const api: TreeApi = {
     disconnectTool: (id) => ipcRenderer.invoke('connectors:disconnectTool', id),
     testTool: (id) => ipcRenderer.invoke('connectors:testTool', id)
   },
+  boards: {
+    get: (projectId) => ipcRenderer.invoke('boards:get', projectId),
+    addColumn: (projectId, name) => ipcRenderer.invoke('boards:addColumn', projectId, name),
+    renameColumn: (projectId, columnId, name) =>
+      ipcRenderer.invoke('boards:renameColumn', projectId, columnId, name),
+    moveColumn: (projectId, columnId, toIndex) =>
+      ipcRenderer.invoke('boards:moveColumn', projectId, columnId, toIndex),
+    removeColumn: (projectId, columnId, moveCardsTo) =>
+      ipcRenderer.invoke('boards:removeColumn', projectId, columnId, moveCardsTo),
+    addCard: (projectId, columnId, title) =>
+      ipcRenderer.invoke('boards:addCard', projectId, columnId, title),
+    updateCard: (projectId, cardId, change) =>
+      ipcRenderer.invoke('boards:updateCard', projectId, cardId, change),
+    moveCard: (projectId, cardId, columnId, toIndex) =>
+      ipcRenderer.invoke('boards:moveCard', projectId, cardId, columnId, toIndex),
+    removeCard: (projectId, cardId) => ipcRenderer.invoke('boards:removeCard', projectId, cardId),
+    onChanged: (listener) => listen<string>('boards:changed', listener)
+  },
   mcp: {
     list: () => ipcRenderer.invoke('mcp:list'),
     save: (draft) => ipcRenderer.invoke('mcp:save', draft),

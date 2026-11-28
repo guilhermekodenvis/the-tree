@@ -3132,3 +3132,260 @@ button.group__title:hover {
   margin: 0;
   padding-left: var(--space-5);
 }
+
+/* ---- Quadro de atividades (aba Atividades) ----------------------------------------- */
+.board-layout {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.board-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.board__notice {
+  margin: var(--space-3) var(--space-6) 0;
+}
+
+/* Colunas lado a lado; o quadro rola na horizontal e cada coluna na vertical. */
+.board {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) var(--space-6);
+  overflow: auto hidden;
+}
+
+.board-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: var(--size-board-column);
+  max-height: 100%;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-layer);
+}
+
+.board-column--dragging {
+  opacity: 0.4;
+}
+
+/* Linha vertical que mostra onde a coluna arrastada vai cair. */
+.board-column--drop-before::before,
+.board-column--drop-after::after {
+  content: '';
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  width: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+
+.board-column--drop-before::before {
+  left: calc(-1 * var(--space-2));
+}
+
+.board-column--drop-after::after {
+  right: calc(-1 * var(--space-2));
+}
+
+.board-column__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  cursor: grab;
+}
+
+.board-column__title {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  cursor: inherit;
+}
+
+.board-column__title:focus-visible {
+  outline: 2px solid var(--color-focus);
+}
+
+.board-column__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.board-column__count {
+  min-width: var(--space-6);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-subtle-hover);
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  text-align: center;
+}
+
+.board-column__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 var(--space-2) var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-card);
+}
+
+.board-column__cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  padding: var(--space-1) var(--space-2);
+  overflow-y: auto;
+}
+
+.board-column__add {
+  justify-content: flex-start;
+  margin: var(--space-1) var(--space-2) var(--space-2);
+  border-color: transparent;
+  background: transparent;
+}
+
+.board-column__new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+.board-column__new-input {
+  resize: none;
+}
+
+.board-new-column {
+  flex-shrink: 0;
+  width: var(--size-board-column);
+}
+
+.board-card {
+  position: relative;
+}
+
+.board-card--dragging {
+  opacity: 0.4;
+}
+
+/* Linha que mostra onde o card arrastado vai cair. */
+.board-card--drop-before::before,
+.board-card__drop-end {
+  content: '';
+  display: block;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+
+.board-card--drop-before::before {
+  position: absolute;
+  top: calc(-1 * var(--space-1) - 1px);
+  left: 0;
+  right: 0;
+}
+
+.board-card__open {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-card);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.board-card__open:hover {
+  border-color: var(--color-stroke-strong);
+}
+
+.board-card__open:focus-visible {
+  outline: 2px solid var(--color-focus);
+}
+
+.board-card--selected .board-card__open {
+  border-color: var(--color-accent);
+}
+
+.board-card__title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.board-card__meta {
+  display: inline-flex;
+  color: var(--color-text-tertiary);
+}
+
+/* Painel lateral do card (usa o molde do painel de passo das automações). */
+.card-panel__title {
+  resize: none;
+  font-weight: var(--weight-semibold);
+}
+
+.card-panel__desc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.card-panel__description {
+  min-height: calc(var(--size-control) * 6);
+  resize: vertical;
+}
+
+.card-panel__preview {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-card);
+}
+
+.card-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.card-history__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-stroke);
+}

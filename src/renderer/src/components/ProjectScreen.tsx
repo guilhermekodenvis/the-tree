@@ -1,8 +1,9 @@
-// Tela de um projeto: nome, caminho e as abas Arquivos, Agentes, Skills, Automações e
-// Configurações.
+// Tela de um projeto: nome, caminho e as abas Arquivos, Agentes, Atividades, Skills,
+// Automações e Configurações.
 import type { Project, ProjectGroup } from '../../../shared/types'
 import type { ConversationsState } from '../hooks/useConversations'
 import { AgentsTab } from './AgentsTab'
+import { BoardTab } from './board/BoardTab'
 import { FilesTab } from './FilesTab'
 import { ProjectSettingsTab } from './ProjectSettingsTab'
 import { SkillsTab } from './SkillsTab'
@@ -10,7 +11,7 @@ import { AutomationsTab, type OpenRunTarget } from './automations/AutomationsTab
 import { useUnseenAutomations } from '../hooks/useAutomations'
 import { Tabs } from './ui/Tabs'
 
-export type ProjectTab = 'files' | 'agents' | 'skills' | 'automations' | 'settings'
+export type ProjectTab = 'files' | 'agents' | 'activities' | 'skills' | 'automations' | 'settings'
 
 interface Props {
   project: Project
@@ -47,6 +48,7 @@ export function ProjectScreen(props: Props) {
           tabs={[
             { id: 'files', label: 'Arquivos', icon: 'document' },
             { id: 'agents', label: 'Agentes', icon: 'chat' },
+            { id: 'activities', label: 'Atividades', icon: 'board' },
             { id: 'skills', label: 'Skills', icon: 'skill' },
             { id: 'automations', label: 'Automações', icon: 'flag', badge: unseen > 0 },
             { id: 'settings', label: 'Configurações', icon: 'settings' }
@@ -56,6 +58,7 @@ export function ProjectScreen(props: Props) {
       <div className="project-body" role="tabpanel">
         {tab === 'files' && <FilesTab project={project} />}
         {tab === 'agents' && <AgentsTab project={project} conversations={conversations} visible={!hidden} />}
+        {tab === 'activities' && <BoardTab project={project} />}
         {tab === 'skills' && <SkillsTab project={project} />}
         {tab === 'automations' && (
           <AutomationsTab project={project} openTarget={openRun} onOpened={onRunOpened} />

@@ -137,4 +137,5 @@
   --size-attachment: 72px; /* miniatura de imagem anexada */ /* menus com nome e descrição (skills) */
   --size-skill-menu-height: 280px; /* altura máxima do menu "/" da conversa */
   --size-settings: 760px; /* largura máxima da aba Configurações do projeto */
+  --size-board-column: 280px; /* largura de uma coluna do quadro de atividades */
 }
