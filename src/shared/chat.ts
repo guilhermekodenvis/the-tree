@@ -1,7 +1,14 @@
 // Regras de como os eventos dos agentes viram itens da conversa.
 // Usadas pela interface (para mostrar) e pelo processo principal (para salvar o histórico),
 // assim os dois lados sempre concordam sobre o que a conversa contém.
-import type { AgentEvent, Attachment, ChatItem, PermissionState } from './types'
+import type {
+  AgentEvent,
+  Attachment,
+  ChatItem,
+  PermissionState,
+  QuestionAnswers,
+  QuestionState
+} from './types'
 
 const newId = (): string => crypto.randomUUID()
 
@@ -31,6 +38,28 @@ export function setPermission(
   return items.map((item) =>
     item.kind === 'permission' && item.id === requestId ? { ...item, state } : item
   )
+}
+
+/**
+ * Marca a pergunta como respondida, fechada ou cancelada. Respostas de perguntas
+ * sensíveis (ex.: senha) não ficam guardadas: viram "•••".
+ */
+export function setQuestion(
+  items: ChatItem[],
+  requestId: string,
+  state: QuestionState,
+  answers: QuestionAnswers | null
+): ChatItem[] {
+  return items.map((item) => {
+    if (item.kind !== 'question' || item.id !== requestId || item.state !== 'pending') return item
+    if (!answers) return { ...item, state }
+    const safe: QuestionAnswers = {}
+    for (const q of item.questions) {
+      const given = answers[q.id]
+      if (given) safe[q.id] = q.secret ? ['•••'] : given
+    }
+    return { ...item, state, answers: safe }
+  })
 }
 
 /** Aplica um evento à lista de itens. Eventos que não aparecem na tela devolvem a mesma lista. */
@@ -63,7 +92,20 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
         }
       ]
     case 'permission-cancelled':
-      return setPermission(items, event.requestId, 'cancelled')
+      // Vale para pedidos de autorização e para perguntas com o mesmo id.
+      return setQuestion(
+        setPermission(items, event.requestId, 'cancelled'),
+        event.requestId,
+        'cancelled',
+        null
+      )
+    case 'question':
+      return [
+        ...items,
+        { kind: 'question', id: event.requestId, questions: event.questions, state: 'pending' }
+      ]
+    case 'question-resolved':
+      return setQuestion(items, event.requestId, event.state, event.answers)
     case 'permission-resolved':
       return setPermission(items, event.requestId, event.state)
     case 'note':
@@ -82,6 +124,8 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
  */
 export function settleSaved(items: ChatItem[]): ChatItem[] {
   return items.map((item) =>
-    item.kind === 'permission' && item.state === 'pending' ? { ...item, state: 'cancelled' } : item
+    (item.kind === 'permission' || item.kind === 'question') && item.state === 'pending'
+      ? { ...item, state: 'cancelled' }
+      : item
   )
 }

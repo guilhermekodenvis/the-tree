@@ -45,7 +45,8 @@ src/main/        processo principal (Node)
   updater.ts       atualização automática (electron-updater + Releases do GitHub)
   secrets.ts       segredos criptografados (safeStorage/DPAPI)
   agents/          adapter.ts (interface comum), claude.ts, codex.ts,
-                   manager.ts (sessões, bypass, histórico), history.ts (chats/<projeto>.json)
+                   manager.ts (sessões, bypass, histórico, ajustes fixos), history.ts
+                   (chats/<projeto>.json), summary.ts (resumo em tempo real)
   automations/     engine.ts (fila, execução, aprovação, agendador), js.ts (vm), store.ts,
                    agent-run.ts (conversa temporária de um passo)
   connectors/      store.ts (SMTP com nodemailer)

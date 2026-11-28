@@ -60,6 +60,9 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
           <ChatView
             key={conversation.id}
             projectId={project.id}
+            conversationId={conversation.id}
+            preset={conversation.preset}
+            onPresetChange={(change) => void state.setPreset(project.id, conversation.id, change)}
             chat={state.chatOf(conversation.id) ?? { sessionId: null, status: 'idle', items: [], loaded: false }}
             title={conversation.name}
             visible={visible}
@@ -76,6 +79,7 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
               void state.send(project.id, conversation.id, text, skills, attachments)
             }
             onRespond={(requestId, allow) => void state.respond(conversation.id, requestId, allow)}
+            onAnswer={(requestId, answers) => void state.answer(conversation.id, requestId, answers)}
             onInterrupt={() => void state.interrupt(conversation.id)}
           />
         )}

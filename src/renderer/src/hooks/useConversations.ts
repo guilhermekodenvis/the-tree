@@ -12,7 +12,9 @@ import type {
   AgentSettings,
   ChatItem,
   Conversation,
+  ConversationPreset,
   Attachment,
+  QuestionAnswers,
   SessionStatus,
   Skill
 } from '../../../shared/types'
@@ -42,6 +44,12 @@ export interface ConversationsState {
   setBypass(projectId: string, conversationId: string, on: boolean): Promise<void>
   /** Troca o modelo e/ou o esforço da conversa. */
   setSettings(projectId: string, conversationId: string, settings: Partial<AgentSettings>): Promise<void>
+  /** Troca os ajustes fixos da conversa (skills fixas, instruções, resumo automático). */
+  setPreset(
+    projectId: string,
+    conversationId: string,
+    preset: Partial<ConversationPreset>
+  ): Promise<void>
   /** Apaga todas as conversas do projeto (ao remover o projeto). */
   removeAll(projectId: string): Promise<void>
 
@@ -60,6 +68,8 @@ export interface ConversationsState {
     attachments?: Attachment[]
   ): Promise<void>
   respond(conversationId: string, requestId: string, allow: boolean): Promise<void>
+  /** Responde a uma pergunta com opções (null = fechar sem responder). */
+  answer(conversationId: string, requestId: string, answers: QuestionAnswers | null): Promise<void>
   interrupt(conversationId: string): Promise<void>
 }
 
@@ -261,6 +271,30 @@ export function useConversations(): ConversationsState {
     [guarded]
   )
 
+  const setPreset = useCallback(
+    (projectId: string, conversationId: string, change: Partial<ConversationPreset>) =>
+      guarded(async () => {
+        const mark = (preset: (current: ConversationPreset) => ConversationPreset) =>
+          setLists((prev) => ({
+            ...prev,
+            [projectId]: (prev[projectId] ?? []).map((c) =>
+              c.id === conversationId ? { ...c, preset: preset(c.preset) } : c
+            )
+          }))
+        const before = listsRef.current[projectId]?.find((c) => c.id === conversationId)?.preset
+        // Muda na hora; depois vale o que o processo principal confirmou.
+        mark((current) => ({ ...current, ...change }))
+        try {
+          const saved = await window.api.conversations.setPreset(projectId, conversationId, change)
+          mark(() => saved)
+        } catch (err) {
+          if (before) mark(() => before)
+          throw err
+        }
+      }),
+    [guarded]
+  )
+
   const removeAll = useCallback(async (projectId: string) => {
     const ids = (listsRef.current[projectId] ?? []).map((c) => c.id)
     await window.api.conversations.removeAll(projectId).catch(() => undefined)
@@ -352,6 +386,20 @@ export function useConversations(): ConversationsState {
     [updateChat, addError]
   )
 
+  /** Responde a uma pergunta com opções; o cartão muda quando o evento de volta chega. */
+  const answer = useCallback(
+    async (conversationId: string, requestId: string, answers: QuestionAnswers | null) => {
+      const sessionId = chatsRef.current[conversationId]?.sessionId
+      if (!sessionId) return
+      try {
+        await window.api.agents.answer(sessionId, requestId, answers)
+      } catch (err) {
+        addError(conversationId, err)
+      }
+    },
+    [addError]
+  )
+
   const interrupt = useCallback(
     async (conversationId: string) => {
       const sessionId = chatsRef.current[conversationId]?.sessionId
@@ -377,6 +425,7 @@ export function useConversations(): ConversationsState {
     move,
     setBypass,
     setSettings,
+    setPreset,
     removeAll,
     chatOf: (conversationId) => chats[conversationId] ?? null,
     loadChat,
@@ -385,6 +434,7 @@ export function useConversations(): ConversationsState {
     listError,
     send,
     respond,
+    answer,
     interrupt
   }
 }

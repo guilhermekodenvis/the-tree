@@ -7,7 +7,13 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { agentName } from '../../shared/agents'
 import { settleSaved } from '../../shared/chat'
-import type { AgentId, AgentSettings, ChatItem, ConversationRecord } from '../../shared/types'
+import type {
+  AgentId,
+  AgentSettings,
+  ChatItem,
+  ConversationPreset,
+  ConversationRecord
+} from '../../shared/types'
 
 const SAVE_DELAY_MS = 500
 
@@ -184,6 +190,24 @@ export async function setSettings(
 ): Promise<void> {
   await get(projectId, conversationId)
   update(projectId, conversationId, (c) => ({ ...c, settings }))
+}
+
+export async function setPreset(
+  projectId: string,
+  conversationId: string,
+  preset: ConversationPreset
+): Promise<void> {
+  await get(projectId, conversationId)
+  update(projectId, conversationId, (c) => ({ ...c, preset }))
+}
+
+export async function setSummary(
+  projectId: string,
+  conversationId: string,
+  summary: NonNullable<ConversationRecord['summary']>
+): Promise<void> {
+  await get(projectId, conversationId)
+  update(projectId, conversationId, (c) => ({ ...c, summary }))
 }
 
 export async function remove(projectId: string, conversationId: string): Promise<void> {

@@ -85,6 +85,40 @@ mudar uma regra destas, confirme com ele antes.
 - As instruções do servidor citam só as ferramentas ativas: citar as desligadas fazia
   o ChatGPT achar que elas existiam.
 
+## Painel ao lado da conversa (v1.2)
+
+- Metade da área da conversa (projetos e chats rápidos), com as abas "Resumo em tempo
+  real" e "Configurações". Fecha no X e reabre pelo ícone no cabeçalho; aberto/fechado
+  fica em `localStorage` (`the-tree:chat-panel`). O leitor de .md ocupa o lugar dele
+  enquanto aberto.
+- **Ajustes fixos** (`ConversationRecord.preset`): skills fixas (vão em 100% das
+  mensagens, além das do "/"; fixa que sumiu do disco fica de fora com aviso, sem
+  impedir o envio; não aparecem nas bolhas), instruções fixas (no fim de toda mensagem)
+  e resumo automático (liga/desliga).
+- **Resumo em tempo real** (`agents/summary.ts`): depois de cada resposta (status idle,
+  1,5 s de espera), o Claude Sonnet 5.5 com esforço baixo reescreve o resumo numa
+  chamada separada: `tools: []`, sem MCP, `settingSources: []`, `persistSession: false`.
+  Vale também para conversas com o ChatGPT. Recebe o resumo atual, a última versão da
+  IA (para ver o que você editou à mão; suas edições valem como decisões suas) e a
+  conversa (até 60 mil caracteres, os mais recentes). Agrega, não recomeça; seções
+  Objetivo, O que está sendo construído, Decisões, Decisões repensadas
+  ("~~antes~~ → agora"), Números relevantes, Pendências. Uma atualização por conversa;
+  se você editar enquanto a IA escreve, ela não passa por cima e roda de novo.
+
+## Perguntas com opções (v1.2)
+
+- O AskUserQuestion do Claude chegava como pedido de autorização e o **bypass o
+  aprovava sozinho**, sem a pergunta aparecer. Agora `canUseTool` desvia o
+  AskUserQuestion para um evento `question` (cartão com opções, "Outra resposta",
+  várias quando `multiSelect`); a resposta volta em `updatedInput.answers` (pergunta →
+  resposta, várias separadas por vírgula). Fechar sem responder = `deny` com uma
+  mensagem para o agente seguir sozinho. O bypass nunca responde perguntas.
+- Codex: `item/tool/requestUserInput` vira o mesmo cartão (resposta
+  `{ answers: { id: { answers: [...] } } }`; perguntas `isSecret` não ficam no
+  histórico). O recurso ainda é experimental e desligado no Codex por padrão: não
+  testado de ponta a ponta.
+- Em automações, perguntas são fechadas sem resposta na hora (ninguém para responder).
+
 ## Conversas (aba Agentes)
 
 - **Gemini removido na 1.2** (decisão do dono: trabalhar só com Claude e ChatGPT).

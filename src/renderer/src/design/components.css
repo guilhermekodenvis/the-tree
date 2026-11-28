@@ -3465,3 +3465,197 @@ button.group__title:hover {
   padding-left: var(--space-3);
   border-left: 2px solid var(--color-stroke);
 }
+
+/* ---- Painel ao lado da conversa (resumo e configurações) ---------------------------- */
+/* Metade da área da conversa, como pedido; a conversa fica com a outra metade. */
+.conv-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 50%;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--color-stroke);
+  background: var(--color-bg-layer);
+}
+
+.conv-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) 0 var(--space-4);
+  border-bottom: 1px solid var(--color-stroke);
+}
+
+.conv-panel__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+
+.conv-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  flex: 1;
+  min-height: 0;
+}
+
+.conv-summary__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.conv-summary__bar > [role='status'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.conv-summary__busy {
+  color: var(--color-accent);
+}
+
+.conv-summary__view {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-card);
+}
+
+.conv-summary__editor {
+  flex: 1;
+  min-height: calc(var(--size-control) * 10);
+  resize: none;
+}
+
+.conv-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.conv-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.conv-settings__skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.conv-settings__instructions {
+  min-height: calc(var(--size-control) * 4);
+  resize: vertical;
+}
+
+/* Skill fixa que não existe mais. */
+.chip--warning {
+  color: var(--color-warning);
+}
+
+/* ---- Pergunta com opções do agente (AskUserQuestion) --------------------------------- */
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-card);
+}
+
+.question--done {
+  gap: var(--space-2);
+  border-color: var(--color-stroke);
+}
+
+.question__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.question__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+}
+
+.question__chip {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
+.question__text {
+  font-weight: var(--weight-semibold);
+}
+
+.question__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.question__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.question__option:hover {
+  background: var(--color-subtle-hover);
+}
+
+.question__option--on {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.question__option input {
+  margin-top: var(--space-1);
+  accent-color: var(--color-accent);
+}
+
+.question__label {
+  font-weight: var(--weight-semibold);
+}
+
+.question__answer {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-accent);
+}
+
+.question__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.question__option .card__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}

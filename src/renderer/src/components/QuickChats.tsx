@@ -219,6 +219,9 @@ export function QuickChatScreen({ state }: { state: ConversationsState }) {
     <ChatView
       key={conversation.id}
       projectId={QUICK_PROJECT_ID}
+      conversationId={conversation.id}
+      preset={conversation.preset}
+      onPresetChange={(change) => void state.setPreset(QUICK_PROJECT_ID, conversation.id, change)}
       chat={chat}
       title={conversation.name}
       visible
@@ -246,6 +249,7 @@ export function QuickChatScreen({ state }: { state: ConversationsState }) {
         void state.send(QUICK_PROJECT_ID, conversation.id, text, skills, attachments)
       }}
       onRespond={(requestId, allow) => void state.respond(conversation.id, requestId, allow)}
+      onAnswer={(requestId, answers) => void state.answer(conversation.id, requestId, answers)}
       onInterrupt={() => void state.interrupt(conversation.id)}
     />
   )

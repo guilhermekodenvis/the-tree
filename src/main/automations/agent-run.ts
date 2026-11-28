@@ -70,6 +70,25 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
           .catch(() => undefined)
       })
     }
+    // Pergunta com opções numa automação: não há ninguém para responder. O agente fica
+    // sabendo e segue com a melhor opção (a execução não trava esperando).
+    if (event.type === 'question') {
+      setImmediate(() => {
+        adapter
+          .answer(sessionId, event.requestId, null)
+          .then(() => {
+            items = applyEvent(items, {
+              type: 'question-resolved',
+              sessionId,
+              requestId: event.requestId,
+              state: 'dismissed',
+              answers: null
+            })
+            input.onProgress(items)
+          })
+          .catch(() => undefined)
+      })
+    }
     if (event.type === 'status' && sent) {
       if (event.status === 'idle') finish(true)
       if (event.status === 'error') finish(false)

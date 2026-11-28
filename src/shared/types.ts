@@ -168,6 +168,35 @@ export interface Conversation {
   bypass: boolean
   /** Modelo e esforço escolhidos (já com os padrões do agente aplicados). */
   settings: AgentSettings
+  /** Ajustes fixos (skills fixas, instruções, resumo automático). */
+  preset: ConversationPreset
+}
+
+/**
+ * Ajustes fixos de uma conversa (painel ao lado do chat, aba Configurações). Valem
+ * para toda mensagem enviada nela.
+ */
+export interface ConversationPreset {
+  /** Skills que vão junto de toda mensagem (ids), além das escolhidas com "/". */
+  skills: string[]
+  /** Instruções que vão junto de toda mensagem (ex.: "responda sempre em tópicos"). */
+  instructions: string
+  /** Atualizar o "Resumo em tempo real" sozinho depois de cada resposta. */
+  autoSummary: boolean
+}
+
+export const DEFAULT_PRESET: ConversationPreset = { skills: [], instructions: '', autoSummary: true }
+
+/** "Resumo em tempo real" da conversa, como a tela mostra. */
+export interface ConversationSummary {
+  /** Markdown. Vazio = ainda não há resumo. */
+  text: string
+  /** Última vez que o texto mudou (pela IA ou por você); null = nunca. */
+  updatedAt: number | null
+  /** A IA está reescrevendo o resumo agora. */
+  updating: boolean
+  /** Erro da última tentativa de atualizar (some na próxima que der certo). */
+  error: string | null
 }
 
 /** Modelo e nível de esforço de uma conversa. null = o agente não oferece a escolha. */
@@ -175,6 +204,30 @@ export interface AgentSettings {
   model: string | null
   effort: string | null
 }
+
+/**
+ * Pergunta que o agente faz a você com opções (AskUserQuestion do Claude,
+ * request_user_input do Codex). Aparece na conversa como um cartão.
+ */
+export interface AgentQuestion {
+  /** Chave da resposta (no Claude, o próprio texto da pergunta; no Codex, um id). */
+  id: string
+  /** Etiqueta curta (ex.: "Banco de dados"). */
+  header: string
+  question: string
+  options: { label: string; description: string }[]
+  /** Pode marcar mais de uma opção. */
+  multiSelect: boolean
+  /** Aceita uma resposta escrita além das opções ("Outra"). */
+  allowOther: boolean
+  /** Resposta sensível (ex.: senha): não fica guardada no histórico. */
+  secret: boolean
+}
+
+/** Respostas por pergunta (id → opções marcadas e/ou o texto escrito). */
+export type QuestionAnswers = Record<string, string[]>
+
+export type QuestionState = 'pending' | 'answered' | 'dismissed' | 'cancelled'
 
 /** O que um agente emite enquanto trabalha. */
 export type AgentEvent =
@@ -184,8 +237,21 @@ export type AgentEvent =
   | { type: 'tool'; sessionId: string; id: string; name: string; detail: string }
   /** O agente pede autorização para uma ação; responda com agents.respond. */
   | { type: 'permission'; sessionId: string; requestId: string; title: string; detail: string }
-  /** Um pedido de autorização deixou de valer sem resposta (ex.: o turno foi cancelado). */
+  /**
+   * Um pedido de autorização (ou uma pergunta) deixou de valer sem resposta (ex.: o
+   * turno foi cancelado).
+   */
   | { type: 'permission-cancelled'; sessionId: string; requestId: string }
+  /** O agente fez uma pergunta com opções; responda com agents.answer. */
+  | { type: 'question'; sessionId: string; requestId: string; questions: AgentQuestion[] }
+  /** A pergunta foi respondida ou fechada sem resposta. */
+  | {
+      type: 'question-resolved'
+      sessionId: string
+      requestId: string
+      state: QuestionState
+      answers: QuestionAnswers | null
+    }
   /** Um pedido de autorização foi respondido sem você (bypass ligado). */
   | { type: 'permission-resolved'; sessionId: string; requestId: string; state: PermissionState }
   /** Aviso neutro na conversa (ex.: "Resposta interrompida."). */
@@ -205,6 +271,14 @@ export type ChatItem =
   | { kind: 'assistant'; id: string; text: string }
   | { kind: 'tool'; id: string; name: string; detail: string }
   | { kind: 'permission'; id: string; title: string; detail: string; state: PermissionState }
+  /** Pergunta com opções. `answers` guarda o que você respondeu (sensíveis viram •••). */
+  | {
+      kind: 'question'
+      id: string
+      questions: AgentQuestion[]
+      state: QuestionState
+      answers?: QuestionAnswers
+    }
   | { kind: 'note'; id: string; text: string }
   | { kind: 'error'; id: string; text: string }
 
@@ -220,6 +294,13 @@ export interface ConversationRecord {
   bypass?: boolean
   /** Modelo e esforço escolhidos. Ausente em conversas antigas = padrão do agente. */
   settings?: Partial<AgentSettings>
+  /** Ajustes fixos. Ausente = DEFAULT_PRESET. */
+  preset?: Partial<ConversationPreset>
+  /**
+   * Resumo em tempo real. `generated` é o último texto que a IA escreveu: comparando
+   * com `text`, a próxima atualização sabe o que você mudou à mão.
+   */
+  summary?: { text: string; generated: string; updatedAt: number | null }
   createdAt: number
   updatedAt: number
 }
@@ -453,6 +534,26 @@ export interface TreeApi {
       conversationId: string,
       settings: Partial<AgentSettings>
     ): Promise<AgentSettings>
+    /** Troca os ajustes fixos da conversa; vale a partir da próxima mensagem. */
+    setPreset(
+      projectId: string,
+      conversationId: string,
+      preset: Partial<ConversationPreset>
+    ): Promise<ConversationPreset>
+    /** Resumo em tempo real da conversa. */
+    getSummary(projectId: string, conversationId: string): Promise<ConversationSummary>
+    /** Grava o resumo editado por você (a próxima atualização da IA mantém as suas mudanças). */
+    setSummary(projectId: string, conversationId: string, text: string): Promise<ConversationSummary>
+    /** Pede para a IA atualizar o resumo agora. */
+    refreshSummary(projectId: string, conversationId: string): Promise<void>
+    /** O resumo de alguma conversa mudou (ou começou/terminou de atualizar). */
+    onSummary(
+      listener: (change: {
+        projectId: string
+        conversationId: string
+        summary: ConversationSummary
+      }) => void
+    ): () => void
     /** Encerra e apaga todas as conversas do projeto (usado ao remover o projeto). */
     removeAll(projectId: string): Promise<void>
   }
@@ -471,6 +572,11 @@ export interface TreeApi {
     ): Promise<void>
     /** Responde a um pedido de autorização (evento 'permission'). */
     respond(sessionId: string, requestId: string, allow: boolean): Promise<void>
+    /**
+     * Responde a uma pergunta com opções (evento 'question'). `null` = fechar sem
+     * responder (o agente segue sabendo que você não respondeu).
+     */
+    answer(sessionId: string, requestId: string, answers: QuestionAnswers | null): Promise<void>
     /** Interrompe a resposta em andamento; a conversa continua aberta. */
     interrupt(sessionId: string): Promise<void>
     stop(sessionId: string): Promise<void>

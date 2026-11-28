@@ -6,20 +6,28 @@ import type {
   AgentSettings,
   Attachment,
   ChatItem,
+  ConversationPreset,
+  QuestionAnswers,
   SessionStatus,
   Skill
 } from '../../../shared/types'
 import type { Chat } from '../hooks/useConversations'
 import { AttachmentList } from './AttachmentList'
 import { Composer } from './Composer'
+import { ConversationPanel } from './ConversationPanel'
 import { Markdown } from './Markdown'
 import { MarkdownReader } from './MarkdownReader'
-import { Button } from './ui/Button'
+import { QuestionCard } from './QuestionCard'
+import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 
 interface Props {
   /** Projeto da conversa (caminhos relativos nos links partem dele). */
   projectId: string
+  conversationId: string
+  /** Ajustes fixos (painel ao lado, aba Configurações). */
+  preset: ConversationPreset
+  onPresetChange(change: Partial<ConversationPreset>): void
   chat: Chat
   title: string
   /**
@@ -41,6 +49,7 @@ interface Props {
   loadSkills(): Promise<Skill[]>
   onSend(text: string, skills: Skill[], attachments: Attachment[]): void
   onRespond(requestId: string, allow: boolean): void
+  onAnswer(requestId: string, answers: QuestionAnswers | null): void
   onInterrupt(): void
 }
 
@@ -49,6 +58,17 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
   running: 'Trabalhando…',
   waiting: 'Aguardando você',
   error: 'O agente parou. Envie uma mensagem para reiniciar.'
+}
+
+/** Painel ao lado da conversa aberto ou fechado, lembrado neste computador. */
+const PANEL_KEY = 'the-tree:chat-panel'
+
+function readPanelOpen(): boolean {
+  try {
+    return localStorage.getItem(PANEL_KEY) !== '0'
+  } catch {
+    return true
+  }
 }
 
 /** Distância do fim (em px) abaixo da qual a conversa segue rolando sozinha. */
@@ -67,6 +87,9 @@ function statusText(chat: Chat, starting: boolean): string {
 export function ChatView(props: Props) {
   const {
     projectId,
+    conversationId,
+    preset,
+    onPresetChange,
     chat,
     title,
     visible,
@@ -81,6 +104,7 @@ export function ChatView(props: Props) {
     loadSkills,
     onSend,
     onRespond,
+    onAnswer,
     onInterrupt
   } = props
   const listRef = useRef<HTMLDivElement>(null)
@@ -114,6 +138,15 @@ export function ChatView(props: Props) {
   const [reader, setReader] = useState<{ path: string; base?: string }[]>([])
   const openFile = useCallback((path: string) => setReader([{ path }]), [])
   const current = reader[reader.length - 1]
+  const [panelOpen, setPanelOpen] = useState(readPanelOpen)
+  const togglePanel = (open: boolean): void => {
+    setPanelOpen(open)
+    try {
+      localStorage.setItem(PANEL_KEY, open ? '1' : '0')
+    } catch {
+      // Sem armazenamento local: só não é lembrado.
+    }
+  }
 
   return (
     <div className="chat-layout">
@@ -155,6 +188,13 @@ export function ChatView(props: Props) {
               <span className="switch__thumb" />
             </span>
           </button>
+          {!panelOpen && (
+            <IconButton
+              icon="panel"
+              label="Mostrar o painel (resumo e configurações da conversa)"
+              onClick={() => togglePanel(true)}
+            />
+          )}
         </header>
 
         <div
@@ -178,6 +218,7 @@ export function ChatView(props: Props) {
               key={`${item.kind}-${item.id}`}
               item={item}
               onRespond={onRespond}
+              onAnswer={onAnswer}
               onOpenFile={openFile}
             />
           ))}
@@ -200,6 +241,17 @@ export function ChatView(props: Props) {
           onInterrupt={onInterrupt}
         />
       </div>
+      {/* O leitor de .md ocupa o lugar do painel enquanto estiver aberto. */}
+      {panelOpen && !current && (
+        <ConversationPanel
+          projectId={projectId}
+          conversationId={conversationId}
+          preset={preset}
+          onPresetChange={onPresetChange}
+          loadSkills={loadSkills}
+          onClose={() => togglePanel(false)}
+        />
+      )}
       {current && (
         <MarkdownReader
           key={`${current.base ?? ''}|${current.path}`}
@@ -250,10 +302,13 @@ function ChoiceSelect({
 export function ChatItemView({
   item,
   onRespond,
+  onAnswer,
   onOpenFile
 }: {
   item: ChatItem
   onRespond(requestId: string, allow: boolean): void
+  /** Responde a uma pergunta com opções; sem isso, o cartão só mostra. */
+  onAnswer?(requestId: string, answers: QuestionAnswers | null): void
   /** Abre um .md/.mdx citado na resposta no leitor ao lado. */
   onOpenFile?(path: string): void
 }) {
@@ -293,6 +348,13 @@ export function ChatItemView({
         <p className="notice" role="alert">
           {item.text}
         </p>
+      )
+    case 'question':
+      return (
+        <QuestionCard
+          item={item}
+          onAnswer={onAnswer ? (answers) => onAnswer(item.id, answers) : undefined}
+        />
       )
     case 'permission':
       if (item.state === 'auto') {

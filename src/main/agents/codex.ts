@@ -5,7 +5,7 @@
 // mas qualquer escrita ou comando que precise de mais do que leitura vira um pedido
 // de autorização na interface ('on-request'). Mesmo que o modelo não peça, o sandbox
 // bloqueia a escrita.
-import type { AgentEvent, AgentSettings } from '../../shared/types'
+import type { AgentEvent, AgentQuestion, AgentSettings } from '../../shared/types'
 import type { AgentAdapter, AgentTools, ImageInput } from './adapter'
 import { connectCodex } from './codex-rpc'
 import type {
@@ -35,7 +35,7 @@ interface Live {
    * formato da resposta ('decision' para comandos e arquivos; 'elicitation' para o
    * uso de uma ferramenta de MCP).
    */
-  pending: Map<string, { rpcId: RequestId; kind: 'decision' | 'elicitation' }>
+  pending: Map<string, { rpcId: RequestId; kind: 'decision' | 'elicitation' | 'input' }>
   /** Nome interno → nome na tela dos MCPs desta sessão. */
   mcpTitles: Map<string, string>
   /** Mensagens que já chegaram em pedaços (para não repetir o texto no final). */
@@ -50,6 +50,16 @@ interface Live {
 }
 
 const live = new Map<string, Live>()
+
+/** Pergunta do request_user_input como o Codex manda. */
+interface CodexQuestion {
+  id?: unknown
+  header?: unknown
+  question?: unknown
+  isOther?: boolean
+  isSecret?: boolean
+  options?: { label?: unknown; description?: unknown }[] | null
+}
 
 interface CodexItem {
   type: string
@@ -174,6 +184,28 @@ function handleRequest(sessionId: string, session: Live, request: ServerRequest)
         'O ChatGPT quer alterar arquivos',
         clip(reason + changes, 4000)
       )
+      return
+    }
+    case 'item/tool/requestUserInput': {
+      // Pergunta com opções para você (request_user_input): vira um cartão na conversa.
+      const raw = Array.isArray(params.questions) ? (params.questions as CodexQuestion[]) : []
+      const questions: AgentQuestion[] = raw.map((q) => ({
+        id: String(q.id ?? ''),
+        header: String(q.header ?? ''),
+        question: String(q.question ?? ''),
+        options: (q.options ?? []).map((o) => ({
+          label: String(o.label ?? ''),
+          description: String(o.description ?? '')
+        })),
+        multiSelect: false,
+        // Sem opções, a única saída é escrever a resposta.
+        allowOther: q.isOther === true || !q.options?.length,
+        secret: q.isSecret === true
+      }))
+      const requestId = String(request.id)
+      session.pending.set(requestId, { rpcId: request.id, kind: 'input' })
+      session.emit({ type: 'question', sessionId, requestId, questions })
+      session.emit({ type: 'status', sessionId, status: 'waiting' })
       return
     }
     case 'mcpServer/elicitation/request': {
@@ -499,6 +531,18 @@ export const codexAdapter: AgentAdapter = {
 
   async configure(sessionId, settings) {
     sessionOf(sessionId).settings = settings
+  },
+
+  async answer(sessionId, requestId, answers) {
+    const session = sessionOf(sessionId)
+    const pending = session.pending.get(requestId)
+    if (pending?.kind !== 'input') throw new Error('Esta pergunta não está mais esperando resposta.')
+    session.pending.delete(requestId)
+    // Fechada sem resposta: respostas vazias (o Codex segue sozinho).
+    const out: Record<string, { answers: string[] }> = {}
+    for (const [id, list] of Object.entries(answers ?? {})) out[id] = { answers: list }
+    session.rpc.respond(pending.rpcId, { answers: out })
+    session.emit({ type: 'status', sessionId, status: 'running' })
   },
 
   async respond(sessionId, requestId, allow) {

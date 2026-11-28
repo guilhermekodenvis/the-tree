@@ -42,6 +42,7 @@ export type IconName =
   | 'settings'
   | 'board'
   | 'more'
+  | 'panel'
 
 const paths: Record<IconName, ReactNode> = {
   folder: (
@@ -106,6 +107,10 @@ const paths: Record<IconName, ReactNode> = {
   // Quadro com três colunas de alturas diferentes: o kanban da aba Atividades.
   board: (
     <path d="M2.75 3.75c0-.55.45-1 1-1h8.5c.55 0 1 .45 1 1v8.5c0 .55-.45 1-1 1h-8.5c-.55 0-1-.45-1-1v-8.5ZM5 5v5.5M8 5v3.5M11 5v6" />
+  ),
+  // Janela com uma faixa à direita: mostra o painel ao lado da conversa.
+  panel: (
+    <path d="M2.75 4.25c0-.83.67-1.5 1.5-1.5h7.5c.83 0 1.5.67 1.5 1.5v7.5c0 .83-.67 1.5-1.5 1.5h-7.5c-.83 0-1.5-.67-1.5-1.5v-7.5ZM9.5 2.75v10.5M11 5.25h.5M11 7.25h.5" />
   ),
   // Três pontos: abre o menu de uma coluna.
   more: <path d="M3.75 8h.01M8 8h.01M12.25 8h.01" strokeWidth="2.2" />,

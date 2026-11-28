@@ -45,7 +45,10 @@ export function registerIpc(hooks: {
   agents: AgentManager
   engine: AutomationEngine
 } {
-  const agents = new AgentManager((event) => broadcast('agents:event', event))
+  const agents = new AgentManager(
+    (event) => broadcast('agents:event', event),
+    (change) => broadcast('conversations:summary', change)
+  )
   // O motor e as regras do quadro se conhecem: a execução avisa o quadro (estado no
   // card, mover ao terminar) e o passo "Mover card" passa pelas regras.
   const engine: AutomationEngine = new AutomationEngine({
@@ -307,6 +310,21 @@ export function registerIpc(hooks: {
       })
   )
   ipcMain.handle('conversations:removeAll', (_e, projectId: string) => agents.removeAll(projectId))
+  // Painel ao lado do chat: ajustes fixos e resumo em tempo real. (Ids inválidos caem
+  // no "Esta conversa não existe mais." do histórico.)
+  const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+  ipcMain.handle('conversations:setPreset', (_e, p: unknown, id: unknown, preset: unknown) =>
+    agents.setPreset(text(p), text(id), (preset && typeof preset === 'object' ? preset : {}) as object)
+  )
+  ipcMain.handle('conversations:getSummary', (_e, p: unknown, id: unknown) =>
+    agents.summaries.get(text(p), text(id))
+  )
+  ipcMain.handle('conversations:setSummary', (_e, p: unknown, id: unknown, value: unknown) =>
+    agents.summaries.setByUser(text(p), text(id), text(value))
+  )
+  ipcMain.handle('conversations:refreshSummary', (_e, p: unknown, id: unknown) =>
+    agents.summaries.refresh(text(p), text(id))
+  )
 
   ipcMain.handle('agents:start', (_e, projectId: string, conversationId: string) =>
     agents.start(projectId, conversationId)
@@ -360,6 +378,19 @@ export function registerIpc(hooks: {
   ipcMain.handle('agents:respond', (_e, sessionId: string, requestId: string, allow: boolean) =>
     agents.respond(sessionId, requestId, allow)
   )
+  // Resposta a uma pergunta com opções: só listas de textos por pergunta (ou null).
+  ipcMain.handle('agents:answer', (_e, sessionId: unknown, requestId: unknown, answers: unknown) => {
+    let clean: Record<string, string[]> | null = null
+    if (answers && typeof answers === 'object') {
+      clean = {}
+      for (const [id, list] of Object.entries(answers as Record<string, unknown>)) {
+        if (Array.isArray(list)) {
+          clean[id] = list.filter((v): v is string => typeof v === 'string').map((v) => v.slice(0, 5000))
+        }
+      }
+    }
+    return agents.answer(String(sessionId), String(requestId), clean)
+  })
   ipcMain.handle('agents:interrupt', (_e, sessionId: string) => agents.interrupt(sessionId))
   ipcMain.handle('agents:stop', (_e, sessionId: string) => agents.stop(sessionId))
 

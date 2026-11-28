@@ -10,18 +10,32 @@ import type {
   CanUseTool,
   EffortLevel,
   McpServerConfig,
+  PermissionResult,
   Query,
   SDKMessage,
   SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
-import type { AgentEvent, AgentSettings } from '../../shared/types'
+import type {
+  AgentEvent,
+  AgentQuestion,
+  AgentSettings,
+  QuestionAnswers
+} from '../../shared/types'
 import { attachmentsDir } from '../attachments/store'
-import type { AgentAdapter, AgentTools, ImageInput } from './adapter'
+import { UNANSWERED, type AgentAdapter, type AgentTools, type ImageInput } from './adapter'
 import { clip, mcpToolLabel, shortPath, treeToolLabel } from './describe'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
 import { TOOL_SERVER_NAME } from '../tools/server'
 
 type Emit = (event: AgentEvent) => void
+
+/** Uma pergunta do AskUserQuestion como o Claude manda (sem confiar no formato). */
+interface RawQuestion {
+  question?: unknown
+  header?: unknown
+  options?: { label?: unknown; description?: unknown }[]
+  multiSelect?: unknown
+}
 
 /** Fila de mensagens do usuário que o SDK consome como um iterador assíncrono. */
 class MessageQueue implements AsyncIterable<SDKUserMessage> {
@@ -64,6 +78,8 @@ interface Live {
   cwd: string
   /** Pedidos de autorização aguardando resposta do usuário. */
   pending: Map<string, (allow: boolean) => void>
+  /** Perguntas com opções (AskUserQuestion) aguardando a sua resposta. */
+  questions: Map<string, (answers: QuestionAnswers | null) => void>
   /** Id da última mensagem do Claude, para agrupar os pedaços de texto. */
   messageId: string
   resumeId: string | null
@@ -190,7 +206,8 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
     case 'assistant': {
       // O texto já veio pelos pedaços acima; daqui saem os usos de ferramenta e erros.
       for (const block of message.message.content) {
-        if (block.type === 'tool_use') {
+        // A pergunta com opções já aparece como cartão; a linha da ferramenta repetiria.
+        if (block.type === 'tool_use' && block.name !== 'AskUserQuestion') {
           const detail = describe(block.input as Record<string, unknown>, session.cwd)
           const mcp = mcpToolLabel(block.name, session.mcpTitles)
           emit({
@@ -262,7 +279,65 @@ export const claudeAdapter: AgentAdapter = {
 
     // Chamado pelo Claude Code antes de qualquer ação que exige autorização
     // (editar arquivo, rodar comando). A decisão é sempre do usuário, na interface.
+    const questions = new Map<string, (answers: QuestionAnswers | null) => void>()
+
+    /**
+     * AskUserQuestion: não é uma ação para autorizar, é uma pergunta para você. Vira um
+     * cartão com opções na conversa (o bypass não responde por você). A resposta volta
+     * ao Claude em `answers` (texto da pergunta → resposta; várias separadas por vírgula).
+     */
+    const askUser = (
+      input: Record<string, unknown>,
+      signal: AbortSignal
+    ): Promise<PermissionResult> =>
+      new Promise((resolve) => {
+        const requestId = randomUUID()
+        const raw = Array.isArray(input.questions) ? (input.questions as RawQuestion[]) : []
+        const list: AgentQuestion[] = raw.map((q) => ({
+          id: String(q.question ?? ''),
+          header: String(q.header ?? ''),
+          question: String(q.question ?? ''),
+          options: (Array.isArray(q.options) ? q.options : []).map((o) => ({
+            label: String(o?.label ?? ''),
+            description: String(o?.description ?? '')
+          })),
+          multiSelect: q.multiSelect === true,
+          // O Claude sempre aceita "Outra" (ele mesmo oferece essa saída).
+          allowOther: true,
+          secret: false
+        }))
+        const onAbort = (): void => {
+          questions.delete(requestId)
+          emit({ type: 'permission-cancelled', sessionId, requestId })
+          resolve({ behavior: 'deny', message: 'A pergunta foi cancelada.' })
+        }
+        questions.set(requestId, (answers) => {
+          questions.delete(requestId)
+          signal.removeEventListener('abort', onAbort)
+          emit({ type: 'status', sessionId, status: 'running' })
+          if (!answers) {
+            resolve({ behavior: 'deny', message: UNANSWERED })
+            return
+          }
+          const text: Record<string, string> = {}
+          for (const q of list) text[q.id] = (answers[q.id] ?? []).join(', ')
+          resolve({ behavior: 'allow', updatedInput: { ...input, answers: text } })
+        })
+        signal.addEventListener('abort', onAbort, { once: true })
+        emit({ type: 'question', sessionId, requestId, questions: list })
+        emit({ type: 'status', sessionId, status: 'waiting' })
+      })
+
     const canUseTool: CanUseTool = (toolName, input, options) =>
+      toolName === 'AskUserQuestion'
+        ? askUser(input, options.signal)
+        : askPermission(toolName, input, options)
+
+    const askPermission = (
+      toolName: string,
+      input: Record<string, unknown>,
+      options: Parameters<CanUseTool>[2]
+    ): Promise<PermissionResult> =>
       new Promise((resolve) => {
         const requestId = randomUUID()
         const finish = (allow: boolean): void => {
@@ -305,6 +380,7 @@ export const claudeAdapter: AgentAdapter = {
     const session: Live = {
       queue,
       pending,
+      questions,
       emit,
       cwd,
       messageId: '',
@@ -383,6 +459,12 @@ export const claudeAdapter: AgentAdapter = {
     if (settings.effort) {
       await query.applyFlagSettings({ effortLevel: settings.effort as EffortLevel })
     }
+  },
+
+  async answer(sessionId, requestId, answers) {
+    const resolve = sessionOf(sessionId).questions.get(requestId)
+    if (!resolve) throw new Error('Esta pergunta não está mais esperando resposta.')
+    resolve(answers)
   },
 
   async respond(sessionId, requestId, allow) {

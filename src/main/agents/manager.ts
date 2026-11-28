@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isKnownAgent, resolveSettings } from '../../shared/agents'
 import { addUserMessage, applyEvent, setPermission } from '../../shared/chat'
-import { QUICK_PROJECT_ID } from '../../shared/types'
+import { DEFAULT_PRESET, QUICK_PROJECT_ID } from '../../shared/types'
 import type {
   AgentEvent,
   Attachment,
@@ -17,9 +17,12 @@ import type {
   AgentSettings,
   ChatItem,
   Conversation,
-  ConversationRecord
+  ConversationPreset,
+  ConversationRecord,
+  QuestionAnswers
 } from '../../shared/types'
 import type { AgentAdapter } from './adapter'
+import { SummaryService } from './summary'
 import { claudeAdapter } from './claude'
 import { codexAdapter } from './codex'
 import * as history from './history'
@@ -60,6 +63,11 @@ export const adapters: Record<AgentId, AgentAdapter> = {
   codex: codexAdapter
 }
 
+/** Ajustes fixos com os padrões aplicados (conversas antigas não têm). */
+function presetOf(record: ConversationRecord): ConversationPreset {
+  return { ...DEFAULT_PRESET, ...record.preset }
+}
+
 function summary(projectId: string, record: ConversationRecord): Conversation {
   return {
     id: record.id,
@@ -67,14 +75,29 @@ function summary(projectId: string, record: ConversationRecord): Conversation {
     agent: record.agent,
     name: record.name,
     bypass: record.bypass === true,
-    settings: resolveSettings(record.agent, record.settings)
+    settings: resolveSettings(record.agent, record.settings),
+    preset: presetOf(record)
   }
+}
+
+/** Instruções fixas da conversa, no fim de toda mensagem. */
+function withInstructions(message: string, instructions: string): string {
+  const clean = instructions.trim()
+  if (!clean) return message
+  return `${message}\n\nInstruções fixas desta conversa (valem para toda mensagem):\n${clean}`
 }
 
 export class AgentManager {
   private sessions = new Map<string, AgentSession>()
+  /** Resumo em tempo real de cada conversa. */
+  readonly summaries: SummaryService
 
-  constructor(private emit: (event: AgentEvent) => void) {}
+  constructor(
+    private emit: (event: AgentEvent) => void,
+    onSummary: ConstructorParameters<typeof SummaryService>[0]
+  ) {
+    this.summaries = new SummaryService(onSummary)
+  }
 
   // ---- Conversas ------------------------------------------------------------
 
@@ -103,7 +126,31 @@ export class AgentManager {
 
   async remove(projectId: string, conversationId: string): Promise<void> {
     await this.stopWhere((s) => s.conversationId === conversationId)
+    this.summaries.forget(conversationId)
     await history.remove(projectId, conversationId)
+  }
+
+  /** Troca os ajustes fixos; o que não vier continua como estava. */
+  async setPreset(
+    projectId: string,
+    conversationId: string,
+    change: Partial<ConversationPreset>
+  ): Promise<ConversationPreset> {
+    const record = await history.get(projectId, conversationId)
+    const current = presetOf(record)
+    const next: ConversationPreset = {
+      skills: Array.isArray(change.skills)
+        ? [...new Set(change.skills.filter((id): id is string => typeof id === 'string'))].slice(0, 20)
+        : current.skills,
+      instructions:
+        typeof change.instructions === 'string'
+          ? change.instructions.slice(0, 10_000)
+          : current.instructions,
+      autoSummary:
+        typeof change.autoSummary === 'boolean' ? change.autoSummary : current.autoSummary
+    }
+    await history.setPreset(projectId, conversationId, next)
+    return next
   }
 
   reorder(projectId: string, ids: string[]): Promise<void> {
@@ -178,6 +225,13 @@ export class AgentManager {
       if (event.type === 'permission' && history.cached(projectId, conversationId)?.bypass) {
         setImmediate(() => this.autoApprove(session, event.requestId))
       }
+      // Resposta terminou: o resumo em tempo real se atualiza (se estiver ligado).
+      if (event.type === 'status' && event.status === 'idle') {
+        const record = history.cached(projectId, conversationId)
+        if (record && presetOf(record).autoSummary) {
+          this.summaries.schedule(projectId, conversationId)
+        }
+      }
     }
 
     try {
@@ -213,6 +267,19 @@ export class AgentManager {
     }
     // Lê as skills antes de gravar: se uma sumiu do disco, nada é enviado.
     const skills = await skillStore.contents(session.projectId, skillIds)
+    // Skills fixas da conversa vão em toda mensagem. Uma fixa que sumiu do disco não
+    // impede o envio (você não escolheu ela agora): fica de fora, com um aviso.
+    const record = await history.get(session.projectId, session.conversationId)
+    const preset = presetOf(record)
+    const fixed = []
+    const missing: string[] = []
+    for (const id of preset.skills.filter((id) => !skillIds.includes(id))) {
+      try {
+        fixed.push(...(await skillStore.contents(session.projectId, [id])))
+      } catch {
+        missing.push(id)
+      }
+    }
     history.update(session.projectId, session.conversationId, (c) => ({
       ...c,
       items: addUserMessage(
@@ -222,14 +289,26 @@ export class AgentManager {
         attachments
       )
     }))
+    if (missing.length > 0) {
+      const note: AgentEvent = {
+        type: 'note',
+        sessionId,
+        message:
+          missing.length === 1
+            ? 'Uma skill fixa desta conversa não foi encontrada e ficou de fora. Confira em Configurações, no painel ao lado.'
+            : `${missing.length} skills fixas desta conversa não foram encontradas e ficaram de fora. Confira em Configurações, no painel ao lado.`
+      }
+      history.update(session.projectId, session.conversationId, (c) => ({
+        ...c,
+        items: applyEvent(c.items, note)
+      }))
+      this.emit(note)
+    }
     const images = attachments
       .filter((a) => a.kind === 'image')
       .map((a) => ({ path: a.path, mime: a.mime }))
-    await adapters[session.agent].send(
-      sessionId,
-      withAttachments(withSkills(message, skills), attachments),
-      images
-    )
+    const text = withInstructions(withSkills(message, [...skills, ...fixed]), preset.instructions)
+    await adapters[session.agent].send(sessionId, withAttachments(text, attachments), images)
   }
 
   async respond(sessionId: string, requestId: string, allow: boolean): Promise<void> {
@@ -239,6 +318,31 @@ export class AgentManager {
       ...c,
       items: setPermission(c.items, requestId, allow ? 'allowed' : 'denied')
     }))
+  }
+
+  /**
+   * Responde a uma pergunta com opções (null = fechar sem responder). O bypass nunca
+   * responde perguntas por você: elas não são autorizações.
+   */
+  async answer(
+    sessionId: string,
+    requestId: string,
+    answers: QuestionAnswers | null
+  ): Promise<void> {
+    const session = this.sessionOf(sessionId)
+    await adapters[session.agent].answer(sessionId, requestId, answers)
+    const resolved: AgentEvent = {
+      type: 'question-resolved',
+      sessionId,
+      requestId,
+      state: answers ? 'answered' : 'dismissed',
+      answers
+    }
+    history.update(session.projectId, session.conversationId, (c) => ({
+      ...c,
+      items: applyEvent(c.items, resolved)
+    }))
+    this.emit(resolved)
   }
 
   async interrupt(sessionId: string): Promise<void> {

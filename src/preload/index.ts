@@ -1,7 +1,14 @@
 // Ponte segura entre a interface e o processo principal.
 // A interface não acessa o Node diretamente; só o que for exposto aqui em window.api.
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AccountId, AgentEvent, FilesChanged, TreeApi, UpdateState } from '../shared/types'
+import type {
+  AccountId,
+  AgentEvent,
+  ConversationSummary,
+  FilesChanged,
+  TreeApi,
+  UpdateState
+} from '../shared/types'
 
 /** Escuta um canal de avisos do processo principal; devolve a função para parar. */
 function listen<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -135,7 +142,20 @@ const api: TreeApi = {
       ipcRenderer.invoke('conversations:setBypass', projectId, conversationId, on),
     setSettings: (projectId, conversationId, settings) =>
       ipcRenderer.invoke('conversations:setSettings', projectId, conversationId, settings),
-    removeAll: (projectId) => ipcRenderer.invoke('conversations:removeAll', projectId)
+    removeAll: (projectId) => ipcRenderer.invoke('conversations:removeAll', projectId),
+    setPreset: (projectId, conversationId, preset) =>
+      ipcRenderer.invoke('conversations:setPreset', projectId, conversationId, preset),
+    getSummary: (projectId, conversationId) =>
+      ipcRenderer.invoke('conversations:getSummary', projectId, conversationId),
+    setSummary: (projectId, conversationId, value) =>
+      ipcRenderer.invoke('conversations:setSummary', projectId, conversationId, value),
+    refreshSummary: (projectId, conversationId) =>
+      ipcRenderer.invoke('conversations:refreshSummary', projectId, conversationId),
+    onSummary: (listener) =>
+      listen<{ projectId: string; conversationId: string; summary: ConversationSummary }>(
+        'conversations:summary',
+        listener
+      )
   },
   agents: {
     start: (projectId, conversationId) =>
@@ -144,6 +164,8 @@ const api: TreeApi = {
       ipcRenderer.invoke('agents:send', sessionId, message, skills ?? [], attachments ?? []),
     respond: (sessionId, requestId, allow) =>
       ipcRenderer.invoke('agents:respond', sessionId, requestId, allow),
+    answer: (sessionId, requestId, answers) =>
+      ipcRenderer.invoke('agents:answer', sessionId, requestId, answers),
     interrupt: (sessionId) => ipcRenderer.invoke('agents:interrupt', sessionId),
     stop: (sessionId) => ipcRenderer.invoke('agents:stop', sessionId),
     onEvent: (listener) => listen<AgentEvent>('agents:event', listener)

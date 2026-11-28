@@ -1,6 +1,10 @@
 // Interface comum aos agentes. Cada um (Claude Code, Codex) ganha um
 // adaptador que traduz a sua saída para AgentEvent.
-import type { AgentEvent, AgentId, AgentSettings } from '../../shared/types'
+import type { AgentEvent, AgentId, AgentSettings, QuestionAnswers } from '../../shared/types'
+
+/** O que o agente recebe quando você fecha uma pergunta sem responder. */
+export const UNANSWERED =
+  'O usuário fechou a pergunta sem responder. Siga com a opção que achar melhor e diga qual escolheu.'
 import type { ResolvedMcp } from '../mcp/store'
 
 /** Imagem anexada: caminho da cópia guardada e o tipo (image/png...). */
@@ -51,6 +55,12 @@ export interface AgentAdapter {
 
   /** Responde a um pedido de autorização feito pelo agente. */
   respond(sessionId: string, requestId: string, allow: boolean): Promise<void>
+
+  /**
+   * Responde a uma pergunta com opções (evento 'question'). `null` = você fechou sem
+   * responder; o agente segue com a melhor opção que achar.
+   */
+  answer(sessionId: string, requestId: string, answers: QuestionAnswers | null): Promise<void>
 
   /** Interrompe a resposta em andamento, mantendo a sessão aberta. */
   interrupt(sessionId: string): Promise<void>
