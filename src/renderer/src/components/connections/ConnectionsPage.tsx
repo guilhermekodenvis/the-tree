@@ -13,12 +13,16 @@ import { Icon } from '../ui/Icon'
 import { Logo, type LogoName } from '../ui/Logo'
 import { Tabs } from '../ui/Tabs'
 
-/** Ação extra de um cartão (ex.: enviar e-mail de teste). Devolve o aviso a mostrar. */
+/**
+ * Ação extra de um cartão (ex.: enviar e-mail de teste). `run` devolve o aviso a
+ * mostrar; com `view`, a ação abre essa tela na janela em vez de rodar algo.
+ */
 export interface ItemAction {
   icon: IconName
   label: string
   disabled?: boolean
-  run(): Promise<string | void>
+  run?(): Promise<string | void>
+  view?: string
 }
 
 /** Algo já conectado. `view` é o formulário de edição. */
@@ -56,6 +60,8 @@ interface Props {
   caption: string
   /** Ex.: "Adicionar conector". */
   addLabel: string
+  /** Segundo botão do topo, que abre direto um formulário (ex.: "Adicionar MCP"). */
+  extraAdd?: { label: string; view: string }
   /** Nomes das abas da janela. */
   addedTab: string
   newTab: string
@@ -125,13 +131,23 @@ export function ConnectionsPage(props: Props) {
           <h1 className="text-title">{props.title}</h1>
           <p className="text-caption">{props.caption}</p>
         </div>
-        <Button
-          variant="accent"
-          icon="add"
-          onClick={() => setModal({ tab: 'new', view: null, editing: false })}
-        >
-          {props.addLabel}
-        </Button>
+        <div className="screen__actions">
+          {props.extraAdd && (
+            <Button
+              icon="add"
+              onClick={() => setModal({ tab: 'new', view: props.extraAdd!.view, editing: false })}
+            >
+              {props.extraAdd.label}
+            </Button>
+          )}
+          <Button
+            variant="accent"
+            icon="add"
+            onClick={() => setModal({ tab: 'new', view: null, editing: false })}
+          >
+            {props.addLabel}
+          </Button>
+        </div>
       </header>
 
       {shownError && (
@@ -182,7 +198,14 @@ export function ConnectionsPage(props: Props) {
                       icon={action.icon}
                       label={action.label}
                       disabled={busy !== null || action.disabled}
-                      onClick={() => void run(`${action.label}:${item.key}`, action.run)}
+                      onClick={() => {
+                        if (action.view) {
+                          setConfirming(null)
+                          setModal({ tab: 'added', view: action.view, editing: true })
+                        } else if (action.run) {
+                          void run(`${action.label}:${item.key}`, action.run)
+                        }
+                      }}
                     />
                   ))}
                   <IconButton icon="rename" label="Editar" onClick={() => edit(item)} />

@@ -10,6 +10,8 @@ import type {
 } from '../shared/types'
 import * as projects from './projects/store'
 import * as projectSettings from './projects/settings'
+import * as mcpStore from './mcp/store'
+import { testMcp } from './mcp/test'
 import * as files from './files/service'
 import * as watcher from './files/watcher'
 import { readMarkdown } from './files/markdown'
@@ -184,6 +186,19 @@ export function registerIpc(hooks: Pick<EngineHooks, 'notify'>): {
   ipcMain.handle('connectors:testTool', (_e, id: unknown) =>
     toolId(id) === 'maps' ? mapsTools.test() : browserTools.test()
   )
+
+  ipcMain.handle('mcp:list', () => mcpStore.list())
+  ipcMain.handle('mcp:save', (_e, draft: unknown) => mcpStore.upsert(draft))
+  ipcMain.handle('mcp:remove', (_e, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('MCP desconhecido.')
+    return mcpStore.remove(id)
+  })
+  ipcMain.handle('mcp:test', async (_e, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('MCP desconhecido.')
+    const result = await testMcp(await mcpStore.resolved(id))
+    await mcpStore.setToolCount(id, result.tools.length)
+    return result
+  })
 
   ipcMain.handle('automations:list', (_e, projectId: string) => engine.list(projectId))
   ipcMain.handle('automations:unseen', (_e, projectId: string) => engine.unseen(projectId))

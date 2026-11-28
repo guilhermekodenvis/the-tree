@@ -2,7 +2,15 @@
 // fora). As cores vêm dos tokens --color-brand-* do design system.
 import { useId } from 'react'
 
-export type LogoName = 'claude' | 'codex' | 'gemini' | 'gmail' | 'smtp' | 'maps' | 'browser'
+export type LogoName =
+  | 'claude'
+  | 'codex'
+  | 'gemini'
+  | 'gmail'
+  | 'smtp'
+  | 'maps'
+  | 'browser'
+  | 'mcp'
 
 export function Logo({ name, size = 32 }: { name: LogoName; size?: number }) {
   const gradient = useId()
@@ -107,6 +115,21 @@ export function Logo({ name, size = 32 }: { name: LogoName; size?: number }) {
           <g fill="none" stroke="var(--color-accent)" strokeWidth="1.6">
             <circle cx="12" cy="12" r="9" />
             <path d="M3 12h18M12 3c2.5 2.5 3.6 5.5 3.6 9s-1.1 6.5-3.6 9c-2.5-2.5-3.6-5.5-3.6-9S9.5 5.5 12 3Z" />
+          </g>
+        </svg>
+      )
+    case 'mcp':
+      // Tomada com dois pinos: um servidor de ferramentas que se pluga nos agentes.
+      return (
+        <svg {...common}>
+          <g
+            fill="none"
+            stroke="var(--color-text-secondary)"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M9 3v4M15 3v4M6.5 7h11v3.5a5.5 5.5 0 0 1-11 0V7ZM12 16v5" />
           </g>
         </svg>
       )

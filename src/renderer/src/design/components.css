@@ -1548,6 +1548,100 @@ button.group__title:hover {
   background: var(--color-text-disabled);
 }
 
+/* ---- MCPs (Conectores) ----------------------------------------------------------- */
+.mcp-paste {
+  min-height: calc(var(--size-control) * 6);
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+  resize: vertical;
+}
+
+.mcp-args {
+  min-height: calc(var(--size-control) * 3);
+  resize: vertical;
+}
+
+.mcp-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.mcp-draft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-card);
+}
+
+.mcp-draft__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.mcp-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.mcp-entry__row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mcp-entry__secret {
+  white-space: nowrap;
+}
+
+/* Campo que precisa de atenção (valor de exemplo para trocar, nome repetido). */
+.field--attention {
+  border-color: var(--color-warning);
+  box-shadow: inset 0 0 0 1px var(--color-warning);
+}
+
+.mcp-entry__hint {
+  color: var(--color-warning);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
+.mcp-error {
+  white-space: pre-wrap;
+}
+
+.mcp-tools {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--size-control) * 10);
+  overflow-y: auto;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+}
+
+.mcp-tools__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.mcp-tools__item + .mcp-tools__item {
+  border-top: 1px solid var(--color-stroke);
+}
+
+.mcp-tools__name {
+  font-weight: var(--weight-semibold);
+}
+
 /* ---- Aba Configurações do projeto ------------------------------------------------- */
 .settings-tab {
   display: flex;

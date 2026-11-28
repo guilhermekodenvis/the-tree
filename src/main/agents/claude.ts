@@ -9,14 +9,16 @@ import { readFile } from 'node:fs/promises'
 import type {
   CanUseTool,
   EffortLevel,
+  McpServerConfig,
   Query,
   SDKMessage,
   SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentSettings } from '../../shared/types'
 import { attachmentsDir } from '../attachments/store'
-import type { AgentAdapter, ImageInput } from './adapter'
-import { clip, shortPath, treeToolLabel } from './describe'
+import type { AgentAdapter, AgentTools, ImageInput } from './adapter'
+import { clip, mcpToolLabel, shortPath, treeToolLabel } from './describe'
+import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
 import { TOOL_SERVER_NAME } from '../tools/server'
 
 type Emit = (event: AgentEvent) => void
@@ -68,9 +70,40 @@ interface Live {
   /** O usuário pediu para parar: o fim do turno não deve aparecer como erro. */
   interrupted: boolean
   stopped: boolean
+  /** Nome interno → nome na tela dos MCPs desta sessão (para mostrar "Meu MCP"). */
+  mcpTitles: Map<string, string>
 }
 
 const live = new Map<string, Live>()
+
+/**
+ * Configuração dos MCPs para o Claude Code: os cadastrados no The Tree e liberados
+ * no projeto, mais o servidor de ferramentas do app. Os segredos ficam só aqui, em
+ * memória, até o Claude Code iniciar.
+ */
+function mcpConfig(tools: AgentTools): {
+  servers: Record<string, McpServerConfig>
+  allowed: string[]
+} {
+  const servers: Record<string, McpServerConfig> = {}
+  const allowed: string[] = []
+  for (const mcp of tools.mcp) {
+    servers[mcp.name] =
+      mcp.kind === 'local'
+        ? { type: 'stdio', command: mcp.command, args: mcp.args, env: mcp.env }
+        : { type: mcp.transport, url: mcp.url, headers: mcp.headers }
+    // "Liberar sem perguntar": todas as ferramentas do MCP entram sem autorização.
+    // Senão, cada uso passa pelo canUseTool (e o bypass da conversa continua valendo).
+    if (mcp.approval === 'allow') allowed.push(`mcp__${mcp.name}`)
+  }
+  // Ferramentas dos conectores ligados e liberados no projeto (Google Maps,
+  // Navegador), sem pedir autorização: o usuário já escolheu ligá-las.
+  if (tools.treeUrl) {
+    servers[TOOL_SERVER_NAME] = { type: 'http', url: tools.treeUrl }
+    allowed.push(`mcp__${TOOL_SERVER_NAME}`)
+  }
+  return { servers, allowed }
+}
 
 /** Erros que o Claude Code reporta e o que o usuário pode fazer a respeito. */
 const ERROR_HELP: Record<string, string> = {
@@ -158,12 +191,14 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
       // O texto já veio pelos pedaços acima; daqui saem os usos de ferramenta e erros.
       for (const block of message.message.content) {
         if (block.type === 'tool_use') {
+          const detail = describe(block.input as Record<string, unknown>, session.cwd)
+          const mcp = mcpToolLabel(block.name, session.mcpTitles)
           emit({
             type: 'tool',
             sessionId,
             id: block.id,
-            name: treeToolLabel(block.name) ?? block.name,
-            detail: describe(block.input as Record<string, unknown>, session.cwd)
+            name: treeToolLabel(block.name) ?? mcp?.title ?? block.name,
+            detail: mcp ? `${mcp.tool} · ${detail}` : detail
           })
         }
       }
@@ -223,6 +258,7 @@ export const claudeAdapter: AgentAdapter = {
 
     const queue = new MessageQueue()
     const pending = new Map<string, (allow: boolean) => void>()
+    const mcpTitles = new Map(agentTools.mcp.map((m) => [m.name, m.title]))
 
     // Chamado pelo Claude Code antes de qualquer ação que exige autorização
     // (editar arquivo, rodar comando). A decisão é sempre do usuário, na interface.
@@ -247,22 +283,24 @@ export const claudeAdapter: AgentAdapter = {
 
         options.signal.addEventListener('abort', onAbort, { once: true })
         pending.set(requestId, finish)
+        const mcp = mcpToolLabel(toolName, mcpTitles)
         emit({
           type: 'permission',
           sessionId,
           requestId,
-          title:
-            options.title ??
-            REQUEST_TITLE[toolName] ??
-            `O Claude quer usar ${options.displayName ?? toolName}`,
-          detail: describeRequest(toolName, input, cwd)
+          title: mcp
+            ? `O Claude quer usar ${mcp.title} (${mcp.tool})`
+            : (options.title ??
+              REQUEST_TITLE[toolName] ??
+              `O Claude quer usar ${options.displayName ?? toolName}`),
+          detail: mcp
+            ? clip(JSON.stringify(input, null, 2), 4000)
+            : describeRequest(toolName, input, cwd)
         })
         emit({ type: 'status', sessionId, status: 'waiting' })
       })
 
-    // Ferramentas dos conectores ligados e liberados no projeto (Google Maps,
-    // Navegador), sem pedir autorização: o usuário já escolheu ligá-las.
-    const tools = agentTools.treeUrl
+    const mcp = mcpConfig(agentTools)
 
     const session: Live = {
       queue,
@@ -273,6 +311,7 @@ export const claudeAdapter: AgentAdapter = {
       resumeId: resumeId ?? null,
       interrupted: false,
       stopped: false,
+      mcpTitles,
       query: query({
         prompt: queue,
         options: {
@@ -287,12 +326,18 @@ export const claudeAdapter: AgentAdapter = {
           // assim abrir um anexo não vira pedido de autorização.
           additionalDirectories: [attachmentsDir()],
           includePartialMessages: true,
-          ...(tools
-            ? {
-                mcpServers: { [TOOL_SERVER_NAME]: { type: 'http' as const, url: tools } },
-                allowedTools: [`mcp__${TOOL_SERVER_NAME}`]
-              }
-            : {}),
+          // Dentro do The Tree só valem os MCPs cadastrados no The Tree (decisão do
+          // dono): o modo estrito ignora os do Claude Code (~/.claude, .mcp.json,
+          // plugins), e a variável desliga os conectores da conta claude.ai.
+          strictMcpConfig: true,
+          env: {
+            ...process.env,
+            ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+            // Um MCP local pelo npx leva até uns 35 s para iniciar (ver mcp/test.ts).
+            MCP_TIMEOUT: String(LOCAL_START_TIMEOUT_MS)
+          },
+          mcpServers: mcp.servers,
+          ...(mcp.allowed.length > 0 ? { allowedTools: mcp.allowed } : {}),
           // Modelo e esforço escolhidos na conversa (ver shared/agents.ts).
           ...(settings.model ? { model: settings.model } : {}),
           ...(settings.effort ? { effort: settings.effort as EffortLevel } : {})

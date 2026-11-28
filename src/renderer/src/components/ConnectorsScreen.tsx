@@ -8,11 +8,15 @@
 //
 // Google Maps e Navegador viram ferramentas dos agentes (Claude e ChatGPT) em
 // qualquer conversa, chat rápido ou automação que começar depois de ligar.
+// - MCPs: servidores de ferramentas de fora, cadastrados aqui (ver McpForm.tsx).
+//   Dentro do The Tree só valem os MCPs cadastrados aqui.
 import { useCallback, useEffect, useState } from 'react'
 import { GMAIL_PRESET, type Connector, type ConnectorInput } from '../../../shared/automation'
+import type { McpServerInfo } from '../../../shared/mcp'
 import type { ToolConnectorId, ToolConnectorStatus } from '../../../shared/types'
 import { messageOf } from '../lib/errors'
 import { ConnectionsPage, type AddedItem, type NewItem } from './connections/ConnectionsPage'
+import { McpAddView, McpEditView, McpTestView } from './connections/McpForm'
 import { Button } from './ui/Button'
 
 const TOOLS: Record<ToolConnectorId, { name: string; description: string }> = {
@@ -31,12 +35,18 @@ const TOOLS: Record<ToolConnectorId, { name: string; description: string }> = {
 export function ConnectorsScreen() {
   const [smtp, setSmtp] = useState<Connector[] | null>(null)
   const [tools, setTools] = useState<ToolConnectorStatus[] | null>(null)
+  const [mcps, setMcps] = useState<McpServerInfo[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
-    const [s, t] = await Promise.all([window.api.connectors.list(), window.api.connectors.tools()])
+    const [s, t, m] = await Promise.all([
+      window.api.connectors.list(),
+      window.api.connectors.tools(),
+      window.api.mcp.list()
+    ])
     setSmtp(s)
     setTools(t)
+    setMcps(m)
   }, [])
 
   useEffect(() => {
@@ -82,7 +92,25 @@ export function ConnectorsScreen() {
         actions: [
           { icon: 'play', label: 'Testar', run: () => window.api.connectors.testTool(t.id) }
         ]
-      }))
+      })),
+    ...(mcps ?? []).map((m): AddedItem => ({
+      key: `mcp:${m.id}`,
+      logo: 'mcp',
+      name: m.title,
+      detail: [
+        m.kind === 'local' ? 'MCP local' : 'MCP remoto',
+        m.toolCount === null
+          ? 'ainda não testado'
+          : m.toolCount === 1
+            ? '1 ferramenta'
+            : `${m.toolCount} ferramentas`
+      ].join(' · '),
+      view: `mcp:${m.id}`,
+      removeWarning:
+        'O MCP sai do The Tree e os agentes deixam de vê-lo nas próximas conversas. Nada é desinstalado do computador.',
+      remove: () => window.api.mcp.remove(m.id),
+      actions: [{ icon: 'play', label: 'Testar', view: `mcp-test:${m.id}` }]
+    }))
   ]
 
   const available: NewItem[] = [
@@ -95,26 +123,66 @@ export function ConnectorsScreen() {
     },
     ...(tools ?? [])
       .filter((t) => !t.connected)
-      .map((t): NewItem => ({ key: t.id, logo: t.id, ...TOOLS[t.id], view: t.id }))
+      .map((t): NewItem => ({ key: t.id, logo: t.id, ...TOOLS[t.id], view: t.id })),
+    {
+      key: 'mcp',
+      logo: 'mcp',
+      name: 'MCP',
+      description:
+        'Ferramentas de fora para os agentes (Claude, ChatGPT e Gemini): cole a configuração que vem nas instruções do MCP. Pode adicionar vários.',
+      view: 'mcp:new'
+    }
   ]
+
+  const mcpNames = (exceptId?: string): string[] =>
+    (mcps ?? []).filter((m) => m.id !== exceptId).map((m) => m.name)
 
   return (
     <ConnectionsPage
       title="Conectores"
-      caption="Serviços que o The Tree e os agentes usam: e-mail, Google Maps e navegador."
+      caption="Serviços que o The Tree e os agentes usam: e-mail, Google Maps, navegador e MCPs."
       addLabel="Adicionar conector"
+      extraAdd={{ label: 'Adicionar MCP', view: 'mcp:new' }}
       addedTab="Conectores adicionados"
       newTab="Novos conectores"
       emptyIcon="plug"
       emptyTitle="Nenhum conector ainda"
-      emptyText="Conecte o Gmail, o Google Maps ou o Navegador."
+      emptyText="Conecte o Gmail, o Google Maps, o Navegador ou um MCP."
       nothingNew="Todos os conectores já estão ligados."
-      loading={(smtp === null || tools === null) && !error}
+      loading={(smtp === null || tools === null || mcps === null) && !error}
       loadError={error}
       added={added}
       available={available}
       refresh={refresh}
       renderView={(view, context) => {
+        if (view === 'mcp:new') {
+          return {
+            title: 'Adicionar MCP',
+            body: (
+              <McpAddView taken={mcpNames()} onSaved={context.done} onCancel={context.cancel} />
+            )
+          }
+        }
+        const mcp = (mcps ?? []).find((m) => view === `mcp:${m.id}` || view === `mcp-test:${m.id}`)
+        if (mcp && view.startsWith('mcp-test:')) {
+          return {
+            title: `Testar ${mcp.title}`,
+            body: <McpTestView server={mcp} onClose={() => context.done()} />
+          }
+        }
+        if (mcp) {
+          return {
+            title: `Editar ${mcp.title}`,
+            body: (
+              <McpEditView
+                server={mcp}
+                taken={mcpNames(mcp.id)}
+                onSaved={context.done}
+                onCancel={context.cancel}
+              />
+            )
+          }
+        }
         if (view === 'maps') {
           return {
             title: context.editing ? 'Google Maps' : 'Conectar Google Maps',

@@ -6,7 +6,7 @@
 // de autorização na interface ('on-request'). Mesmo que o modelo não peça, o sandbox
 // bloqueia a escrita.
 import type { AgentEvent, AgentSettings } from '../../shared/types'
-import type { AgentAdapter, ImageInput } from './adapter'
+import type { AgentAdapter, AgentTools, ImageInput } from './adapter'
 import { connectCodex } from './codex-rpc'
 import type {
   IncomingNotification as ServerNotification,
@@ -16,6 +16,7 @@ import type {
 } from './rpc'
 import { clip, shortPath, treeToolLabel } from './describe'
 import { TOOL_SERVER_NAME } from '../tools/server'
+import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
 
 type Emit = (event: AgentEvent) => void
 
@@ -29,8 +30,14 @@ interface Live {
   threadId: string
   /** Turno em andamento, necessário para interromper. */
   turnId: string | null
-  /** Pedidos de autorização em aberto: id na interface → id do pedido no Codex. */
-  pending: Map<string, RequestId>
+  /**
+   * Pedidos de autorização em aberto: id na interface → id do pedido no Codex e o
+   * formato da resposta ('decision' para comandos e arquivos; 'elicitation' para o
+   * uso de uma ferramenta de MCP).
+   */
+  pending: Map<string, { rpcId: RequestId; kind: 'decision' | 'elicitation' }>
+  /** Nome interno → nome na tela dos MCPs desta sessão. */
+  mcpTitles: Map<string, string>
   /** Mensagens que já chegaram em pedaços (para não repetir o texto no final). */
   streamed: Set<string>
   /** Alterações de arquivo anunciadas, para mostrar no pedido de autorização. */
@@ -74,7 +81,11 @@ const STATUS_SUFFIX: Record<string, string> = {
 }
 
 /** Linha que aparece na conversa para cada ação do Codex. */
-function describeItem(item: CodexItem, cwd: string): { name: string; detail: string } | null {
+function describeItem(
+  item: CodexItem,
+  cwd: string,
+  mcpTitles: Map<string, string>
+): { name: string; detail: string } | null {
   const suffix = STATUS_SUFFIX[item.status ?? ''] ?? ''
   switch (item.type) {
     case 'commandExecution': {
@@ -102,7 +113,10 @@ function describeItem(item: CodexItem, cwd: string): { name: string; detail: str
       if (item.server === TOOL_SERVER_NAME) {
         return { name: treeToolLabel(item.tool ?? '') ?? 'The Tree', detail: (item.tool ?? '') + suffix }
       }
-      return { name: item.server ?? 'MCP', detail: (item.tool ?? '') + suffix }
+      return {
+        name: (item.server && mcpTitles.get(item.server)) ?? item.server ?? 'MCP',
+        detail: (item.tool ?? '') + suffix
+      }
     case 'webSearch':
       return { name: 'Pesquisa', detail: item.query ?? '' }
     default:
@@ -125,10 +139,11 @@ function askPermission(
   session: Live,
   request: ServerRequest,
   title: string,
-  detail: string
+  detail: string,
+  kind: 'decision' | 'elicitation' = 'decision'
 ): void {
   const requestId = String(request.id)
-  session.pending.set(requestId, request.id)
+  session.pending.set(requestId, { rpcId: request.id, kind })
   session.emit({ type: 'permission', sessionId, requestId, title, detail })
   session.emit({ type: 'status', sessionId, status: 'waiting' })
 }
@@ -159,6 +174,39 @@ function handleRequest(sessionId: string, session: Live, request: ServerRequest)
         'O ChatGPT quer alterar arquivos',
         clip(reason + changes, 4000)
       )
+      return
+    }
+    case 'mcpServer/elicitation/request': {
+      // Com "Pedir autorização a cada uso", o Codex pergunta antes de cada ferramenta
+      // de MCP por aqui (um formulário vazio marcado como mcp_tool_call).
+      const meta = (params._meta ?? {}) as {
+        codex_approval_kind?: string
+        tool_name?: string
+        tool_title?: string
+        tool_params?: unknown
+      }
+      if (meta.codex_approval_kind === 'mcp_tool_call') {
+        const server = String(params.serverName ?? '')
+        const title = session.mcpTitles.get(server) ?? server
+        const tool = meta.tool_title || meta.tool_name || 'uma ferramenta'
+        askPermission(
+          sessionId,
+          session,
+          request,
+          `O ChatGPT quer usar ${title} (${tool})`,
+          clip(JSON.stringify(meta.tool_params ?? {}, null, 2), 4000),
+          'elicitation'
+        )
+        return
+      }
+      // Perguntas do próprio MCP (formulários, links de login): o The Tree ainda não
+      // sabe mostrar; recusa, para o Codex não ficar esperando.
+      session.rpc.respond(request.id, { action: 'decline', content: null, _meta: null })
+      session.emit({
+        type: 'note',
+        sessionId,
+        message: 'Um MCP pediu informações que o The Tree ainda não sabe mostrar; o pedido foi recusado.'
+      })
       return
     }
     default:
@@ -203,7 +251,7 @@ function handleNotification(sessionId: string, session: Live, note: ServerNotifi
       if (item.type === 'fileChange' && item.changes) {
         session.changes.set(item.id, describeChanges(item, cwd))
       }
-      const line = describeItem(item, cwd)
+      const line = describeItem(item, cwd, session.mcpTitles)
       if (line) emit({ type: 'tool', sessionId, id: item.id, ...line })
       return
     }
@@ -246,6 +294,91 @@ function sessionOf(sessionId: string): Live {
   return session
 }
 
+/** Quanto esperar os MCPs iniciarem antes da primeira mensagem (o npx é lento). */
+const MCP_STARTUP_WAIT_MS = LOCAL_START_TIMEOUT_MS
+
+/**
+ * Configuração da conversa (o `config` do thread/start, que se soma ao
+ * ~/.codex/config.toml do computador).
+ *
+ * Dentro do The Tree só valem os MCPs cadastrados no The Tree (decisão do dono).
+ * Somar não basta para tirar o que o Codex já tem, então: os apps (conectores da
+ * conta ChatGPT) e os plugins são desligados, e cada MCP do ~/.codex (lido pelo
+ * próprio Codex, com as camadas do projeto) é desligado pelo nome. O login do
+ * ChatGPT continua o de sempre, em ~/.codex.
+ */
+async function mcpConfig(
+  rpc: JsonRpcProcess,
+  cwd: string,
+  tools: AgentTools
+): Promise<{ config: Record<string, unknown>; waitFor: string[]; skipped: string[] }> {
+  const config: Record<string, unknown> = { 'features.apps': false, 'features.plugins': false }
+  const ours = new Set(tools.mcp.map((m) => m.name))
+  if (tools.treeUrl) ours.add(TOOL_SERVER_NAME)
+
+  const read = await rpc.request<{ config?: { mcp_servers?: Record<string, unknown> | null } }>(
+    'config/read',
+    { cwd }
+  )
+  for (const name of Object.keys(read.config?.mcp_servers ?? {})) {
+    // (Um nome com ponto não cabe na chave "mcp_servers.<nome>.enabled".)
+    if (!ours.has(name) && !name.includes('.')) config[`mcp_servers.${name}.enabled`] = false
+  }
+
+  const waitFor: string[] = []
+  const skipped: string[] = []
+  for (const mcp of tools.mcp) {
+    const key = `mcp_servers.${mcp.name}`
+    if (mcp.kind === 'local') {
+      config[`${key}.command`] = mcp.command
+      config[`${key}.args`] = mcp.args
+      if (Object.keys(mcp.env).length > 0) config[`${key}.env`] = mcp.env
+      // O padrão do Codex (10 s) não dá para um npx, que leva até uns 35 s.
+      config[`${key}.startup_timeout_sec`] = LOCAL_START_TIMEOUT_MS / 1000
+    } else if (mcp.transport === 'http') {
+      config[`${key}.url`] = mcp.url
+      if (Object.keys(mcp.headers).length > 0) config[`${key}.http_headers`] = mcp.headers
+    } else {
+      skipped.push(mcp.title)
+      continue
+    }
+    // "prompt": o Codex pede autorização a cada uso; "approve": usa sem perguntar.
+    config[`${key}.default_tools_approval_mode`] = mcp.approval === 'allow' ? 'approve' : 'prompt'
+    // Os locais são os que demoram (iniciam um programa, às vezes baixam um pacote).
+    if (mcp.kind === 'local') waitFor.push(mcp.name)
+  }
+
+  // Ferramentas dos conectores ligados e liberados no projeto (Google Maps,
+  // Navegador), aprovadas sem perguntar: o usuário já escolheu ligá-las.
+  if (tools.treeUrl) {
+    config[`mcp_servers.${TOOL_SERVER_NAME}.url`] = tools.treeUrl
+    config[`mcp_servers.${TOOL_SERVER_NAME}.default_tools_approval_mode`] = 'approve'
+  }
+  return { config, waitFor, skipped }
+}
+
+/** Espera os MCPs saírem de "iniciando" (prontos ou com falha), até MCP_STARTUP_WAIT_MS. */
+function waitForMcp(
+  names: string[],
+  startup: Map<string, { status: string }>,
+  onChange: (listener: () => void) => void
+): Promise<void> {
+  const settled = (): boolean =>
+    names.every((name) => {
+      const status = startup.get(name)?.status
+      return status !== undefined && status !== 'starting'
+    })
+  if (names.length === 0 || settled()) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, MCP_STARTUP_WAIT_MS)
+    onChange(() => {
+      if (!settled()) return
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
 export const codexAdapter: AgentAdapter = {
   id: 'codex',
 
@@ -253,6 +386,9 @@ export const codexAdapter: AgentAdapter = {
     // A sessão só existe depois do aperto de mão; avisos que chegarem antes esperam na fila.
     let session: Live | null = null
     const early: (() => void)[] = []
+    // Como cada MCP está iniciando (ver waitForMcp).
+    const startup = new Map<string, { status: string; error: string | null }>()
+    let startupChanged: () => void = () => undefined
 
     const rpc = connectCodex(cwd, {
       onRequest: (request) => {
@@ -263,6 +399,11 @@ export const codexAdapter: AgentAdapter = {
         else early.push(run)
       },
       onNotification: (note) => {
+        if (note.method === 'mcpServer/startupStatus/updated') {
+          const p = note.params as { name?: string; status?: string; error?: string | null }
+          if (p.name) startup.set(p.name, { status: String(p.status), error: p.error ?? null })
+          startupChanged()
+        }
         const run = (): void => {
           if (session) handleNotification(sessionId, session, note)
         }
@@ -284,21 +425,15 @@ export const codexAdapter: AgentAdapter = {
       })
       rpc.notify('initialized')
 
-      // Ferramentas dos conectores ligados e liberados no projeto (Google Maps,
-      // Navegador), aprovadas sem perguntar: o usuário já escolheu ligá-las.
-      const tools = agentTools.treeUrl
-      const config = tools
-        ? {
-            [`mcp_servers.${TOOL_SERVER_NAME}.url`]: tools,
-            [`mcp_servers.${TOOL_SERVER_NAME}.default_tools_approval_mode`]: 'approve'
-          }
-        : undefined
-      const options = {
-        cwd,
-        approvalPolicy: APPROVAL_POLICY,
-        sandbox: SANDBOX,
-        ...(config ? { config } : {})
+      const { config, waitFor, skipped } = await mcpConfig(rpc, cwd, agentTools)
+      for (const title of skipped) {
+        emit({
+          type: 'note',
+          sessionId,
+          message: `O ChatGPT não aceita MCPs do tipo SSE: ${title} ficou de fora desta conversa.`
+        })
       }
+      const options = { cwd, approvalPolicy: APPROVAL_POLICY, sandbox: SANDBOX, config }
       const result = resumeId
         ? await rpc.request<{ thread: { id: string } }>('thread/resume', {
             threadId: resumeId,
@@ -318,11 +453,27 @@ export const codexAdapter: AgentAdapter = {
         changes: new Map(),
         turnFailedShown: false,
         stopped: false,
-        settings
+        settings,
+        mcpTitles: new Map(agentTools.mcp.map((m) => [m.name, m.title]))
       }
       live.set(sessionId, session)
       emit({ type: 'resume-id', sessionId, resumeId: result.thread.id })
       for (const run of early) run()
+
+      // O Codex monta a lista de ferramentas de cada mensagem com os MCPs que já
+      // terminaram de iniciar: sem esperar, a primeira mensagem não veria um MCP lento
+      // (um npx baixando o pacote, por exemplo).
+      await waitForMcp(waitFor, startup, (listener) => (startupChanged = listener))
+      for (const name of waitFor) {
+        const state = startup.get(name)
+        if (state?.status === 'failed') {
+          emit({
+            type: 'note',
+            sessionId,
+            message: `O MCP ${session.mcpTitles.get(name) ?? name} não iniciou${state.error ? `: ${state.error}` : '.'} Use "Testar" em Conectores para ver o motivo.`
+          })
+        }
+      }
     } catch (err) {
       rpc.close()
       const text = err instanceof Error ? err.message : String(err)
@@ -352,10 +503,15 @@ export const codexAdapter: AgentAdapter = {
 
   async respond(sessionId, requestId, allow) {
     const session = sessionOf(sessionId)
-    const rpcId = session.pending.get(requestId)
-    if (rpcId === undefined) throw new Error('Este pedido de autorização não está mais pendente.')
+    const pending = session.pending.get(requestId)
+    if (pending === undefined) throw new Error('Este pedido de autorização não está mais pendente.')
     session.pending.delete(requestId)
-    session.rpc.respond(rpcId, { decision: allow ? 'accept' : 'decline' })
+    session.rpc.respond(
+      pending.rpcId,
+      pending.kind === 'elicitation'
+        ? { action: allow ? 'accept' : 'decline', content: allow ? {} : null, _meta: null }
+        : { decision: allow ? 'accept' : 'decline' }
+    )
     session.emit({ type: 'status', sessionId, status: 'running' })
   },
 

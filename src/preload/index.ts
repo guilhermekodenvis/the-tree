@@ -87,6 +87,12 @@ const api: TreeApi = {
     disconnectTool: (id) => ipcRenderer.invoke('connectors:disconnectTool', id),
     testTool: (id) => ipcRenderer.invoke('connectors:testTool', id)
   },
+  mcp: {
+    list: () => ipcRenderer.invoke('mcp:list'),
+    save: (draft) => ipcRenderer.invoke('mcp:save', draft),
+    remove: (id) => ipcRenderer.invoke('mcp:remove', id),
+    test: (id) => ipcRenderer.invoke('mcp:test', id)
+  },
   automations: {
     list: (projectId) => ipcRenderer.invoke('automations:list', projectId),
     unseen: (projectId) => ipcRenderer.invoke('automations:unseen', projectId),

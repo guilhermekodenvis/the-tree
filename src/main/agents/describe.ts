@@ -26,3 +26,18 @@ export function treeToolLabel(name: string): string | null {
   const short = name.replace(/^mcp__the-tree__/, '')
   return short !== name || name in TREE_TOOLS ? (TREE_TOOLS[short] ?? null) : null
 }
+
+/**
+ * Ferramenta de um MCP cadastrado, como o Claude nomeia ("mcp__<nome>__<ferramenta>"):
+ * devolve o nome do MCP na tela e a ferramenta, ou null se não for de um MCP conhecido.
+ * `titles` liga o nome interno ao nome que o usuário deu.
+ */
+export function mcpToolLabel(
+  name: string,
+  titles: Map<string, string>
+): { title: string; tool: string } | null {
+  const match = /^mcp__(.+?)__(.+)$/.exec(name)
+  if (!match) return null
+  const title = titles.get(match[1])
+  return title ? { title, tool: match[2] } : null
+}

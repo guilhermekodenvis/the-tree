@@ -14,6 +14,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import type {
   InitializeResponse,
+  McpServer,
   NewSessionResponse,
   PermissionOption,
   PromptResponse,
@@ -24,7 +25,8 @@ import type {
 } from '@agentclientprotocol/sdk'
 import type { AgentEvent } from '../../shared/types'
 import { getSecret } from '../secrets'
-import type { AgentAdapter, ImageInput } from './adapter'
+import { findCommand } from '../mcp/command'
+import type { AgentAdapter, AgentTools, ImageInput } from './adapter'
 import { clip, shortPath } from './describe'
 import {
   JsonRpcProcess,
@@ -263,10 +265,44 @@ function sessionOf(sessionId: string): Live {
   return session
 }
 
+/**
+ * MCPs cadastrados e liberados no projeto, no formato do ACP. Locais sempre; remotos
+ * só se o Gemini disser que aceita o tipo (mcpCapabilities). O ACP pede o caminho
+ * completo do comando, então "npx" vira o caminho dele no PATH. O Gemini não recebe o
+ * servidor de ferramentas do The Tree (Google Maps, Navegador).
+ *
+ * Não testado de ponta a ponta: o Gemini ainda está pendente no app.
+ */
+function mcpServers(
+  tools: AgentTools,
+  init: InitializeResponse
+): { servers: McpServer[]; skipped: string[] } {
+  const caps = init.agentCapabilities?.mcpCapabilities
+  const servers: McpServer[] = []
+  const skipped: string[] = []
+  const pairs = (values: Record<string, string>) =>
+    Object.entries(values).map(([name, value]) => ({ name, value }))
+  for (const mcp of tools.mcp) {
+    if (mcp.kind === 'local') {
+      servers.push({
+        name: mcp.name,
+        command: findCommand(mcp.command) ?? mcp.command,
+        args: mcp.args,
+        env: pairs(mcp.env)
+      })
+    } else if (mcp.transport === 'http' ? caps?.http : caps?.sse) {
+      servers.push({ type: mcp.transport, name: mcp.name, url: mcp.url, headers: pairs(mcp.headers) })
+    } else {
+      skipped.push(mcp.title)
+    }
+  }
+  return { servers, skipped }
+}
+
 export const geminiAdapter: AgentAdapter = {
   id: 'gemini',
 
-  async start(sessionId, cwd, emit, resumeId) {
+  async start(sessionId, cwd, emit, resumeId, _settings, agentTools) {
     const apiKey = await getSecret('gemini-api-key')
     if (!apiKey) {
       throw new Error('Falta a chave de API do Gemini. Use "Configurar chave" no cartão do Gemini.')
@@ -304,6 +340,15 @@ export const geminiAdapter: AgentAdapter = {
       // Entra com a chave. Isso também substitui um login anterior com conta Google.
       await rpc.request('authenticate', { methodId: API_KEY_LOGIN, _meta: { 'api-key': apiKey } })
 
+      const mcp = mcpServers(agentTools, init)
+      for (const title of mcp.skipped) {
+        emit({
+          type: 'note',
+          sessionId,
+          message: `O Gemini não aceita este tipo de MCP remoto: ${title} ficou de fora desta conversa.`
+        })
+      }
+
       // A sessão existe antes de retomar, para que os avisos do histórico sejam reconhecidos (e ignorados).
       const draft: Live = {
         rpc,
@@ -323,7 +368,7 @@ export const geminiAdapter: AgentAdapter = {
       if (resumeId && init.agentCapabilities?.loadSession) {
         session = { ...draft, replaying: true }
         try {
-          await rpc.request('session/load', { sessionId: resumeId, cwd, mcpServers: [] })
+          await rpc.request('session/load', { sessionId: resumeId, cwd, mcpServers: mcp.servers })
           resumed = true
         } catch {
           emit({
@@ -338,7 +383,7 @@ export const geminiAdapter: AgentAdapter = {
       if (!resumed) {
         const created = await rpc.request<NewSessionResponse>('session/new', {
           cwd,
-          mcpServers: []
+          mcpServers: mcp.servers
         })
         session = { ...(session ?? draft), acpSessionId: created.sessionId, replaying: false }
       }

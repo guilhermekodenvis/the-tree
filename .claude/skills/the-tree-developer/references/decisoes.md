@@ -199,6 +199,49 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
 - Servidor SMTP em `localhost` pode ser sem TLS (útil para teste); externos exigem TLS.
 - A API oficial do Gmail (OAuth) foi descartada por exigir projeto no Google Cloud.
 
+### MCPs cadastrados (v1.2)
+
+- **Decisão do dono: dentro do The Tree só valem os MCPs cadastrados no The Tree.**
+  Nada do Claude Code (`~/.claude`, `.mcp.json`, plugins, conectores da conta claude.ai)
+  nem do Codex (`~/.codex/config.toml`, plugins, apps). Sem importação dessas fontes.
+- 1.2: só MCP local (comando) e remoto com chave (endereço + cabeçalhos); sem OAuth.
+  "Instalar pelo link com um agente" fica para a 1.3: o formulário aceita rascunhos
+  prontos (`McpAddView initial`) e `shared/mcp.ts` tem `parseMcpConfig`.
+- Entrada: colar a configuração (`mcpServers`, `servers`, servidor sozinho, trecho
+  `"nome": {...}`; `type`/`transport` stdio/http/streamable-http/sse) ou preencher à
+  mão. Valores de exemplo (`${X}`, `<sua-chave>`, `YOUR_API_KEY`...) viram campo vazio
+  destacado. Nome interno: a-z, 0-9, "-", "_", único, `the-tree` reservado.
+- Dados: `mcp-servers.json` sem segredos (`mcp/store.ts`); todo valor de variável e
+  cabeçalho é secreto por padrão, no cofre como `mcp:<id>:env:<NOME>` /
+  `mcp:<id>:header:<Nome>`. Secreto vazio ao salvar = manter o guardado. Remover o MCP
+  apaga os segredos dele (`removeSecretsWithPrefix`). `secrets.ts` grava em fila.
+- Liberação por projeto em `project-settings` (`mcp:<id>`); MCP novo liberado em todos.
+- "Testar" (`mcp/test.ts`) usa `@modelcontextprotocol/sdk` (stdio, Streamable HTTP,
+  SSE). Roda na pasta do usuário: na pasta do app (que tem package.json) o npx travou
+  por minutos. Limite de 90 s para local (só o npx leva 25–35 s para conferir o pacote)
+  e 30 s para remoto. Erros viram instrução e passam por `redact` (tira segredos).
+- **Windows / npx**: o Claude Code, o Codex e o cliente oficial (cross-spawn) iniciam
+  `npx`, `uvx` etc. sozinhos (conferido), então o comando vai como cadastrado, sem
+  `cmd /c`. O Gemini (ACP) recebe o caminho completo (`findCommand`).
+- **Claude**: `mcpServers` + `strictMcpConfig: true` (isso já tira plugins, `~/.claude`
+  e conectores claude.ai; conferido) + `ENABLE_CLAUDEAI_MCP_SERVERS=false` +
+  `MCP_TIMEOUT=90000`. "Liberar sem perguntar" = `mcp__<nome>` em `allowedTools`;
+  senão passa pelo `canUseTool` (e o bypass vale).
+- **Codex**: o `config` do `thread/start` **se soma** ao `~/.codex` (sobrescrever
+  `mcp_servers` inteiro não apaga nada; conferido). Então: `features.apps=false`,
+  `features.plugins=false` e cada MCP do computador (lido por `config/read` com o cwd)
+  ganha `enabled=false`. O login continua em `~/.codex`. Aprovação: `prompt` (pedir) ou
+  `approve` (liberar); valores aceitos: auto, prompt, writes, approve. O pedido chega
+  como `mcpServer/elicitation/request` com `_meta.codex_approval_kind =
+  mcp_tool_call`; responder `{action: accept|decline, content: {} | null}`. O Codex só
+  vê um MCP que já terminou de iniciar: `codex.ts` espera os locais (até 90 s, com
+  `startup_timeout_sec=90`) antes da primeira mensagem. SSE não é aceito: fica de fora,
+  com aviso.
+- **Gemini**: recebe os MCPs no `mcpServers` do ACP (remoto só se `mcpCapabilities`
+  disser que aceita). Não testado (o Gemini segue pendente). Ainda pode carregar MCPs
+  do `~/.gemini`: o filtro `--allowed-mcp-server-names` não foi ligado sem teste.
+- Na conversa, a ferramenta aparece com o nome do MCP (`mcpToolLabel`).
+
 ## Atualização automática
 
 - Decisões do dono: repositório **público** (por enquanto), atualização **perguntando**

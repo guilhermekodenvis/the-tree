@@ -7,6 +7,7 @@ import type {
   ConnectorInput,
   RunSummary
 } from './automation'
+import type { McpDraft, McpServerInfo, McpTestResult } from './mcp'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
 
@@ -366,6 +367,19 @@ export interface TreeApi {
     disconnectTool(id: ToolConnectorId): Promise<ToolConnectorStatus>
     /** Faz um uso de teste; devolve o que deu certo, em português. */
     testTool(id: ToolConnectorId): Promise<string>
+  }
+  mcp: {
+    /** MCPs cadastrados no The Tree. Valores secretos nunca vêm: só se estão guardados. */
+    list(): Promise<McpServerInfo[]>
+    /**
+     * Cria (sem id) ou altera um MCP. Secreto vazio que já estava guardado continua
+     * guardado. Vale para as próximas conversas.
+     */
+    save(draft: McpDraft): Promise<McpServerInfo>
+    /** Tira o MCP do app e apaga os segredos dele; nada é desinstalado do computador. */
+    remove(id: string): Promise<void>
+    /** Conecta ao MCP e lista as ferramentas. Erros vêm explicados em português. */
+    test(id: string): Promise<McpTestResult>
   }
   automations: {
     list(projectId: string): Promise<AutomationSummary[]>

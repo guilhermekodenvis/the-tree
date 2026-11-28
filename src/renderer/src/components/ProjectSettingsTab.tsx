@@ -3,6 +3,7 @@
 // Tudo é gravado na hora, sem botão de salvar.
 import { useEffect, useState, type ReactNode } from 'react'
 import { AGENTS, resolveSettings } from '../../../shared/agents'
+import type { McpServerInfo } from '../../../shared/mcp'
 import type {
   AgentId,
   Project,
@@ -153,14 +154,27 @@ export function ProjectSettingsTab({ project, groups, onRename, onMove, onRemove
   )
 }
 
-/** Conectores de ferramenta do app. (Os MCPs cadastrados entram aqui também.) */
+/** Conectores de ferramenta do app e os MCPs cadastrados (um MCP cadastrado está ligado). */
 async function loadToolOptions(): Promise<ToolOption[]> {
-  const statuses: ToolConnectorStatus[] = await window.api.connectors.tools()
-  return statuses.map((status) => ({
-    key: status.id,
-    ...TOOL_NAMES[status.id],
-    connected: status.connected
-  }))
+  const [statuses, mcps]: [ToolConnectorStatus[], McpServerInfo[]] = await Promise.all([
+    window.api.connectors.tools(),
+    window.api.mcp.list()
+  ])
+  return [
+    ...statuses.map((status) => ({
+      key: status.id,
+      ...TOOL_NAMES[status.id],
+      connected: status.connected
+    })),
+    ...mcps.map(
+      (mcp): ToolOption => ({
+        key: `mcp:${mcp.id}`,
+        name: mcp.title,
+        description: mcp.kind === 'local' ? 'MCP local.' : 'MCP remoto.',
+        connected: true
+      })
+    )
+  ]
 }
 
 function Section({

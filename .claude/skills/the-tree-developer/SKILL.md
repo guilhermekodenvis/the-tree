@@ -50,12 +50,15 @@ src/main/        processo principal (Node)
                    agent-run.ts (conversa temporária de um passo)
   connectors/      store.ts (SMTP com nodemailer)
   tools/           ferramentas dos agentes vindas dos conectores: server.ts (servidor MCP
-                   local), state.ts (ligados/desligados), maps.ts (Places API), browser.ts
-                   (navegador invisível)
+                   local, filtra por projeto), state.ts (ligados/desligados), maps.ts
+                   (Places API), browser.ts (navegador invisível), agent-tools.ts (o que
+                   cada agente recebe ao iniciar: servidor do app + MCPs liberados)
+  mcp/             MCPs cadastrados: store.ts (mcp-servers.json + segredos), test.ts
+                   ("Testar" com @modelcontextprotocol/sdk), command.ts (achar o comando)
   accounts/        service.ts (login/status/logout de Claude e Codex pelos CLIs; Gemini = chave)
   attachments/     store.ts (cópia dos anexos, protocolo tree-attachment:// das miniaturas)
   skills/          store.ts (skills.json), prompt.ts (injeta a skill na mensagem)
-  projects/        store.ts (projects.json, grupos)
+  projects/        store.ts (projects.json, grupos), settings.ts (aba Configurações)
   files/           service.ts (árvore/leitura dentro do projeto), watcher.ts,
                    markdown.ts (leitor .md/.mdx, pode ler fora do projeto)
 src/preload/     index.ts: implementa TreeApi em window.api com ipcRenderer.invoke
@@ -99,7 +102,9 @@ app instalado e o `npm run dev` compartilharem os mesmos dados):
 | `automation-runs/<automationId>/<runId>.json` | uma execução por arquivo (até 100 por automação) |
 | `connectors.json` | conectores SMTP, sem senha |
 | `tool-connectors.json` | Google Maps e Navegador ligados ou não |
-| `secrets.json` | chave do Gemini, chave do Google Maps e senhas dos conectores, criptografadas |
+| `mcp-servers.json` | MCPs cadastrados, sem segredos (os valores secretos ficam em `secrets.json`) |
+| `project-settings/<projectId>.json` | aba Configurações: padrões de modelo/esforço e ferramentas bloqueadas |
+| `secrets.json` | chave do Gemini, chave do Google Maps, senhas dos conectores e segredos dos MCPs, criptografados |
 | `app-state.json` | `startupConfigured`, `trayHintShown` |
 | `attachments/<uuid>/<arquivo>` | cópias dos anexos do chat |
 | `quick-chats/` | pasta de trabalho dos agentes nos chats rápidos |

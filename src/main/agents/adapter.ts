@@ -1,6 +1,7 @@
 // Interface comum aos agentes. Cada um (Claude Code, Codex, Gemini) ganha um
 // adaptador que traduz a sua saída para AgentEvent.
 import type { AgentEvent, AgentId, AgentSettings } from '../../shared/types'
+import type { ResolvedMcp } from '../mcp/store'
 
 /** Imagem anexada: caminho da cópia guardada e o tipo (image/png...). */
 export interface ImageInput {
@@ -15,6 +16,11 @@ export interface ImageInput {
 export interface AgentTools {
   /** Endereço do servidor de ferramentas do The Tree para este projeto; null = nenhuma. */
   treeUrl: string | null
+  /**
+   * MCPs cadastrados no The Tree e liberados no projeto, com os segredos já lidos.
+   * Só existem em memória: vão para a configuração do agente e para mais nada.
+   */
+  mcp: ResolvedMcp[]
 }
 
 export interface AgentAdapter {
