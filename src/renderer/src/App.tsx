@@ -44,6 +44,9 @@ export function App() {
   /** Execução a abrir (clique num aviso do Windows), por projeto. */
   const [openRun, setOpenRun] = useState<(OpenRunTarget & { projectId: string }) | null>(null)
   const clearOpenRun = useCallback(() => setOpenRun(null), [])
+  /** Card a abrir (clique num aviso do Windows sobre o quadro). */
+  const [openCard, setOpenCard] = useState<{ projectId: string; cardId: string } | null>(null)
+  const clearOpenCard = useCallback(() => setOpenCard(null), [])
 
   // Clique num aviso de automação: abre o projeto na aba Automações, na execução.
   const { openProject: openTab, setTab } = tabs
@@ -55,6 +58,19 @@ export function App() {
         openTab(target.projectId)
         setTab(target.projectId, 'automations')
         setOpenRun(target)
+      }),
+    [openTab, setTab]
+  )
+
+  // Clique num aviso sobre um card: abre o projeto na aba Atividades, no card.
+  useEffect(
+    () =>
+      window.api.boards.onOpen((target) => {
+        setSection('projects')
+        setPicking(false)
+        openTab(target.projectId)
+        setTab(target.projectId, 'activities')
+        setOpenCard(target)
       }),
     [openTab, setTab]
   )
@@ -175,6 +191,12 @@ export function App() {
             onTabChange={(tab) => tabs.setTab(project.id, tab)}
             openRun={openRun?.projectId === project.id ? openRun : null}
             onRunOpened={clearOpenRun}
+            onOpenRun={(target) => {
+              tabs.setTab(project.id, 'automations')
+              setOpenRun({ ...target, projectId: project.id })
+            }}
+            openCard={openCard?.projectId === project.id ? openCard.cardId : null}
+            onCardOpened={clearOpenCard}
           />
         ))}
       </div>

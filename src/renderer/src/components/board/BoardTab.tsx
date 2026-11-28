@@ -5,22 +5,46 @@
 // Pelo teclado, Alt+setas movem o card (↑/↓ na coluna, ←/→ entre colunas) e a coluna
 // (←/→, com o foco no título dela).
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { cardsOf, type Board, type BoardCard, type BoardColumn } from '../../../../shared/board'
+import {
+  cardRunBadge,
+  cardsOf,
+  hasRules,
+  type Board,
+  type BoardCard,
+  type BoardColumn
+} from '../../../../shared/board'
 import type { Project } from '../../../../shared/types'
 import { useBoard, type BoardState } from '../../hooks/useBoard'
 import { Button, IconButton } from '../ui/Button'
 import { FloatingMenu } from '../ui/FloatingMenu'
 import { Icon } from '../ui/Icon'
 import { CardPanel } from './CardPanel'
+import { RulesPanel } from './RulesPanel'
 
 type Drag = { kind: 'card'; id: string } | { kind: 'column'; id: string } | null
 /** Onde o card arrastado vai cair: coluna e posição entre os cards dela. */
 type CardDrop = { columnId: string; index: number } | null
 
-export function BoardTab({ project }: { project: Project }) {
+/** Execução a abrir na aba Automações (estado no card, link no histórico). */
+export interface RunLink {
+  automationId: string
+  runId: string
+}
+
+interface Props {
+  project: Project
+  onOpenRun(target: RunLink): void
+  /** Card a abrir (clique num aviso do Windows). */
+  openCard: string | null
+  onCardOpened(): void
+}
+
+export function BoardTab({ project, onOpenRun, openCard: target, onCardOpened }: Props) {
   const state = useBoard(project.id)
   const { board } = state
   const [openCard, setOpenCard] = useState<string | null>(null)
+  /** Coluna com o painel de regras aberto (no lugar do painel do card). */
+  const [rulesOf, setRulesOf] = useState<string | null>(null)
   const [drag, setDrag] = useState<Drag>(null)
   const [cardDrop, setCardDrop] = useState<CardDrop>(null)
   const [columnDrop, setColumnDrop] = useState<number | null>(null)
@@ -29,6 +53,19 @@ export function BoardTab({ project }: { project: Project }) {
   useEffect(() => {
     if (openCard && board && !board.cards.some((c) => c.id === openCard)) setOpenCard(null)
   }, [board, openCard])
+
+  // Clique num aviso do Windows: abre o card.
+  useEffect(() => {
+    if (!target) return
+    setRulesOf(null)
+    setOpenCard(target)
+    onCardOpened()
+  }, [target, onCardOpened])
+
+  const openCardPanel = (id: string): void => {
+    setRulesOf(null)
+    setOpenCard(id)
+  }
 
   if (!board) {
     return (
@@ -70,6 +107,7 @@ export function BoardTab({ project }: { project: Project }) {
   }
 
   const current = openCard ? (board.cards.find((c) => c.id === openCard) ?? null) : null
+  const rulesColumn = rulesOf ? (board.columns.find((c) => c.id === rulesOf) ?? null) : null
 
   return (
     <div className="board-layout">
@@ -102,7 +140,12 @@ export function BoardTab({ project }: { project: Project }) {
               dropBefore={columnDrop === index}
               dropAfter={columnDrop === board.columns.length && index === board.columns.length - 1}
               selectedCard={openCard}
-              onOpenCard={setOpenCard}
+              onOpenCard={openCardPanel}
+              onOpenRules={() => {
+                setOpenCard(null)
+                setRulesOf(column.id)
+              }}
+              onOpenRun={onOpenRun}
               onDragCard={(id) => setDrag({ kind: 'card', id })}
               onDragColumn={() => setDrag({ kind: 'column', id: column.id })}
               onEndDrag={endDrag}
@@ -138,7 +181,18 @@ export function BoardTab({ project }: { project: Project }) {
           board={board}
           card={current}
           state={state}
+          onOpenRun={onOpenRun}
           onClose={() => setOpenCard(null)}
+        />
+      )}
+      {rulesColumn && (
+        <RulesPanel
+          key={rulesColumn.id}
+          projectId={project.id}
+          board={board}
+          column={rulesColumn}
+          state={state}
+          onClose={() => setRulesOf(null)}
         />
       )}
     </div>
@@ -158,6 +212,8 @@ interface ColumnProps {
   dropAfter: boolean
   selectedCard: string | null
   onOpenCard(id: string): void
+  onOpenRules(): void
+  onOpenRun(target: RunLink): void
   onDragCard(id: string): void
   onDragColumn(): void
   onEndDrag(): void
@@ -253,6 +309,17 @@ function Column(props: ColumnProps) {
             {column.name}
           </button>
         )}
+        {hasRules(column) && (
+          <button
+            type="button"
+            className="board-column__rule"
+            title="Esta coluna tem regra. Clique para ver."
+            aria-label={`Regras da coluna ${column.name}`}
+            onClick={props.onOpenRules}
+          >
+            <Icon name="flag" />
+          </button>
+        )}
         <span className="board-column__count" aria-label={`${cards.length} cards`}>
           {cards.length}
         </span>
@@ -277,6 +344,18 @@ function Column(props: ColumnProps) {
               >
                 <Icon name="rename" />
                 Renomear
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="popover__item"
+                onClick={() => {
+                  setMenuOpen(false)
+                  props.onOpenRules()
+                }}
+              >
+                <Icon name="flag" />
+                Regras da coluna
               </button>
               <button
                 type="button"
@@ -333,6 +412,7 @@ function Column(props: ColumnProps) {
             dragging={drag?.kind === 'card' && drag.id === card.id}
             dropBefore={cardDrop?.columnId === column.id && cardDrop.index === i}
             onOpen={() => props.onOpenCard(card.id)}
+            onOpenRun={props.onOpenRun}
             onDragStart={() => props.onDragCard(card.id)}
             onDragEnd={props.onEndDrag}
             onKeyDown={(event) => {
@@ -374,8 +454,10 @@ function CardItem(props: {
   onDragStart(): void
   onDragEnd(): void
   onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void
+  onOpenRun(target: RunLink): void
 }) {
   const { card } = props
+  const badge = cardRunBadge(card.run)
   const classes = [
     'board-card',
     props.selected ? 'board-card--selected' : '',
@@ -412,6 +494,24 @@ function CardItem(props: {
           </span>
         )}
       </button>
+      {(badge || card.warning) && (
+        <div className="board-card__status">
+          {badge && card.run && (
+            <button
+              type="button"
+              className={`board-card__badge board-card__badge--${badge.tone}`}
+              title="Abrir a execução da automação"
+              onClick={() =>
+                props.onOpenRun({ automationId: card.run!.automationId, runId: card.run!.runId })
+              }
+            >
+              {badge.tone === 'info' && <Icon name="clock" />}
+              {badge.label}
+            </button>
+          )}
+          {card.warning && <span className="board-card__warning">{card.warning}</span>}
+        </div>
+      )}
     </li>
   )
 }

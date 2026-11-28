@@ -17,6 +17,8 @@ export interface AgentRunInput {
   agent: AgentId
   /** Projeto da automação: decide quais ferramentas o agente recebe. */
   projectId: string
+  /** Quem aparece no histórico dos cards que o agente mexer (ex.: "automação X"). */
+  actor: string
   cwd: string
   settings: AgentSettings
   /** O que vai para o agente (com skills e instruções de formato). */
@@ -88,7 +90,7 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
       emit,
       undefined,
       input.settings,
-      await toolsFor(input.projectId)
+      await toolsFor(input.projectId, input.actor)
     )
     sent = true
     await adapter.send(sessionId, input.prompt)

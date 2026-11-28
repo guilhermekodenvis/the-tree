@@ -18,7 +18,11 @@ const TREE_TOOLS: Record<string, string> = {
   places_search: 'Google Maps',
   place_details: 'Google Maps',
   browser_open: 'Navegador',
-  browser_screenshot: 'Navegador'
+  browser_screenshot: 'Navegador',
+  board_list: 'Atividades',
+  card_create: 'Atividades',
+  card_update: 'Atividades',
+  card_move: 'Atividades'
 }
 
 /** "mcp__the-tree__places_search" (Claude) ou "places_search" (Codex) vira "Google Maps". */

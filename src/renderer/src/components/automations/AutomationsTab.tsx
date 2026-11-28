@@ -12,6 +12,7 @@ import {
   type Automation,
   type AutomationSummary
 } from '../../../../shared/automation'
+import type { Board } from '../../../../shared/board'
 import type { Project } from '../../../../shared/types'
 import { useAutomationList, useRuns } from '../../hooks/useAutomations'
 import { messageOf } from '../../lib/errors'
@@ -44,6 +45,7 @@ function statusLine(s: AutomationSummary): string {
 
 export function AutomationsTab({ project, openTarget, onOpened }: Props) {
   const { list, error, setError, refresh } = useAutomationList(project.id)
+  const board = useBoardSnapshot(project.id)
   const [selected, setSelected] = useState<string | null>(null)
   const [view, setView] = useState<'flow' | 'runs'>('flow')
   const [run, setRun] = useState<string | null>(null)
@@ -126,6 +128,7 @@ export function AutomationsTab({ project, openTarget, onOpened }: Props) {
             run={run}
             onRunChange={setRun}
             onRemoved={() => setSelected(null)}
+            board={board}
           />
         ) : (
           <div className="empty-state">
@@ -149,7 +152,8 @@ function AutomationView({
   onViewChange,
   run,
   onRunChange,
-  onRemoved
+  onRemoved,
+  board
 }: {
   summary: AutomationSummary
   projectId: string
@@ -158,7 +162,13 @@ function AutomationView({
   run: string | null
   onRunChange(runId: string | null): void
   onRemoved(): void
+  /** Quadro do projeto: colunas com regra que usam esta automação. */
+  board: Board | null
 }) {
+  const usedIn = (board?.columns ?? [])
+    .filter((c) => c.rules?.onEnter === summary.automation.id)
+    .map((c) => c.name)
+  const usage = usedIn.length > 0 ? `Usada no quadro (${usedIn.length === 1 ? 'coluna' : 'colunas'} ${usedIn.join(', ')})` : null
   // Rascunho local: a tela responde na hora; o disco é gravado logo depois.
   const [draft, setDraft] = useState<Automation>(summary.automation)
   const [nextRunAt, setNextRunAt] = useState(summary.nextRunAt)
@@ -252,6 +262,7 @@ function AutomationView({
             {draft.trigger.kind !== 'manual' && draft.enabled && nextRunAt
               ? ` · próxima: ${formatDateTime(nextRunAt)}`
               : ''}
+            {usage ? ` · ${usage}` : ''}
           </p>
         </div>
         {draft.trigger.kind !== 'manual' && (
@@ -280,7 +291,11 @@ function AutomationView({
         </Button>
         {confirmRemove ? (
           <span className="automation__confirm">
-            <span className="text-caption">Apagar a automação e o histórico?</span>
+            <span className="text-caption">
+              {usage
+                ? `Apagar a automação e o histórico? Ela é ${usage.charAt(0).toLowerCase()}${usage.slice(1)}: a regra deixa de disparar.`
+                : 'Apagar a automação e o histórico?'}
+            </span>
             <Button variant="accent" onClick={() => void remove()}>
               Apagar
             </Button>
@@ -338,6 +353,7 @@ function AutomationView({
               setSelected(created.id)
             }}
             viewKey={`edit:${draft.id}`}
+            columnName={(id) => board?.columns.find((c) => c.id === id)?.name ?? null}
           />
           {selected === TRIGGER_ID && (
             <TriggerPanel
@@ -375,6 +391,21 @@ function AutomationView({
       )}
     </div>
   )
+}
+
+/** Quadro do projeto, recarregado quando muda (para mostrar onde a automação é usada). */
+function useBoardSnapshot(projectId: string): Board | null {
+  const [board, setBoard] = useState<Board | null>(null)
+  useEffect(() => {
+    const load = (): void => {
+      window.api.boards.get(projectId).then(setBoard, () => setBoard(null))
+    }
+    load()
+    return window.api.boards.onChanged((changed) => {
+      if (changed === projectId) load()
+    })
+  }, [projectId])
+  return board
 }
 
 function findStep(automation: Automation, id: string) {

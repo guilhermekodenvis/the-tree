@@ -97,6 +97,8 @@ export function newStep(kind: StepKind, all: Step[]): Step {
       return { id, kind, name, message: '' }
     case 'result':
       return { id, kind, name, type: 'text', value: '' }
+    case 'moveCard':
+      return { id, kind, name, columnId: null }
   }
 }
 

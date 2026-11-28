@@ -148,6 +148,14 @@ function completer(mode: Props['mode'], getVars: () => VarInfo[]) {
       const parts = member.text.split('.')
       const prefix = parts[parts.length - 1]
       const base = vars.find((v) => v.name === parts[0])
+      // Objeto com campos conhecidos (ex.: card.titulo): oferece os campos.
+      if (base?.fields && parts.length === 2) {
+        return {
+          from: ctx.pos - prefix.length,
+          options: base.fields.map((f) => ({ label: f.name, detail: f.detail, type: 'property' })),
+          validFor: /^[\w$]*$/
+        }
+      }
       // Um nível (palavras.) usa o tipo da variável; mais fundo, o tipo é desconhecido.
       const kind: Kind = base && parts.length === 2 ? base.type : 'any'
       const options = methodsOf(kind)

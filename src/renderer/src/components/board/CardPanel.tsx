@@ -2,8 +2,15 @@
 // data de criação, histórico e excluir. Título e descrição gravam ao sair do campo
 // (e a descrição também meio segundo depois de parar de digitar).
 import { useEffect, useRef, useState } from 'react'
-import { formatDateTime } from '../../../../shared/automation'
-import { describeActor, type Board, type BoardCard, type CardEvent } from '../../../../shared/board'
+import { formatDateTime, RUN_STATUS_LABELS } from '../../../../shared/automation'
+import {
+  cardRunBadge,
+  describeActor,
+  type Board,
+  type BoardCard,
+  type CardEvent
+} from '../../../../shared/board'
+import type { RunLink } from './BoardTab'
 import type { BoardState } from '../../hooks/useBoard'
 import { Markdown } from '../Markdown'
 import { Button, IconButton } from '../ui/Button'
@@ -17,6 +24,12 @@ function describeEvent(event: CardEvent): string {
       return `Criado em "${event.column}" ${describeActor(event.by)}`
     case 'moved':
       return `Movido de "${event.from}" para "${event.to}" ${describeActor(event.by)}`
+    case 'run':
+      return event.status === 'waiting'
+        ? `A automação ${event.automation} está aguardando a sua aprovação`
+        : `A automação ${event.automation} rodou: ${RUN_STATUS_LABELS[event.status].toLowerCase()}`
+    case 'note':
+      return event.text
   }
 }
 
@@ -24,13 +37,16 @@ export function CardPanel({
   board,
   card,
   state,
+  onOpenRun,
   onClose
 }: {
   board: Board
   card: BoardCard
   state: BoardState
+  onOpenRun(target: RunLink): void
   onClose(): void
 }) {
+  const badge = cardRunBadge(card.run)
   const [title, setTitle] = useState(card.title)
   const [description, setDescription] = useState(card.description)
   const [view, setView] = useState<'edit' | 'preview'>(card.description.trim() ? 'preview' : 'edit')
@@ -154,12 +170,45 @@ export function CardPanel({
 
         <p className="step-panel__note">Criado em {formatDateTime(card.createdAt)}</p>
 
+        {card.warning && <p className="notice">{card.warning}</p>}
+
+        {badge && card.run && (
+          <div className="form-field">
+            <span className="form-field__label">Automação</span>
+            <div className="board-card__status">
+              <button
+                type="button"
+                className={`board-card__badge board-card__badge--${badge.tone}`}
+                onClick={() =>
+                  onOpenRun({ automationId: card.run!.automationId, runId: card.run!.runId })
+                }
+              >
+                {badge.label}
+              </button>
+              <span className="text-caption">Clique para abrir a execução.</span>
+            </div>
+          </div>
+        )}
+
         <div className="form-field">
           <span className="form-field__label">Histórico</span>
           <ol className="card-history">
             {[...card.history].reverse().map((event, i) => (
               <li key={`${event.at}-${i}`} className="card-history__item">
-                <span>{describeEvent(event)}</span>
+                {event.kind === 'run' ? (
+                  <button
+                    type="button"
+                    className="link card-history__link"
+                    title="Abrir a execução na aba Automações"
+                    onClick={() =>
+                      onOpenRun({ automationId: event.automationId, runId: event.runId })
+                    }
+                  >
+                    {describeEvent(event)}
+                  </button>
+                ) : (
+                  <span>{describeEvent(event)}</span>
+                )}
                 <span className="text-caption">{formatDateTime(event.at)}</span>
               </li>
             ))}

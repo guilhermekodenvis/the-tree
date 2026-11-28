@@ -96,7 +96,11 @@ const api: TreeApi = {
     moveCard: (projectId, cardId, columnId, toIndex) =>
       ipcRenderer.invoke('boards:moveCard', projectId, cardId, columnId, toIndex),
     removeCard: (projectId, cardId) => ipcRenderer.invoke('boards:removeCard', projectId, cardId),
-    onChanged: (listener) => listen<string>('boards:changed', listener)
+    setRules: (projectId, columnId, rules) =>
+      ipcRenderer.invoke('boards:setRules', projectId, columnId, rules),
+    onChanged: (listener) => listen<string>('boards:changed', listener),
+    onOpen: (listener) =>
+      listen<{ projectId: string; cardId: string }>('boards:open', listener)
   },
   mcp: {
     list: () => ipcRenderer.invoke('mcp:list'),

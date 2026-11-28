@@ -166,6 +166,13 @@ async function loadToolOptions(): Promise<ToolOption[]> {
       ...TOOL_NAMES[status.id],
       connected: status.connected
     })),
+    // O quadro é do próprio projeto: não há o que ligar em Conectores.
+    {
+      key: 'board',
+      name: 'Atividades',
+      description: 'Ver o quadro deste projeto, criar, editar e mover cards.',
+      connected: true
+    },
     ...mcps.map(
       (mcp): ToolOption => ({
         key: `mcp:${mcp.id}`,

@@ -187,7 +187,7 @@ export class AgentManager {
         emit,
         record.resumeId,
         resolveSettings(record.agent, record.settings),
-        await toolsFor(projectId)
+        await toolsFor(projectId, record.name)
       )
     } catch (err) {
       this.sessions.delete(session.id)

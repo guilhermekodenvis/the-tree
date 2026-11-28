@@ -5,7 +5,7 @@
 // Mover (arrastar) muda a tela na hora e só depois grava: esperar o disco deixaria o
 // card voltando para o lugar antigo por um instante.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Board } from '../../../shared/board'
+import type { Board, ColumnRules } from '../../../shared/board'
 import { messageOf } from '../lib/errors'
 
 export interface BoardState {
@@ -21,6 +21,7 @@ export interface BoardState {
   updateCard(cardId: string, change: { title?: string; description?: string }): Promise<void>
   moveCard(cardId: string, columnId: string, toIndex: number): Promise<void>
   removeCard(cardId: string): Promise<void>
+  setRules(columnId: string, rules: ColumnRules): Promise<void>
 }
 
 /** Mesma conta do processo principal (boards/store.ts `place`), para mover na hora. */
@@ -111,6 +112,8 @@ export function useBoard(projectId: string): BoardState {
       setBoard((current) => (current ? placeLocally(current, cardId, columnId, toIndex) : current))
       await run(() => api.moveCard(projectId, cardId, columnId, toIndex))
     },
-    removeCard: async (cardId) => void (await run(() => api.removeCard(projectId, cardId)))
+    removeCard: async (cardId) => void (await run(() => api.removeCard(projectId, cardId))),
+    setRules: async (columnId, rules) =>
+      void (await run(() => api.setRules(projectId, columnId, rules)))
   }
 }

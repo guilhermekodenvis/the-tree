@@ -30,6 +30,7 @@ import {
   type Trigger
 } from '../../shared/automation'
 import type { ChatItem } from '../../shared/types'
+import * as boards from '../boards/store'
 import * as connectors from '../connectors/store'
 import * as projects from '../projects/store'
 import { withSkills } from '../skills/prompt'
@@ -47,6 +48,13 @@ export interface EngineHooks {
   changed(projectId: string): void
   /** Aviso do Windows; clicar leva para a execução. */
   notify(title: string, body: string, target: { projectId: string; automationId: string; runId: string }): void
+  /**
+   * Uma execução foi gravada (estado novo, vista, terminou). As regras do quadro usam
+   * para mostrar o estado no card e mover o card quando a execução termina.
+   */
+  runChanged?(run: AutomationRun): void
+  /** Passo "Mover card": leva o card da execução para a coluna (contando como entrada). */
+  moveCard?(projectId: string, cardId: string, columnId: string, automationName: string): Promise<void>
 }
 
 /** Pausa para aprovação: guarda onde parou. */
@@ -100,6 +108,9 @@ export class AutomationEngine {
           })
           await store.saveRun(run)
         }
+        // O quadro confere cada execução de card: aplica a regra de fim que ficou
+        // para trás (ex.: a que falhou acima, com o app fechado).
+        if (run.trigger === 'card') this.hooks.runChanged?.(run)
       }
       void this.processQueue(automation.id)
     }
@@ -210,7 +221,15 @@ export class AutomationEngine {
     const all = await store.loadAutomations()
     const automation = all.find((a) => a.id === id)
     if (!automation) return
-    for (const run of (await store.loadRuns(id)).values()) this.live.get(run.id)?.abort('cancel')
+    for (const run of (await store.loadRuns(id)).values()) {
+      this.live.get(run.id)?.abort('cancel')
+      // Na fila ou esperando aprovação: vira cancelada antes de sumir, para o card que
+      // a disparou não ficar para sempre "Na fila".
+      if (run.status === 'queued' || run.status === 'waiting') {
+        Object.assign(run, { status: 'cancelled', endedAt: Date.now(), approval: null, resume: null })
+        await this.persist(run)
+      }
+    }
     await store.saveAutomations(all.filter((a) => a.id !== id))
     await store.removeRuns(id)
     this.hooks.changed(automation.projectId)
@@ -241,13 +260,28 @@ export class AutomationEngine {
     const run = await this.getRun(automationId, runId)
     if (run.seen) return
     run.seen = true
-    await store.saveRun(run)
-    this.hooks.changed(run.projectId)
+    await this.persist(run)
   }
 
   /** "Rodar agora". Devolve o id da execução (que pode ficar na fila). */
   async runNow(automationId: string): Promise<string> {
     return this.enqueue(automationId, 'manual')
+  }
+
+  /**
+   * Regra de uma coluna do quadro: roda a automação para o card que entrou. O id da
+   * execução vem de quem chama, que já o guardou no card antes (assim nenhum aviso de
+   * mudança chega antes de o card saber qual é a execução dele).
+   */
+  async runForCard(automationId: string, cardId: string, runId: string): Promise<void> {
+    await this.enqueue(automationId, 'card', { cardId, runId })
+  }
+
+  /** A automação existe e é deste projeto? (Regras apontam para automações por id.) */
+  async exists(automationId: string, projectId: string): Promise<boolean> {
+    return (await store.loadAutomations()).some(
+      (a) => a.id === automationId && a.projectId === projectId
+    )
   }
 
   async cancel(automationId: string, runId: string): Promise<void> {
@@ -260,8 +294,7 @@ export class AutomationEngine {
     if (run.status === 'queued' || run.status === 'waiting') {
       this.finishNodes(run, 'Execução cancelada.')
       Object.assign(run, { status: 'cancelled', endedAt: Date.now(), approval: null, resume: null })
-      await store.saveRun(run)
-      this.hooks.changed(run.projectId)
+      await this.persist(run)
       void this.processQueue(automationId)
     }
   }
@@ -279,8 +312,7 @@ export class AutomationEngine {
       // Loops em volta da aprovação também param aqui.
       this.finishNodes(run, 'Você recusou.')
       Object.assign(run, { status: 'rejected', endedAt: Date.now(), approval: null, resume: null })
-      await store.saveRun(run)
-      this.hooks.changed(run.projectId)
+      await this.persist(run)
       void this.processQueue(automationId)
       return
     }
@@ -290,15 +322,20 @@ export class AutomationEngine {
     void this.execute(run, resume.position, resume.emails)
   }
 
-  private async enqueue(automationId: string, trigger: AutomationRun['trigger']): Promise<string> {
+  private async enqueue(
+    automationId: string,
+    trigger: AutomationRun['trigger'],
+    card?: { cardId: string; runId: string }
+  ): Promise<string> {
     const automation = (await store.loadAutomations()).find((a) => a.id === automationId)
     if (!automation) throw new Error('Esta automação não existe mais.')
     const run: AutomationRun = {
-      id: randomUUID(),
+      id: card?.runId ?? randomUUID(),
       automationId,
       projectId: automation.projectId,
       automationName: automation.name,
       trigger,
+      cardId: card?.cardId ?? null,
       status: 'queued',
       createdAt: Date.now(),
       startedAt: null,
@@ -312,8 +349,7 @@ export class AutomationEngine {
       approval: null,
       resume: null
     }
-    await store.saveRun(run)
-    this.hooks.changed(run.projectId)
+    await this.persist(run)
     void this.processQueue(automationId)
     return run.id
   }
@@ -344,7 +380,9 @@ export class AutomationEngine {
     if (!resume) {
       run.vars = {
         agora: new Date().toLocaleString('pt-BR'),
-        execucao: { id: run.id, gatilho: run.trigger, automacao: run.automationName }
+        execucao: { id: run.id, gatilho: run.trigger, automacao: run.automationName },
+        // Como o card está agora (título e coluna podem ter mudado desde que entrou).
+        card: run.cardId ? await cardVar(run.projectId, run.cardId) : null
       }
     }
     await this.persist(run)
@@ -424,6 +462,7 @@ export class AutomationEngine {
   private async persist(run: AutomationRun): Promise<void> {
     await store.saveRun(run)
     this.hooks.changed(run.projectId)
+    this.hooks.runChanged?.(run)
   }
 
   /** Avisa a tela no máximo uma vez por segundo (conversa do agente ao vivo). */
@@ -588,6 +627,19 @@ export class AutomationEngine {
           await this.done(ctx, node, value)
           return
         }
+
+        case 'moveCard': {
+          node = this.record(ctx, step, null)
+          const cardId = ctx.run.cardId
+          if (ctx.run.trigger !== 'card' || !cardId) {
+            throw new Error('Esta execução não veio de um card do quadro.')
+          }
+          if (!step.columnId) throw new Error('Escolha a coluna para onde o card vai.')
+          if (!this.hooks.moveCard) throw new Error('O quadro não está disponível.')
+          await this.hooks.moveCard(ctx.run.projectId, cardId, step.columnId, ctx.run.automationName)
+          await this.done(ctx, node, 'Card movido')
+          return
+        }
       }
     } catch (err) {
       if (err instanceof Pause) throw err
@@ -616,6 +668,7 @@ export class AutomationEngine {
       const { text, items } = await runAgentOnce({
         agent: step.agent,
         projectId: ctx.run.projectId,
+        actor: `automação ${ctx.run.automationName}`,
         cwd: ctx.cwd,
         settings: resolveSettings(step.agent, { model: step.model, effort: step.effort }),
         prompt,
@@ -691,6 +744,19 @@ const FORMAT_HINT: Record<string, string> = {
   list: '\n\nFormato da resposta: termine com um bloco ```json contendo só uma lista (array JSON). Esse bloco será lido por um programa.',
   object:
     '\n\nFormato da resposta: termine com um bloco ```json contendo só um objeto JSON. Esse bloco será lido por um programa.'
+}
+
+/** A variável `card` das execuções disparadas por um card; null se o card sumiu. */
+async function cardVar(projectId: string, cardId: string): Promise<Record<string, unknown> | null> {
+  const board = await boards.get(projectId).catch(() => null)
+  const card = board?.cards.find((c) => c.id === cardId)
+  if (!board || !card) return null
+  return {
+    id: card.id,
+    titulo: card.title,
+    descricao: card.description,
+    coluna: board.columns.find((c) => c.id === card.columnId)?.name ?? ''
+  }
 }
 
 /** Lê a resposta do agente no tipo pedido (o último bloco ```json, se houver). */

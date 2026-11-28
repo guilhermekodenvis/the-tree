@@ -94,6 +94,16 @@ export interface ApprovalStep extends StepBase {
   message: string
 }
 
+/**
+ * Leva o card que disparou a execução para outra coluna do quadro. Só funciona em
+ * execuções disparadas pela regra de uma coluna (gatilho 'card').
+ */
+export interface MoveCardStep extends StepBase {
+  kind: 'moveCard'
+  /** Coluna de destino; null = ainda não escolhida. */
+  columnId: string | null
+}
+
 export type ResultType = 'text' | 'list' | 'link' | 'file'
 
 export const RESULT_TYPES: { id: ResultType; label: string }[] = [
@@ -118,6 +128,7 @@ export type Step =
   | EmailStep
   | ApprovalStep
   | ResultStep
+  | MoveCardStep
 
 export type StepKind = Step['kind']
 
@@ -128,7 +139,8 @@ export const STEP_LABELS: Record<StepKind, string> = {
   loop: 'Loop',
   email: 'Enviar e-mail',
   approval: 'Aprovação humana',
-  result: 'Resultado final'
+  result: 'Resultado final',
+  moveCard: 'Mover card'
 }
 
 export interface Automation {
@@ -183,6 +195,14 @@ export const RUN_STATUS_LABELS: Record<RunStatus, string> = {
   cancelled: 'Cancelada'
 }
 
+/** Como cada execução começou, em português (histórico de execuções). */
+export const RUN_TRIGGER_LABELS: Record<AutomationRun['trigger'], string> = {
+  manual: 'Rodada manualmente',
+  schedule: 'Pelo horário',
+  missed: 'Horário perdido, rodada ao voltar',
+  card: 'Card do quadro'
+}
+
 /** Estados que pedem a sua atenção (geram a bolinha até você ver). */
 export const ATTENTION: RunStatus[] = ['failed', 'waiting', 'expired']
 
@@ -224,8 +244,13 @@ export interface AutomationRun {
   automationId: string
   projectId: string
   automationName: string
-  /** manual = "Rodar agora"; missed = horário perdido, rodado ao voltar. */
-  trigger: 'manual' | 'schedule' | 'missed'
+  /**
+   * manual = "Rodar agora"; missed = horário perdido, rodado ao voltar; card = um card
+   * entrou numa coluna do quadro com regra (o card fica em `cardId`).
+   */
+  trigger: 'manual' | 'schedule' | 'missed' | 'card'
+  /** Card do quadro que disparou (só no gatilho 'card'). */
+  cardId?: string | null
   status: RunStatus
   createdAt: number
   startedAt: number | null
@@ -397,13 +422,27 @@ export function todayISO(): string {
 /** Variáveis que todo fluxo já tem. */
 export const BUILTIN_VARS: VarInfo[] = [
   { name: 'agora', type: 'text', detail: 'Data e hora do início da execução' },
-  { name: 'execucao', type: 'object', detail: 'Dados da execução (id, gatilho)' }
+  { name: 'execucao', type: 'object', detail: 'Dados da execução (id, gatilho)' },
+  {
+    name: 'card',
+    type: 'object',
+    detail:
+      'Card do quadro que disparou a execução. Fica vazio (null) quando a execução não veio de um card.',
+    fields: [
+      { name: 'id', detail: 'Id do card' },
+      { name: 'titulo', detail: 'Título do card' },
+      { name: 'descricao', detail: 'Descrição do card (Markdown)' },
+      { name: 'coluna', detail: 'Nome da coluna em que o card estava' }
+    ]
+  }
 ]
 
 export interface VarInfo {
   name: string
   type: VarType | 'any'
   detail: string
+  /** Campos conhecidos de um objeto (o autocompletar oferece depois do ponto). */
+  fields?: { name: string; detail: string }[]
 }
 
 /** Variável criada pelo passo (null se ele não cria nenhuma). */
@@ -543,6 +582,9 @@ export function stepProblems(step: Step): string[] {
       break
     case 'result':
       need(step.value, 'Diga o que a execução devolve.')
+      break
+    case 'moveCard':
+      if (!step.columnId) problems.push('Escolha a coluna para onde o card vai.')
       break
   }
   return problems

@@ -20,9 +20,53 @@ mudar uma regra destas, confirme com ele antes.
 - **Grupos de projetos** organizam a tela de projetos; projetos e grupos têm nome
   próprio, editável, que não depende do nome da pasta. Remover um grupo manda os
   projetos para "Sem grupo". Remover um projeto só o tira da lista (a pasta fica) e
-  apaga as conversas, as skills locais e as automações dele.
-- Seções do projeto: **Arquivos**, **Agentes**, **Skills**, **Automações**,
-  **Configurações**.
+  apaga as conversas, as skills locais, as automações, as configurações e o quadro de
+  atividades dele.
+- Seções do projeto: **Arquivos**, **Agentes**, **Atividades**, **Skills**,
+  **Automações**, **Configurações**.
+
+## Atividades (v1.2)
+
+- Quadro kanban por projeto, em `boards/<projectId>.json` (`boards/store.ts`). A ordem
+  das colunas e dos cards é a ordem das listas no arquivo. Sem arquivo = quadro padrão
+  (A fazer, Fazendo, Testes, Concluído), gravado só na primeira mudança. Toda mudança
+  passa por `update` (fila única, temporário + rename); ENOENT = padrão, outro erro sobe.
+  Histórico de cada card limitado a 200 entradas. Chats rápidos não têm quadro.
+- Tela (`components/board/`): arrastar com o arrastar nativo (como a lista de
+  conversas), sem biblioteca; Alt+setas movem pelo teclado. Coluna: duplo clique
+  renomeia; menu com Renomear, Regras da coluna, Excluir (com cards, pergunta para onde
+  eles vão; sempre sobra uma coluna). Card: painel lateral com título, descrição em
+  Markdown, coluna, criação, histórico (com link para cada execução) e excluir.
+- **Regras da coluna** (`boards/rules.ts`): ao ENTRAR um card (criado nela ou movido
+  para ela, por você, automação ou agente) roda a automação escolhida; ao terminar, vai
+  para a coluna de "terminou bem" (succeeded) ou "falhou" (failed, rejected, expired,
+  cancelled) da coluna onde disparou. Reordenar dentro da coluna não dispara. Excluir
+  uma coluna e levar os cards para outra **não** dispara (para não rodar várias de uma
+  vez).
+- O vínculo card ↔ execução (`card.run`) fica no arquivo do quadro, gravado ANTES de a
+  execução existir (o id vem de quem dispara): sobrevive ao app fechar (aprovação de
+  dias) e nenhum aviso chega antes de o card saber qual é a execução dele. `handled`
+  garante que o "mover ao terminar" acontece uma vez só; o motor chama `runChanged` em
+  todo `persist` e, ao abrir, para cada execução de card (aplica a regra que ficou para
+  trás, ex.: execução que falhou com o app fechado).
+- Card que sai da coluna: execução dele na fila é cancelada; rodando, continua, mas não
+  move ao terminar (o histórico explica). Coluna de destino excluída: fica e explica.
+  Automação da regra removida: a regra mostra "Automação removida" e não dispara (nota
+  no card). Excluir a automação cancela as execuções na fila/aguardando dela.
+- **Limite de 10 movimentos automáticos seguidos** (`AUTO_MOVE_LIMIT`), contado no
+  `moveCard` do store (regras, passo "Mover card" e agentes contam; você zera). No
+  limite não move, marca o card com aviso, nota no histórico e aviso do Windows
+  (`notifyCard` → `boards:open`).
+- Automações: gatilho novo `'card'` (`cardId` na execução, "Card do quadro"), variável
+  `card` = `{ id, titulo, descricao, coluna }` (null fora de card; o autocompletar
+  oferece os campos), passo "Mover card" (falha fora de execução de card; no limite de
+  10, falha com o aviso). A aba Automações mostra "Usada no quadro (coluna X)" e avisa
+  ao apagar.
+- **Ferramentas "Atividades"** (`tools/board.ts`): `board_list`, `card_create`,
+  `card_update`, `card_move`, sempre no quadro do projeto de quem chama; sem excluir. O
+  endereço do servidor identifica projeto + nome da conversa (ou "automação X"), que
+  vai no histórico ("por um agente (Claude 1)"). Liberadas por projeto (chave `board`
+  em Configurações, padrão liberado); passam sem pedir autorização.
 
 ## Configurações do projeto (v1.2)
 

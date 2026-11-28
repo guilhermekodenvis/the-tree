@@ -11,13 +11,17 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  AUTO_MOVE_LIMIT,
   CARD_HISTORY_LIMIT,
   DEFAULT_COLUMNS,
+  describeActor,
+  LOOP_WARNING,
   type Board,
   type BoardCard,
   type BoardColumn,
   type CardActor,
-  type CardEvent
+  type CardEvent,
+  type ColumnRules
 } from '../../shared/board'
 import { QUICK_PROJECT_ID } from '../../shared/types'
 
@@ -60,6 +64,7 @@ function clean(projectId: string, raw: unknown): Board {
     (c): c is BoardColumn => typeof c?.id === 'string' && typeof c?.name === 'string'
   )
   if (columns.length === 0) return defaultBoard(projectId)
+  for (const column of columns) column.rules = cleanRules(column.rules) ?? undefined
   const ids = new Set(columns.map((c) => c.id))
   const cards = (Array.isArray(data.cards) ? data.cards : [])
     .filter((c): c is BoardCard => typeof c?.id === 'string' && typeof c?.title === 'string')
@@ -71,6 +76,21 @@ function clean(projectId: string, raw: unknown): Board {
       history: Array.isArray(c.history) ? c.history : []
     }))
   return { projectId, columns, cards }
+}
+
+const idOrNull = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() ? value.trim() : null
+
+/** Regras com forma válida; sem nenhuma regra ligada, null. */
+function cleanRules(raw: unknown): ColumnRules | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Partial<ColumnRules>
+  const rules = {
+    onEnter: idOrNull(r.onEnter),
+    onSuccess: idOrNull(r.onSuccess),
+    onFailure: idOrNull(r.onFailure)
+  }
+  return rules.onEnter || rules.onSuccess || rules.onFailure ? rules : null
 }
 
 async function load(projectId: string): Promise<Board> {
@@ -312,10 +332,23 @@ export async function updateCard(
   return { board, card: value }
 }
 
+/** Resultado de mover: `limited` = parou agora no limite de movimentos automáticos. */
+export interface MoveResult {
+  board: Board
+  card: BoardCard
+  fromColumnId: string
+  moved: boolean
+  limited: boolean
+}
+
 /**
  * Move o card para a posição `toIndex` da coluna (dentro da mesma coluna, só
  * reordena). Devolve também de qual coluna ele saiu, para quem precisa saber se ele
  * entrou numa coluna nova.
+ *
+ * Movimentos que não são seus (regra, automação, agente) contam até AUTO_MOVE_LIMIT
+ * seguidos; no limite o card não sai do lugar e ganha um aviso. Um movimento seu
+ * zera a conta e tira o aviso.
  */
 export async function moveCard(
   projectId: string,
@@ -323,15 +356,35 @@ export async function moveCard(
   columnId: unknown,
   toIndex: unknown,
   by: CardActor
-): Promise<{ board: Board; card: BoardCard; fromColumnId: string }> {
+): Promise<MoveResult> {
   const { board, value } = await update(projectId, by, (board) => {
     const card = cardOf(board, cardId)
     const target = columnOf(board, columnId)
     const from = card.columnId
+    const auto = by.kind !== 'user'
+    const changes = from !== target.id
+    if (auto && changes && (card.autoMoves ?? 0) >= AUTO_MOVE_LIMIT) {
+      // Avisa uma vez só; as tentativas seguintes também param, sem repetir o aviso.
+      const first = card.warning !== LOOP_WARNING
+      if (first) {
+        card.warning = LOOP_WARNING
+        addEvent(card, {
+          at: Date.now(),
+          kind: 'note',
+          text: `${LOOP_WARNING} Ele ia para "${target.name}" ${describeActor(by)}. Mova o card você mesmo para as regras voltarem a valer.`
+        })
+      }
+      return { card, from, moved: false, limited: first }
+    }
     const index =
       toIndex === undefined || toIndex === null ? Number.MAX_SAFE_INTEGER : Number(toIndex)
     place(board, card, target.id, index)
-    if (from !== target.id) {
+    if (!auto) {
+      card.autoMoves = 0
+      card.warning = null
+    }
+    if (changes) {
+      if (auto) card.autoMoves = (card.autoMoves ?? 0) + 1
       card.updatedAt = Date.now()
       addEvent(card, {
         at: card.updatedAt,
@@ -341,9 +394,33 @@ export async function moveCard(
         by
       })
     }
-    return { card, from }
+    return { card, from, moved: true, limited: false }
   })
-  return { board, card: value.card, fromColumnId: value.from }
+  return {
+    board,
+    card: value.card,
+    fromColumnId: value.from,
+    moved: value.moved,
+    limited: value.limited
+  }
+}
+
+/** Liga, troca ou desliga as regras da coluna (tudo vazio = sem regra). */
+export async function setColumnRules(
+  projectId: string,
+  columnId: unknown,
+  rules: unknown
+): Promise<Board> {
+  const clean = cleanRules(rules)
+  return (
+    await update(projectId, { kind: 'user' }, (board) => {
+      const column = columnOf(board, columnId)
+      for (const target of [clean?.onSuccess, clean?.onFailure]) {
+        if (target) columnOf(board, target)
+      }
+      column.rules = clean ?? undefined
+    })
+  ).board
 }
 
 export async function removeCard(projectId: string, cardId: unknown): Promise<Board> {

@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   RUN_STATUS_LABELS,
+  RUN_TRIGGER_LABELS,
   ATTENTION,
   formatDateTime,
   locate,
@@ -19,12 +20,6 @@ import { ChatItemView } from '../ChatView'
 import { Button, IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { FlowCanvas, STEP_ICONS, TRIGGER_ID } from './FlowCanvas'
-
-const TRIGGER_LABEL: Record<AutomationRun['trigger'], string> = {
-  manual: 'Rodada manualmente',
-  schedule: 'Pelo horário',
-  missed: 'Horário perdido, rodada ao voltar'
-}
 
 function duration(run: { startedAt: number | null; endedAt: number | null }): string {
   if (!run.startedAt) return ''
@@ -124,7 +119,7 @@ function RunDetail({ run }: { run: AutomationRun }) {
       <header className="run-detail__header">
         <span className={`run-chip run-chip--${run.status}`}>{RUN_STATUS_LABELS[run.status]}</span>
         <span className="text-caption">
-          {TRIGGER_LABEL[run.trigger]} · {formatDateTime(run.createdAt)}
+          {RUN_TRIGGER_LABELS[run.trigger]} · {formatDateTime(run.createdAt)}
           {run.startedAt ? ` · ${duration(run)}` : ''}
         </span>
         <span className="step-panel__spacer" />
@@ -175,7 +170,7 @@ function RunDetail({ run }: { run: AutomationRun }) {
       <div className="run-detail__flow">
         <FlowCanvas
           steps={run.steps}
-          trigger={{ title: TRIGGER_LABEL[run.trigger], subtitle: formatDateTime(run.createdAt) }}
+          trigger={{ title: RUN_TRIGGER_LABELS[run.trigger], subtitle: formatDateTime(run.createdAt) }}
           mode="run"
           selected={node}
           onSelect={(id) => setNode(id === TRIGGER_ID ? null : id)}

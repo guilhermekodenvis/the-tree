@@ -265,6 +265,52 @@ export function StepPanel(props: StepPanelProps) {
 
 const JS_HINT = 'JavaScript. Uma expressão, ou várias linhas terminando com return.'
 
+/** Passo "Mover card": escolhe a coluna do quadro do projeto. */
+function MoveCardFields({
+  step,
+  projectId,
+  onChange
+}: {
+  step: Extract<Step, { kind: 'moveCard' }>
+  projectId: string
+  onChange(step: Step): void
+}) {
+  const [columns, setColumns] = useState<{ id: string; name: string }[] | null>(null)
+  useEffect(() => {
+    window.api.boards.get(projectId).then(
+      (board) => setColumns(board.columns),
+      () => setColumns([])
+    )
+  }, [projectId])
+  const missing = !!step.columnId && !!columns && !columns.some((c) => c.id === step.columnId)
+  return (
+    <Field
+      label="Para a coluna"
+      hint="Leva o card que disparou esta execução (regra de uma coluna do quadro). Fora disso, o passo falha. Entrar na coluna pode disparar a regra dela."
+    >
+      <select
+        className="field"
+        value={step.columnId ?? ''}
+        onChange={(e) => onChange({ ...step, columnId: e.target.value || null })}
+      >
+        <option value="" disabled>
+          {columns === null ? 'Carregando…' : 'Escolha a coluna'}
+        </option>
+        {missing && (
+          <option value={step.columnId ?? ''} disabled>
+            Coluna excluída do quadro
+          </option>
+        )}
+        {(columns ?? []).map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+    </Field>
+  )
+}
+
 function StepFields({
   step,
   projectId,
@@ -395,6 +441,9 @@ function StepFields({
           />
         </Field>
       )
+
+    case 'moveCard':
+      return <MoveCardFields step={step} projectId={projectId} onChange={onChange} />
 
     case 'result':
       return (

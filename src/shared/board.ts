@@ -3,6 +3,11 @@
 //
 // A ordem das colunas e a ordem dos cards dentro de cada coluna são a ordem das
 // listas no arquivo: mover é tirar da lista e pôr de volta na posição nova.
+//
+// Cada coluna pode ter regras ligadas às automações (ver main/boards/rules.ts): quando
+// um card entra nela, roda uma automação; quando a automação termina, o card vai
+// para outra coluna.
+import type { RunStatus } from './automation'
 
 /** Colunas de um quadro novo. */
 export const DEFAULT_COLUMNS = ['A fazer', 'Fazendo', 'Testes', 'Concluído']
@@ -10,18 +15,67 @@ export const DEFAULT_COLUMNS = ['A fazer', 'Fazendo', 'Testes', 'Concluído']
 /** Máximo de entradas no histórico de um card (as mais antigas saem). */
 export const CARD_HISTORY_LIMIT = 200
 
+/**
+ * Movimentos automáticos seguidos (por regras, automações ou agentes) que um card
+ * pode ter sem uma ação sua. Protege contra regras que mandam o card de um lado para o
+ * outro sem fim.
+ */
+export const AUTO_MOVE_LIMIT = 10
+
+export const LOOP_WARNING = 'Parei: este card ficou indo e voltando entre colunas.'
+
 /** Quem fez a mudança: você na tela, uma automação ou um agente (com o nome). */
 export type CardActor =
   { kind: 'user' } | { kind: 'automation'; name: string } | { kind: 'agent'; name: string }
 
-/** Uma linha do histórico do card. Colunas guardam o nome da época. */
+/** Uma linha do histórico do card. Colunas e automações guardam o nome da época. */
 export type CardEvent =
   | { at: number; kind: 'created'; column: string; by: CardActor }
   | { at: number; kind: 'moved'; from: string; to: string; by: CardActor }
+  /** Uma automação disparada pela regra de uma coluna mudou de estado. */
+  | {
+      at: number
+      kind: 'run'
+      automationId: string
+      runId: string
+      automation: string
+      status: RunStatus
+    }
+  /** Explicação de algo que a regra fez (ou deixou de fazer). */
+  | { at: number; kind: 'note'; text: string }
+
+/** O que acontece quando um card entra na coluna. Ausente = nada. */
+export interface ColumnRules {
+  /** Automação que roda; null = nenhuma. */
+  onEnter: string | null
+  /** Coluna para onde o card vai quando a automação termina bem; null = fica. */
+  onSuccess: string | null
+  /** Coluna para onde vai quando ela falha, é recusada, expira ou é cancelada. */
+  onFailure: string | null
+}
 
 export interface BoardColumn {
   id: string
   name: string
+  rules?: ColumnRules
+}
+
+/**
+ * Execução que a regra de uma coluna disparou para o card. Fica no arquivo do quadro
+ * (e não só na memória) para o "mover ao terminar" valer mesmo depois de o app fechar,
+ * como numa aprovação que espera dias.
+ */
+export interface CardRun {
+  automationId: string
+  runId: string
+  /** Coluna cuja regra disparou: se o card saiu dela, o "mover ao terminar" não vale. */
+  columnId: string
+  /** Último estado conhecido da execução. */
+  status: RunStatus
+  /** Você já abriu a execução (tira o "Falhou" vermelho do card). */
+  seen: boolean
+  /** O fim da execução já foi tratado (movido ou explicado no histórico). */
+  handled: boolean
 }
 
 export interface BoardCard {
@@ -33,6 +87,12 @@ export interface BoardCard {
   createdAt: number
   updatedAt: number
   history: CardEvent[]
+  /** Última execução disparada por uma regra para este card. */
+  run?: CardRun | null
+  /** Movimentos automáticos seguidos desde a última ação sua (ver AUTO_MOVE_LIMIT). */
+  autoMoves?: number
+  /** Aviso no card (ex.: parou por ir e voltar). Some quando você move o card. */
+  warning?: string | null
 }
 
 export interface Board {
@@ -48,6 +108,12 @@ export function cardsOf(board: Board, columnId: string): BoardCard[] {
   return board.cards.filter((card) => card.columnId === columnId)
 }
 
+/** A coluna tem alguma regra ligada? */
+export function hasRules(column: BoardColumn): boolean {
+  const r = column.rules
+  return !!r && (!!r.onEnter || !!r.onSuccess || !!r.onFailure)
+}
+
 /** "por você", "pela automação X", "por um agente (X)". */
 export function describeActor(by: CardActor): string {
   switch (by.kind) {
@@ -57,5 +123,26 @@ export function describeActor(by: CardActor): string {
       return `pela automação ${by.name}`
     case 'agent':
       return `por um agente (${by.name})`
+  }
+}
+
+/** Estado da automação mostrado no card; null = nada a mostrar. */
+export function cardRunBadge(run: CardRun | null | undefined): {
+  label: string
+  tone: 'info' | 'attention' | 'danger'
+} | null {
+  if (!run) return null
+  switch (run.status) {
+    case 'queued':
+      return { label: 'Na fila', tone: 'info' }
+    case 'running':
+      return { label: 'Rodando', tone: 'info' }
+    case 'waiting':
+      return { label: 'Aguardando você', tone: 'attention' }
+    case 'failed':
+      // Vermelho até você abrir a execução.
+      return run.seen ? null : { label: 'Falhou', tone: 'danger' }
+    default:
+      return null
   }
 }

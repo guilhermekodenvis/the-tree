@@ -26,10 +26,11 @@ export const STEP_ICONS: Record<StepKind, IconName> = {
   loop: 'loop',
   email: 'mail',
   approval: 'approve',
-  result: 'flag'
+  result: 'flag',
+  moveCard: 'board'
 }
 
-const INSERTABLE: StepKind[] = ['agent', 'set', 'if', 'loop', 'email', 'approval', 'result']
+const INSERTABLE: StepKind[] = ['agent', 'set', 'if', 'loop', 'email', 'approval', 'moveCard', 'result']
 
 interface Props {
   steps: Step[]
@@ -42,6 +43,8 @@ interface Props {
   statusOf?(stepId: string): NodeStatus | null
   /** Lembra a posição e o zoom por automação. */
   viewKey: string
+  /** Nome da coluna do quadro (passo "Mover card"); null = não existe mais. */
+  columnName?(id: string): string | null
 }
 
 interface View {
@@ -61,7 +64,7 @@ const short = (text: string, max = 70): string => {
 }
 
 /** Linha de resumo do passo, mostrada no cartão. */
-function summaryOf(step: Step): string {
+function summaryOf(step: Step, columnName?: (id: string) => string | null): string {
   switch (step.kind) {
     case 'agent': {
       const info = agentInfo(step.agent)
@@ -81,6 +84,11 @@ function summaryOf(step: Step): string {
       return step.to ? `Para ${short(step.to, 50)}` : 'Sem destinatário'
     case 'approval':
       return step.message ? short(step.message) : 'Sem mensagem'
+    case 'moveCard': {
+      if (!step.columnId) return 'Sem coluna'
+      const name = columnName?.(step.columnId)
+      return name ? `Para "${name}"` : 'Coluna excluída do quadro'
+    }
     case 'result':
       return `${RESULT_TYPES.find((t) => t.id === step.type)?.label}: ${short(step.value, 50) || '…'}`
   }
@@ -194,7 +202,7 @@ export function FlowCanvas(props: Props) {
         <span className="flow-node__body">
           <span className="flow-node__kind">{STEP_LABELS[step.kind]}</span>
           <span className="flow-node__name truncate">{step.name}</span>
-          <span className="flow-node__summary truncate">{summaryOf(step)}</span>
+          <span className="flow-node__summary truncate">{summaryOf(step, props.columnName)}</span>
         </span>
         {problems.length > 0 && <span className="flow-node__problem" aria-label="Falta configurar" />}
         {status && <StatusMark status={status} />}

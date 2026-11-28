@@ -12,6 +12,9 @@ import * as projects from './projects/store'
 import * as projectSettings from './projects/settings'
 import * as mcpStore from './mcp/store'
 import * as boards from './boards/store'
+import { BoardRules, type RuleHooks } from './boards/rules'
+import { setBoardActions } from './tools/board'
+import { LOOP_WARNING } from '../shared/board'
 import { testMcp } from './mcp/test'
 import * as files from './files/service'
 import * as watcher from './files/watcher'
@@ -33,15 +36,35 @@ function broadcast(channel: string, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, payload)
 }
 
-export function registerIpc(hooks: Pick<EngineHooks, 'notify'>): {
+export function registerIpc(hooks: {
+  /** Aviso do Windows sobre uma execução (clicar abre a execução). */
+  notify: EngineHooks['notify']
+  /** Aviso do Windows sobre um card do quadro (clicar abre o card). */
+  notifyCard: RuleHooks['notify']
+}): {
   agents: AgentManager
   engine: AutomationEngine
 } {
   const agents = new AgentManager((event) => broadcast('agents:event', event))
-  const engine = new AutomationEngine({
+  // O motor e as regras do quadro se conhecem: a execução avisa o quadro (estado no
+  // card, mover ao terminar) e o passo "Mover card" passa pelas regras.
+  const engine: AutomationEngine = new AutomationEngine({
     notify: hooks.notify,
-    changed: (projectId) => broadcast('automations:changed', projectId)
+    changed: (projectId) => broadcast('automations:changed', projectId),
+    runChanged: (run) => {
+      rules.runChanged(run).catch((err) => console.error('Falha nas regras do quadro:', err))
+    },
+    moveCard: async (projectId, cardId, columnId, automationName) => {
+      const result = await rules.moveCard(projectId, cardId, columnId, null, {
+        kind: 'automation',
+        name: automationName
+      })
+      if (!result.moved) throw new Error(LOOP_WARNING)
+    }
   })
+  const rules = new BoardRules(engine, { notify: hooks.notifyCard })
+  // As ferramentas "Atividades" dos agentes criam e movem cards pelas mesmas regras.
+  setBoardActions(rules)
 
   ipcMain.handle('projects:list', () => projects.list())
   ipcMain.handle('projects:add', (_e, path: string, groupId: string | null) =>
@@ -204,8 +227,9 @@ export function registerIpc(hooks: Pick<EngineHooks, 'notify'>): {
   ipcMain.handle('boards:removeColumn', async (_e, p: unknown, c: unknown, moveTo: unknown) =>
     boards.removeColumn(await boardOf(p), c, moveTo)
   )
+  // Criar, mover e excluir cards passam pelas regras das colunas.
   ipcMain.handle('boards:addCard', async (_e, p: unknown, c: unknown, title: unknown) => {
-    return (await boards.addCard(await boardOf(p), { columnId: c, title }, you)).board
+    return (await rules.addCard(await boardOf(p), { columnId: c, title }, you)).board
   })
   ipcMain.handle('boards:updateCard', async (_e, p: unknown, k: unknown, change: unknown) => {
     const { title, description } = (change && typeof change === 'object' ? change : {}) as {
@@ -215,10 +239,13 @@ export function registerIpc(hooks: Pick<EngineHooks, 'notify'>): {
     return (await boards.updateCard(await boardOf(p), k, { title, description }, you)).board
   })
   ipcMain.handle('boards:moveCard', async (_e, p: unknown, k: unknown, c: unknown, at: unknown) => {
-    return (await boards.moveCard(await boardOf(p), k, c, at, you)).board
+    return (await rules.moveCard(await boardOf(p), k, c, at, you)).board
   })
   ipcMain.handle('boards:removeCard', async (_e, p: unknown, k: unknown) =>
-    boards.removeCard(await boardOf(p), k)
+    rules.removeCard(await boardOf(p), k)
+  )
+  ipcMain.handle('boards:setRules', async (_e, p: unknown, c: unknown, columnRules: unknown) =>
+    boards.setColumnRules(await boardOf(p), c, columnRules)
   )
 
   ipcMain.handle('mcp:list', () => mcpStore.list())

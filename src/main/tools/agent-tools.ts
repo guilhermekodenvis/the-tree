@@ -6,9 +6,10 @@ import * as mcpStore from '../mcp/store'
 import * as projectSettings from '../projects/settings'
 import { toolServerUrl } from './server'
 
-export async function toolsFor(projectId: string): Promise<AgentTools> {
+/** `actor`: nome da conversa (ou da automação), para o histórico dos cards do quadro. */
+export async function toolsFor(projectId: string, actor: string): Promise<AgentTools> {
   return {
-    treeUrl: await toolServerUrl(projectId),
+    treeUrl: await toolServerUrl(projectId, actor),
     mcp: await mcpStore.resolvedWhere((id) => projectSettings.allows(projectId, `mcp:${id}`))
   }
 }

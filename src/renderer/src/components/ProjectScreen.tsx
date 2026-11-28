@@ -25,6 +25,11 @@ interface Props {
   /** Execução a abrir na aba Automações (clique num aviso do Windows). */
   openRun: OpenRunTarget | null
   onRunOpened(): void
+  /** Abre uma execução na aba Automações (estado de um card, histórico do card). */
+  onOpenRun(target: OpenRunTarget): void
+  /** Card a abrir na aba Atividades (clique num aviso do Windows). */
+  openCard: string | null
+  onCardOpened(): void
   onRename(name: string): Promise<void>
   onMove(groupId: string | null): Promise<void>
   /** Remove o projeto da lista (e apaga as conversas dele). */
@@ -58,7 +63,14 @@ export function ProjectScreen(props: Props) {
       <div className="project-body" role="tabpanel">
         {tab === 'files' && <FilesTab project={project} />}
         {tab === 'agents' && <AgentsTab project={project} conversations={conversations} visible={!hidden} />}
-        {tab === 'activities' && <BoardTab project={project} />}
+        {tab === 'activities' && (
+          <BoardTab
+            project={project}
+            onOpenRun={props.onOpenRun}
+            openCard={props.openCard}
+            onCardOpened={props.onCardOpened}
+          />
+        )}
         {tab === 'skills' && <SkillsTab project={project} />}
         {tab === 'automations' && (
           <AutomationsTab project={project} openTarget={openRun} onOpened={onRunOpened} />

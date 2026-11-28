@@ -3,12 +3,14 @@
 //
 // Roda dentro do app, só em 127.0.0.1, num endereço com um código aleatório que
 // muda a cada abertura. Cada agente recebe o endereço ao iniciar (claude.ts e
-// codex.ts) e passa a ver as ferramentas dos conectores ligados: Google Maps e
-// Navegador. A lista é montada a cada pedido, então ligar ou desligar um conector
-// vale para as conversas que começarem depois.
+// codex.ts) e passa a ver as ferramentas dos conectores ligados (Google Maps e
+// Navegador) e as do quadro do projeto (Atividades, em board.ts). A lista é montada a
+// cada pedido, então ligar ou desligar algo vale para as conversas que começarem
+// depois.
 //
-// O endereço termina com um código do projeto: assim o servidor sabe de qual projeto
-// é o pedido e respeita o que a aba Configurações dele liberou.
+// O endereço termina com um código de quem chama (projeto + nome da conversa): assim o
+// servidor sabe de qual projeto é o pedido, respeita o que a aba Configurações dele
+// liberou e só mexe no quadro desse projeto.
 //
 // Implementa só o necessário do MCP por HTTP (initialize, tools/list, tools/call),
 // respondendo em JSON, sem sessão.
@@ -16,7 +18,8 @@ import { app } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { ToolConnectorId } from '../../shared/types'
+import { QUICK_PROJECT_ID, type ToolConnectorId } from '../../shared/types'
+import { BOARD_TOOLS } from './board'
 import * as browser from './browser'
 import * as maps from './maps'
 import { isConnected, TOOL_CONNECTORS } from './state'
@@ -25,14 +28,25 @@ import * as projectSettings from '../projects/settings'
 /** Nome do servidor visto pelos agentes (as ferramentas viram mcp__the-tree__...). */
 export const TOOL_SERVER_NAME = 'the-tree'
 
-type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
+export type Content =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string }
 
-interface ToolDef {
-  connector: ToolConnectorId
+/** Grupo de ferramentas: um conector do app, ou "board" (Atividades, o quadro do projeto). */
+export type ToolGroup = ToolConnectorId | 'board'
+
+/** Quem está chamando: o projeto da conversa e o nome dela (ou da automação). */
+export interface Caller {
+  projectId: string
+  actor: string
+}
+
+export interface ToolDef {
+  connector: ToolGroup
   name: string
   description: string
   inputSchema: Record<string, unknown>
-  run(args: Record<string, unknown>): Promise<Content[]>
+  run(args: Record<string, unknown>, caller: Caller): Promise<Content[]>
 }
 
 const json = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
@@ -201,13 +215,20 @@ const TOOLS: ToolDef[] = [
   }
 ]
 
-/** Ferramentas que um agente deste projeto vê: conector ligado no app e liberado no projeto. */
+/**
+ * Ferramentas que um agente deste projeto vê: conector ligado no app e liberado no
+ * projeto. Atividades não tem o que ligar no app (o quadro é do projeto): vale se o
+ * projeto liberar; chats rápidos não têm quadro.
+ */
 async function activeTools(projectId: string): Promise<ToolDef[]> {
-  const on = new Set<ToolConnectorId>()
+  const on = new Set<ToolGroup>()
   for (const id of TOOL_CONNECTORS) {
     if ((await isConnected(id)) && (await projectSettings.allows(projectId, id))) on.add(id)
   }
-  return TOOLS.filter((tool) => on.has(tool.connector))
+  if (projectId !== QUICK_PROJECT_ID && (await projectSettings.allows(projectId, 'board'))) {
+    on.add('board')
+  }
+  return [...TOOLS, ...BOARD_TOOLS].filter((tool) => on.has(tool.connector))
 }
 
 interface RpcMessage {
@@ -217,28 +238,34 @@ interface RpcMessage {
   params?: Record<string, unknown>
 }
 
-const CONNECTOR_NAMES: Record<ToolConnectorId, string> = { maps: 'Google Maps', browser: 'Navegador' }
+const GROUP_NAMES: Record<ToolGroup, string> = {
+  maps: 'Google Maps',
+  browser: 'Navegador',
+  board: 'Atividades (o quadro kanban do projeto)'
+}
 
 /**
  * Instruções do servidor, só com as ferramentas que este projeto tem: citar as que
  * estão desligadas fazia o agente achar que elas existiam.
  */
 function instructions(tools: ToolDef[]): string {
-  const groups = TOOL_CONNECTORS.filter((id) => tools.some((t) => t.connector === id)).map(
+  const all: ToolGroup[] = [...TOOL_CONNECTORS, 'board']
+  const groups = all.filter((id) => tools.some((t) => t.connector === id)).map(
     (id) =>
-      `${CONNECTOR_NAMES[id]} (${tools
+      `${GROUP_NAMES[id]} (${tools
         .filter((t) => t.connector === id)
         .map((t) => t.name)
         .join(', ')})`
   )
   return (
-    `Ferramentas dos conectores ligados no The Tree: ${groups.join(' e ') || 'nenhuma'}. ` +
+    `Ferramentas do The Tree liberadas neste projeto: ${groups.join('; ') || 'nenhuma'}. ` +
     'Se uma ferramenta pedida por uma skill não estiver na lista, o conector dela está ' +
     'desligado ou bloqueado neste projeto: avise em vez de inventar dados.'
   )
 }
 
-async function handle(projectId: string, message: RpcMessage): Promise<unknown | null> {
+async function handle(caller: Caller, message: RpcMessage): Promise<unknown | null> {
+  const { projectId } = caller
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: message.id ?? null, result })
   const fail = (code: number, text: string) => ({
     jsonrpc: '2.0',
@@ -285,7 +312,7 @@ async function handle(projectId: string, message: RpcMessage): Promise<unknown |
       }
       try {
         const args = (message.params?.arguments ?? {}) as Record<string, unknown>
-        return reply({ content: await tool.run(args) })
+        return reply({ content: await tool.run(args, caller) })
       } catch (err) {
         return reply({
           content: [{ type: 'text', text: (err as Error).message ?? String(err) }],
@@ -302,17 +329,19 @@ let server: Server | null = null
 let base: string | null = null
 let starting: Promise<string> | null = null
 
-// Código de cada projeto no endereço (e o caminho de volta). É aleatório, para o
-// endereço de um projeto não dar para adivinhar a partir do de outro.
+// Código de cada quem-chama (projeto + nome da conversa ou automação) no endereço, e o
+// caminho de volta. É aleatório, para o endereço de um projeto não dar para adivinhar a
+// partir do de outro. O nome vai no histórico dos cards ("por um agente (Claude 1)").
 const codeOf = new Map<string, string>()
-const projectOf = new Map<string, string>()
+const callerOf = new Map<string, Caller>()
 
-function projectCode(projectId: string): string {
-  let code = codeOf.get(projectId)
+function callerCode(caller: Caller): string {
+  const key = `${caller.projectId}\n${caller.actor}`
+  let code = codeOf.get(key)
   if (!code) {
     code = randomBytes(12).toString('hex')
-    codeOf.set(projectId, code)
-    projectOf.set(code, projectId)
+    codeOf.set(key, code)
+    callerOf.set(code, caller)
   }
   return code
 }
@@ -347,10 +376,10 @@ function start(): Promise<string> {
       // Só agentes deste computador: nada de páginas da web (Origin) nem outro
       // endereço (proteção contra DNS rebinding), e só com o código do caminho e o
       // de um projeto conhecido.
-      const projectId = req.url?.startsWith(`${path}/`)
-        ? projectOf.get(req.url.slice(path.length + 1))
+      const caller = req.url?.startsWith(`${path}/`)
+        ? callerOf.get(req.url.slice(path.length + 1))
         : undefined
-      if (!projectId || req.headers.origin || req.headers.host !== `127.0.0.1:${port}`) {
+      if (!caller || req.headers.origin || req.headers.host !== `127.0.0.1:${port}`) {
         res.writeHead(404).end()
         return
       }
@@ -362,7 +391,7 @@ function start(): Promise<string> {
         const parsed = JSON.parse(await readBody(req)) as RpcMessage | RpcMessage[]
         const batch = Array.isArray(parsed)
         const messages = batch ? parsed : [parsed]
-        const replies = (await Promise.all(messages.map((m) => handle(projectId, m)))).filter(
+        const replies = (await Promise.all(messages.map((m) => handle(caller, m)))).filter(
           (r) => r !== null
         )
         if (replies.length === 0) {
@@ -400,11 +429,12 @@ function start(): Promise<string> {
 /**
  * Endereço do servidor para um agente deste projeto que está iniciando, ou null se
  * nenhuma ferramenta estiver ligada no app e liberada no projeto (aí o agente nem
- * fica sabendo).
+ * fica sabendo). `actor` é o nome da conversa (ou da automação), que aparece no
+ * histórico dos cards que o agente mexer.
  */
-export async function toolServerUrl(projectId: string): Promise<string | null> {
+export async function toolServerUrl(projectId: string, actor: string): Promise<string | null> {
   if ((await activeTools(projectId)).length === 0) return null
-  return `${await start()}/${projectCode(projectId)}`
+  return `${await start()}/${callerCode({ projectId, actor })}`
 }
 
 export function stopToolServer(): void {
@@ -413,5 +443,5 @@ export function stopToolServer(): void {
   base = null
   starting = null
   codeOf.clear()
-  projectOf.clear()
+  callerOf.clear()
 }

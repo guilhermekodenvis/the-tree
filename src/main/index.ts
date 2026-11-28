@@ -154,6 +154,13 @@ async function start(): Promise<void> {
       // Clicar no aviso abre a execução na aba Automações do projeto.
       note.on('click', () => showWindow().webContents.send('automations:open', target))
       note.show()
+    },
+    notifyCard(title, body, target) {
+      if (!Notification.isSupported()) return
+      const note = new Notification({ title, body, icon: appIcon })
+      // Clicar no aviso abre o card na aba Atividades do projeto.
+      note.on('click', () => showWindow().webContents.send('boards:open', target))
+      note.show()
     }
   })
 

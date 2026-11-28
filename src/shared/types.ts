@@ -8,7 +8,7 @@ import type {
   RunSummary
 } from './automation'
 import type { McpDraft, McpServerInfo, McpTestResult } from './mcp'
-import type { Board } from './board'
+import type { Board, ColumnRules } from './board'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
 
@@ -88,9 +88,10 @@ export interface Project {
 
 /**
  * Ferramenta que um projeto pode liberar ou bloquear na aba Configurações: um
- * conector de ferramenta ('maps', 'browser') ou um MCP cadastrado ('mcp:<id>').
+ * conector de ferramenta ('maps', 'browser'), as ferramentas do quadro de atividades
+ * ('board') ou um MCP cadastrado ('mcp:<id>').
  */
-export type ProjectToolKey = ToolConnectorId | `mcp:${string}`
+export type ProjectToolKey = ToolConnectorId | 'board' | `mcp:${string}`
 
 /**
  * Configurações de um projeto (aba Configurações). Guardam só o que foi mudado:
@@ -384,8 +385,12 @@ export interface TreeApi {
     /** Põe o card na posição `toIndex` da coluna (mesma coluna = só reordena). */
     moveCard(projectId: string, cardId: string, columnId: string, toIndex: number): Promise<Board>
     removeCard(projectId: string, cardId: string): Promise<Board>
+    /** Liga, troca ou desliga as regras da coluna (tudo null = sem regra). */
+    setRules(projectId: string, columnId: string, rules: ColumnRules): Promise<Board>
     /** O quadro mudou sem ser pela tela (automação ou agente). */
     onChanged(listener: (projectId: string) => void): () => void
+    /** Clique num aviso do Windows sobre um card: abrir este card. */
+    onOpen(listener: (target: { projectId: string; cardId: string }) => void): () => void
   }
   mcp: {
     /** MCPs cadastrados no The Tree. Valores secretos nunca vêm: só se estão guardados. */
