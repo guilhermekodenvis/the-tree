@@ -1,6 +1,5 @@
 // Conversa com um agente que roda como processo filho e troca mensagens JSON,
-// uma por linha, pelo stdin/stdout (JSON-RPC). Usado pelo Codex (app-server) e
-// pelo Gemini (protocolo ACP).
+// uma por linha, pelo stdin/stdout (JSON-RPC). Usado pelo Codex (app-server).
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 

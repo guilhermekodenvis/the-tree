@@ -3,7 +3,7 @@
 //
 // No Windows, comandos como npx, uvx e pnpm são arquivos .cmd, que o Node não inicia
 // direto. O cliente oficial inicia pelo cross-spawn, que já resolve isso; o Claude
-// Code, o Codex e o Gemini CLI também (conferido no teste). Por isso o comando vai
+// Code e o Codex também (conferido no teste). Por isso o comando vai
 // como foi cadastrado, sem "cmd /c" na frente.
 import { homedir } from 'node:os'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'

@@ -1,5 +1,5 @@
 // Acha o comando de um MCP local no computador e explica o que instalar quando ele
-// não existe (usado pelo "Testar" e pelo Gemini, que pede o caminho completo).
+// não existe (usado pelo "Testar").
 import { existsSync } from 'node:fs'
 import { delimiter, extname, isAbsolute, join } from 'node:path'
 

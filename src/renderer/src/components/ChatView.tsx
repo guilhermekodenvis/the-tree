@@ -1,5 +1,5 @@
 // Conversa com um agente: histórico, pedidos de autorização e caixa de mensagem.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { agentInfo, type Choice } from '../../../shared/agents'
 import type {
   AgentId,
@@ -31,8 +31,6 @@ interface Props {
   agentName: string
   starting: boolean
   startError: string | null
-  /** Aviso opcional no topo da conversa (ex.: falta a chave do Gemini). */
-  banner?: ReactNode
   /** Modelo e esforço da conversa. */
   settings: AgentSettings
   onSettingsChange(change: Partial<AgentSettings>): void
@@ -76,7 +74,6 @@ export function ChatView(props: Props) {
     agentName,
     starting,
     startError,
-    banner,
     settings,
     onSettingsChange,
     bypass,
@@ -159,8 +156,6 @@ export function ChatView(props: Props) {
             </span>
           </button>
         </header>
-
-        {banner}
 
         <div
           className="chat__messages"

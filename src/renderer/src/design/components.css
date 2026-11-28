@@ -155,10 +155,6 @@
   background: var(--color-agent-codex);
 }
 
-.dot--gemini {
-  background: var(--color-agent-gemini);
-}
-
 /* ---- Estado vazio --------------------------------------------------------- */
 .empty-state {
   display: flex;
@@ -1210,23 +1206,6 @@ button.group__title:hover {
   border-top: 1px solid var(--color-stroke);
 }
 
-/* ---- Aviso no topo da conversa --------------------------------------------------- */
-.chat__banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-shrink: 0;
-  padding: var(--space-2) var(--space-6);
-  border-bottom: 1px solid var(--color-stroke);
-  background: var(--color-accent-subtle);
-}
-
-.key-card {
-  width: 100%;
-  max-width: 480px;
-}
-
 /* ---- Skills ------------------------------------------------------------------ */
 .skills-tab {
   display: flex;
@@ -2155,7 +2134,7 @@ button.group__title:hover {
 }
 .flow-node--if .flow-node__icon,
 .flow-node--loop .flow-node__icon {
-  --tint: var(--color-agent-gemini);
+  --tint: var(--color-logic);
 }
 .flow-node--email .flow-node__icon {
   --tint: var(--color-agent-codex);
@@ -2331,7 +2310,7 @@ button.group__title:hover {
   padding: var(--space-3) var(--space-6) var(--space-2);
   border: 2px dashed var(--flow-line);
   border-radius: var(--radius-surface);
-  background: color-mix(in srgb, var(--color-agent-gemini) 4%, transparent);
+  background: color-mix(in srgb, var(--color-logic) 4%, transparent);
 }
 
 .flow-loop__repeat {

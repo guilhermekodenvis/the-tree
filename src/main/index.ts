@@ -12,6 +12,7 @@ import { unwatchAll } from './files/watcher'
 import { createTray, ensureStartWithWindows, HIDDEN_ARG } from './tray'
 import { registerAttachmentScheme, serveAttachments } from './attachments/store'
 import { startUpdater } from './updater'
+import { removeRetiredSecrets } from './secrets'
 
 // Precisa acontecer antes de o app ficar pronto (miniaturas dos anexos).
 registerAttachmentScheme()
@@ -167,6 +168,9 @@ async function start(): Promise<void> {
   mainWindow = createWindow(!process.argv.includes(HIDDEN_ARG))
   createTray({ show: () => void showWindow(), quit: () => app.quit() })
   await engine.init()
+  // A chave do Gemini (que saiu do app) não fica guardada sem uso. Falhar aqui não
+  // pode impedir o app de abrir.
+  removeRetiredSecrets().catch((err) => console.error('Falha ao limpar segredos antigos:', err))
 
   // Versão nova publicada no GitHub: baixa sozinha e pergunta se pode reiniciar.
   startUpdater({

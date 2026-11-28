@@ -1,4 +1,4 @@
-// Interface comum aos agentes. Cada um (Claude Code, Codex, Gemini) ganha um
+// Interface comum aos agentes. Cada um (Claude Code, Codex) ganha um
 // adaptador que traduz a sua saída para AgentEvent.
 import type { AgentEvent, AgentId, AgentSettings } from '../../shared/types'
 import type { ResolvedMcp } from '../mcp/store'

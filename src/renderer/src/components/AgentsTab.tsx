@@ -1,12 +1,10 @@
 // Aba "Agentes": lista de conversas do projeto à esquerda e a conversa escolhida à direita.
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { agentName } from '../../../shared/agents'
 import type { Project } from '../../../shared/types'
 import type { ConversationsState } from '../hooks/useConversations'
 import { AgentList } from './AgentList'
 import { ChatView } from './ChatView'
-import { GeminiKeyForm, useGeminiKey } from './GeminiKey'
-import { Button } from './ui/Button'
 import { Icon } from './ui/Icon'
 
 interface Props {
@@ -17,9 +15,6 @@ interface Props {
 }
 
 export function AgentsTab({ project, conversations: state, visible }: Props) {
-  const geminiKey = useGeminiKey()
-  const [editingKey, setEditingKey] = useState(false)
-
   useEffect(() => state.loadList(project.id), [project.id, state.loadList])
 
   const list = state.listOf(project.id)
@@ -42,34 +37,15 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
         selected={selectedId}
         busy={busy}
         error={state.listError}
-        onSelect={(id) => {
-          setEditingKey(false)
-          state.select(project.id, id)
-        }}
-        onCreate={(agent) => {
-          setEditingKey(false)
-          void state.create(project.id, agent)
-        }}
+        onSelect={(id) => state.select(project.id, id)}
+        onCreate={(agent) => void state.create(project.id, agent)}
         onRename={(id, name) => void state.rename(project.id, id, name)}
         onRemove={(id) => void state.remove(project.id, id)}
         onMove={(id, toIndex) => void state.move(project.id, id, toIndex)}
-        onManageGeminiKey={() => setEditingKey(true)}
       />
 
       <section className="split__main">
-        {editingKey ? (
-          <div className="split__center">
-            <div className="card card--stacked key-card">
-              <GeminiKeyForm
-                configured={geminiKey.configured === true}
-                onDone={() => {
-                  setEditingKey(false)
-                  geminiKey.refresh()
-                }}
-              />
-            </div>
-          </div>
-        ) : !conversation ? (
+        {!conversation ? (
           <div className="empty-state">
             <Icon name="chat" className="empty-state__icon" />
             <p className="empty-state__title">
@@ -91,16 +67,6 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
             agentName={agentName(conversation.agent)}
             starting={state.isStarting(conversation.id)}
             startError={state.errorOf(conversation.id)}
-            banner={
-              conversation.agent === 'gemini' && geminiKey.configured === false ? (
-                <div className="chat__banner">
-                  <span>O Gemini precisa de uma chave de API para conversar.</span>
-                  <Button variant="accent" onClick={() => setEditingKey(true)}>
-                    Configurar chave
-                  </Button>
-                </div>
-              ) : undefined
-            }
             settings={conversation.settings}
             onSettingsChange={(change) => void state.setSettings(project.id, conversation.id, change)}
             bypass={conversation.bypass}

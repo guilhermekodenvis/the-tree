@@ -1,6 +1,6 @@
 ---
 name: the-tree-developer
-description: Contexto para desenvolver o The Tree, o app desktop (Electron + React + TypeScript, Windows) que orquestra Claude Code, Codex e Gemini CLI em vários projetos, com skills, automações e conectores. Use sempre que for criar, alterar, depurar, testar ou empacotar qualquer coisa neste repositório, mesmo uma mudança pequena de tela.
+description: Contexto para desenvolver o The Tree, o app desktop (Electron + React + TypeScript, Windows) que orquestra Claude Code e Codex em vários projetos, com skills, automações e conectores. Use sempre que for criar, alterar, depurar, testar ou empacotar qualquer coisa neste repositório, mesmo uma mudança pequena de tela.
 ---
 
 # Desenvolvendo no The Tree
@@ -16,9 +16,9 @@ Detalhes que não cabem aqui:
 ## O que é o The Tree
 
 App pessoal de Windows do Guilherme (usuário único, fala português do Brasil). Ele
-cadastra pastas como **projetos** e, em cada projeto, conversa com três agentes em
-paralelo: **Claude** (Claude Code via Agent SDK), **ChatGPT** (Codex via
-`codex app-server`) e **Gemini** (Gemini CLI via ACP). Por cima disso há **skills**
+cadastra pastas como **projetos** e, em cada projeto, conversa com dois agentes em
+paralelo: **Claude** (Claude Code via Agent SDK) e **ChatGPT** (Codex via
+`codex app-server`). O Gemini foi removido na 1.2 (decisão do dono). Por cima disso há **skills**
 (instruções reutilizáveis), **automações** (fluxos de passos que rodam sozinhos num
 horário), **chats rápidos** (conversas fora de projeto, no menu lateral), **anexos**
 no chat, **modelos de IA** (contas do Claude e do ChatGPT), **conectores** (Gmail por
@@ -44,7 +44,7 @@ src/main/        processo principal (Node)
   tray.ts          ícone da bandeja, "iniciar com o Windows", procurar/instalar atualização
   updater.ts       atualização automática (electron-updater + Releases do GitHub)
   secrets.ts       segredos criptografados (safeStorage/DPAPI)
-  agents/          adapter.ts (interface comum), claude.ts, codex.ts, gemini.ts,
+  agents/          adapter.ts (interface comum), claude.ts, codex.ts,
                    manager.ts (sessões, bypass, histórico), history.ts (chats/<projeto>.json)
   automations/     engine.ts (fila, execução, aprovação, agendador), js.ts (vm), store.ts,
                    agent-run.ts (conversa temporária de um passo)
@@ -55,7 +55,7 @@ src/main/        processo principal (Node)
                    cada agente recebe ao iniciar: servidor do app + MCPs liberados)
   mcp/             MCPs cadastrados: store.ts (mcp-servers.json + segredos), test.ts
                    ("Testar" com @modelcontextprotocol/sdk), command.ts (achar o comando)
-  accounts/        service.ts (login/status/logout de Claude e Codex pelos CLIs; Gemini = chave)
+  accounts/        service.ts (login/status/logout de Claude e Codex pelos CLIs)
   attachments/     store.ts (cópia dos anexos, protocolo tree-attachment:// das miniaturas)
   skills/          store.ts (skills.json), prompt.ts (injeta a skill na mensagem)
   projects/        store.ts (projects.json, grupos), settings.ts (aba Configurações)
@@ -104,7 +104,7 @@ app instalado e o `npm run dev` compartilharem os mesmos dados):
 | `tool-connectors.json` | Google Maps e Navegador ligados ou não |
 | `mcp-servers.json` | MCPs cadastrados, sem segredos (os valores secretos ficam em `secrets.json`) |
 | `project-settings/<projectId>.json` | aba Configurações: padrões de modelo/esforço e ferramentas bloqueadas |
-| `secrets.json` | chave do Gemini, chave do Google Maps, senhas dos conectores e segredos dos MCPs, criptografados |
+| `secrets.json` | chave do Google Maps, senhas dos conectores e segredos dos MCPs, criptografados |
 | `app-state.json` | `startupConfigured`, `trayHintShown` |
 | `attachments/<uuid>/<arquivo>` | cópias dos anexos do chat |
 | `quick-chats/` | pasta de trabalho dos agentes nos chats rápidos |
@@ -129,9 +129,9 @@ conseguimos ler).
   `query.setModel` e `query.applyFlagSettings({ effortLevel })`.
 - **Codex**: `codex app-server` (JSON-RPC), `approvalPolicy: 'on-request'`,
   sandbox somente leitura. Modelo e esforço vão em cada `turn/start`. Usa `~/.codex`.
-- **Gemini**: Gemini CLI em modo ACP, modelo fixo, chave de API do Google AI Studio
-  guardada em `secrets.ts` (a conta Google pessoal não funciona mais no CLI).
-  **O Gemini nunca foi testado de ponta a ponta**: o dono adiou; trate como pendente.
+- **Gemini: removido na 1.2** (decisão do dono: só Claude e ChatGPT). Dados antigos
+  com o Gemini ficam guardados mas não aparecem nem rodam (`isKnownAgent`); veja
+  `references/decisoes.md`.
 - Modelos oferecidos (em `shared/agents.ts`): Claude Opus 5.5 / Fable 5.2 /
   Sonnet 5.5 com esforço Baixo/Médio/Alto/Extra; ChatGPT 6.2 Sol / 6.2 Astra com
   Baixo/Médio/Elevado/Muito elevado. Padrões: Opus 5.5 + Alto; 6.2 Sol + Médio.

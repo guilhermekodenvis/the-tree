@@ -1,19 +1,8 @@
 // Logos dos serviços que aparecem em Conectores, desenhadas aqui (sem imagens de
 // fora). As cores vêm dos tokens --color-brand-* do design system.
-import { useId } from 'react'
-
-export type LogoName =
-  | 'claude'
-  | 'codex'
-  | 'gemini'
-  | 'gmail'
-  | 'smtp'
-  | 'maps'
-  | 'browser'
-  | 'mcp'
+export type LogoName = 'claude' | 'codex' | 'gmail' | 'smtp' | 'maps' | 'browser' | 'mcp'
 
 export function Logo({ name, size = 32 }: { name: LogoName; size?: number }) {
-  const gradient = useId()
   const common = { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true }
 
   switch (name) {
@@ -56,23 +45,6 @@ export function Logo({ name, size = 32 }: { name: LogoName; size?: number }) {
               />
             ))}
           </g>
-        </svg>
-      )
-    case 'gemini':
-      // Brilho de quatro pontas, em degradê.
-      return (
-        <svg {...common}>
-          <defs>
-            <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="var(--color-brand-gemini-start)" />
-              <stop offset="0.55" stopColor="var(--color-brand-gemini-middle)" />
-              <stop offset="1" stopColor="var(--color-brand-gemini-end)" />
-            </linearGradient>
-          </defs>
-          <path
-            fill={`url(#${gradient})`}
-            d="M12 1.5c.5 5.6 4.9 10 10.5 10.5-5.6.5-10 4.9-10.5 10.5C11.5 16.9 7.1 12.5 1.5 12 7.1 11.5 11.5 7.1 12 1.5Z"
-          />
         </svg>
       )
     case 'gmail':

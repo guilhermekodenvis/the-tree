@@ -16,11 +16,10 @@ interface Props {
   onRename(id: string, name: string): void
   onRemove(id: string): void
   onMove(id: string, toIndex: number): void
-  onManageGeminiKey(): void
 }
 
 export function AgentList(props: Props) {
-  const { conversations, selected, error, onCreate, onMove, onManageGeminiKey } = props
+  const { conversations, selected, error, onCreate, onMove } = props
   const [menuOpen, setMenuOpen] = useState(false)
   const anchor = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<string | null>(null)
@@ -59,22 +58,6 @@ export function AgentList(props: Props) {
                 onCreate(agent)
               }}
               onClose={() => setMenuOpen(false)}
-              footer={
-                <>
-                  <hr className="popover__divider" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="popover__item"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      onManageGeminiKey()
-                    }}
-                  >
-                    <span className="text-caption">Chave do Gemini…</span>
-                  </button>
-                </>
-              }
             />
           )}
         </div>

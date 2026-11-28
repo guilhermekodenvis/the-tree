@@ -505,6 +505,12 @@ function AgentFields({
               onChange({ ...step, agent, model: settings.model, effort: settings.effort })
             }}
           >
+            {/* Passo antigo com o Gemini, que saiu do app: aparece para ser trocado. */}
+            {!info && (
+              <option value={step.agent} disabled>
+                Gemini (saiu do app)
+              </option>
+            )}
             {/* Só os agentes prontos, mais o que o passo já usa (para não trocar sozinho). */}
             {AGENTS.filter((a) => a.id === step.agent || ready?.includes(a)).map((a) => (
               <option key={a.id} value={a.id}>

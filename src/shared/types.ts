@@ -11,7 +11,12 @@ import type { McpDraft, McpServerInfo, McpTestResult } from './mcp'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
 
-export type AgentId = 'claude' | 'codex' | 'gemini'
+/**
+ * Agentes do app: Claude (Claude Code) e ChatGPT (Codex). O Gemini foi removido na
+ * 1.2 (decisão do dono); conversas e passos antigos com ele ficam guardados, mas não
+ * aparecem nem rodam.
+ */
+export type AgentId = 'claude' | 'codex'
 
 /**
  * "Projeto" interno dos chats rápidos (menu lateral): conversas fora de qualquer
@@ -46,7 +51,7 @@ export interface UpdateState {
 }
 
 /** Conta de um agente, mostrada como conector. */
-export type AccountId = 'claude' | 'codex' | 'gemini'
+export type AccountId = 'claude' | 'codex'
 
 export interface AccountStatus {
   id: AccountId
@@ -293,17 +298,6 @@ export interface TreeApi {
       base?: string
     ): Promise<{ path: string; content: string }>
   }
-  settings: {
-    /**
-     * Chave de API do Gemini. A interface nunca recebe a chave de volta:
-     * só pergunta se existe, grava uma nova ou apaga.
-     */
-    geminiKey: {
-      has(): Promise<boolean>
-      set(key: string): Promise<void>
-      remove(): Promise<void>
-    }
-  }
   skills: {
     /** Skills globais, por nome. */
     listGlobal(): Promise<Skill[]>
@@ -344,7 +338,7 @@ export interface TreeApi {
     pick(): Promise<Attachment[]>
   }
   accounts: {
-    /** Situação das contas do Claude, do ChatGPT e do Gemini. */
+    /** Situação das contas do Claude e do ChatGPT. */
     status(): Promise<AccountStatus[]>
     /** Login oficial no navegador (Claude e ChatGPT). Termina quando o login acaba. */
     login(id: AccountId): Promise<AccountStatus>

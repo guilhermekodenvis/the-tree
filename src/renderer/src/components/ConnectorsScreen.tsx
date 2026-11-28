@@ -129,7 +129,7 @@ export function ConnectorsScreen() {
       logo: 'mcp',
       name: 'MCP',
       description:
-        'Ferramentas de fora para os agentes (Claude, ChatGPT e Gemini): cole a configuração que vem nas instruções do MCP. Pode adicionar vários.',
+        'Ferramentas de fora para os agentes (Claude e ChatGPT): cole a configuração que vem nas instruções do MCP. Pode adicionar vários.',
       view: 'mcp:new'
     }
   ]

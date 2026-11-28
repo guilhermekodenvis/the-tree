@@ -1,8 +1,7 @@
-// Contas dos agentes, mostradas como conectores: Claude (Claude Code), ChatGPT
-// (Codex) e Gemini. O The Tree não guarda login de Claude nem de ChatGPT: ele usa o
-// login que já existe neste computador (~/.claude e ~/.codex), o mesmo dos CLIs.
-// Por isso, entrar ou sair por aqui vale também fora do app.
-// O Gemini usa a chave de API guardada no cofre (secrets.ts).
+// Contas dos agentes, na tela "Modelos de IA": Claude (Claude Code) e ChatGPT
+// (Codex). O The Tree não guarda login de nenhum dos dois: ele usa o login que já
+// existe neste computador (~/.claude e ~/.codex), o mesmo dos CLIs. Por isso, entrar
+// ou sair por aqui vale também fora do app.
 import { shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -13,7 +12,6 @@ import { dirname, join } from 'node:path'
 import type { AccountId, AccountStatus } from '../../shared/types'
 import { connectCodex } from '../agents/codex-rpc'
 import type { IncomingNotification } from '../agents/rpc'
-import { hasSecret, removeSecret } from '../secrets'
 
 /** Tempo máximo esperando você terminar o login no navegador. */
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000
@@ -188,23 +186,15 @@ async function codexStatus(): Promise<AccountStatus> {
   }
 }
 
-// ---- Gemini (chave guardada pelo app) -------------------------------------------
-
-async function geminiStatus(): Promise<AccountStatus> {
-  const has = await hasSecret('gemini-api-key')
-  return { id: 'gemini', connected: has, detail: has ? 'Chave de API salva' : null }
-}
-
 // ---- Ações --------------------------------------------------------------------
 
 export async function status(): Promise<AccountStatus[]> {
-  return Promise.all([claudeStatus(), codexStatus(), geminiStatus()])
+  return Promise.all([claudeStatus(), codexStatus()])
 }
 
 /**
  * Entra na conta pelo login oficial, no navegador. Termina quando o login acaba
  * (ou depois de 10 minutos). `onLink` recebe o link, caso o navegador não abra.
- * O Gemini não entra por aqui: a chave é colada na tela.
  */
 export async function login(id: AccountId, onLink: (url: string) => void): Promise<AccountStatus> {
   if (id === 'claude') {
@@ -218,33 +208,30 @@ export async function login(id: AccountId, onLink: (url: string) => void): Promi
     })
     return claudeStatus()
   }
-  if (id === 'codex') {
-    await withCodex(async (request, onNotification) => {
-      const done = new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(
-          () => reject(new Error('O login não terminou a tempo.')),
-          LOGIN_TIMEOUT_MS
-        )
-        onNotification((n) => {
-          if (n.method !== 'account/login/completed') return
-          clearTimeout(timer)
-          const params = n.params as { success?: boolean; error?: string | null }
-          if (params.success) resolve()
-          else reject(new Error(params.error || 'O login não foi concluído.'))
-        })
+  await withCodex(async (request, onNotification) => {
+    const done = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('O login não terminou a tempo.')),
+        LOGIN_TIMEOUT_MS
+      )
+      onNotification((n) => {
+        if (n.method !== 'account/login/completed') return
+        clearTimeout(timer)
+        const params = n.params as { success?: boolean; error?: string | null }
+        if (params.success) resolve()
+        else reject(new Error(params.error || 'O login não foi concluído.'))
       })
-      const started = await request<{ type: string; authUrl?: string }>('account/login/start', {
-        type: 'chatgpt'
-      })
-      if (started.authUrl) {
-        onLink(started.authUrl)
-        void shell.openExternal(started.authUrl)
-      }
-      await done
     })
-    return codexStatus()
-  }
-  throw new Error('O Gemini se conecta com a chave de API.')
+    const started = await request<{ type: string; authUrl?: string }>('account/login/start', {
+      type: 'chatgpt'
+    })
+    if (started.authUrl) {
+      onLink(started.authUrl)
+      void shell.openExternal(started.authUrl)
+    }
+    await done
+  })
+  return codexStatus()
 }
 
 /** Sai da conta (no Claude e no ChatGPT, vale para o computador inteiro). */
@@ -253,10 +240,6 @@ export async function logout(id: AccountId): Promise<AccountStatus> {
     await runClaude(['auth', 'logout'], 30_000)
     return claudeStatus()
   }
-  if (id === 'codex') {
-    await withCodex((request) => request('account/logout', {}))
-    return codexStatus()
-  }
-  await removeSecret('gemini-api-key')
-  return geminiStatus()
+  await withCodex((request) => request('account/logout', {}))
+  return codexStatus()
 }

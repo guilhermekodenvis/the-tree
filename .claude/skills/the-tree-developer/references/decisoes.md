@@ -43,10 +43,17 @@ mudar uma regra destas, confirme com ele antes.
 
 ## Conversas (aba Agentes)
 
+- **Gemini removido na 1.2** (decisão do dono: trabalhar só com Claude e ChatGPT).
+  Saíram o adaptador, a tela da chave, os pacotes `@google/gemini-cli` e
+  `@agentclientprotocol/sdk`. Dados antigos não são apagados: conversas com o Gemini
+  ficam no arquivo mas não aparecem (`manager.list` filtra por `isKnownAgent`); passos
+  de automação com ele mostram o problema "escolha o Claude ou o ChatGPT" e não rodam.
+  A chave antiga do Gemini é apagada do cofre ao abrir o app (`removeRetiredSecrets`).
+
 - Um projeto tem várias conversas, cada uma com um agente; renomear, reordenar
   (arrastar) e excluir.
 - Seletores de **Modelo** e **Esforço** no cabeçalho, salvos por conversa; valem a
-  partir da próxima mensagem, sem reiniciar o agente. O Gemini não tem seletores.
+  partir da próxima mensagem, sem reiniciar o agente.
 - **Bypass** no cabeçalho: aprova sozinho os pedidos de autorização daquela conversa.
 - Links e caminhos `.md/.mdx` nas respostas (link, texto solto ou `código`) abrem um
   **leitor formatado** à direita da conversa: cabeçalho `---` vira lista de campos;
@@ -68,8 +75,7 @@ mudar uma regra destas, confirme com ele antes.
 - Colar (Ctrl+V, inclusive prints), arrastar para a caixa ou clipe (seletor do
   Windows, vários arquivos). Miniatura para imagens, cartão com nome para o resto.
 - Cada anexo é copiado para `attachments/<uuid>/`. Imagens (png, jpg, gif, webp) vão
-  como imagem de verdade: Claude em bloco base64, Codex como `localImage`, Gemini como
-  imagem ACP se ele declarar suporte. Todos os anexos também vão listados com o caminho
+  como imagem de verdade: Claude em bloco base64, Codex como `localImage`. Todos os anexos também vão listados com o caminho
   no fim da mensagem, para o agente abrir (ex.: PDF).
 - O Claude recebe `additionalDirectories: [attachments]`, para ler anexos sem pedir
   autorização. O histórico guarda os anexos na mensagem do usuário.
@@ -143,15 +149,12 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   excluir) e um botão "Adicionar…" que abre uma janela com as abas "…adicionados"
   (Editar conexão / Remover conexão) e "Novos…" (Conectar). Logos em
   `components/ui/Logo.tsx`, cores em tokens `--color-brand-*`.
-- **O Gemini saiu das telas de conexão** (pedido do dono). A chave dele continua na aba
-  Agentes do projeto ("Chave do Gemini…").
 - **Menus de novo agente só listam agentes prontos** (pedido do dono, v1.2): conta
-  conectada (Claude, ChatGPT) ou chave salva (Gemini). Vale para "Novo agente", "Novo
+  conectada (Claude, ChatGPT). Vale para "Novo agente", "Novo
   chat rápido", a tela vazia do chat rápido e o passo de agente das automações (que
   mantém o agente já escolhido no passo). O status fica em `hooks/useReadyAgents.ts`,
   lido ao abrir o app e conferido de novo ao abrir um menu (no máximo 1 vez por minuto,
   porque o Codex leva uns 15 s); conta que não deu para conferir continua aparecendo.
-  "Chave do Gemini…" segue no menu da aba Agentes, como o caminho para ligar o Gemini.
 - Menus suspensos dentro de painéis com rolagem usam `ui/FloatingMenu.tsx` (desenhado
   no `<body>`, posição medida do botão): o menu lateral e a lista de agentes cortavam
   o menu pela borda.
@@ -176,7 +179,7 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   `mcpServers` (com `allowedTools: ['mcp__the-tree']`, sem pedir autorização) e
   `codex.ts` em `config` do `thread/start` (`mcp_servers.the-tree.url` e
   `default_tools_approval_mode = approve`). Só entra se algum conector de ferramenta
-  estiver ligado; a lista de ferramentas é montada a cada pedido. O Gemini não recebe.
+  estiver ligado; a lista de ferramentas é montada a cada pedido.
 - Estado em `tool-connectors.json` (`tools/state.ts`, gravações em fila); chave do
   Google Maps no cofre (`connector:google-maps`).
 - **Google Maps**: Places API (New) com a chave do dono (cobrada pelo Google).
@@ -222,7 +225,7 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   e 30 s para remoto. Erros viram instrução e passam por `redact` (tira segredos).
 - **Windows / npx**: o Claude Code, o Codex e o cliente oficial (cross-spawn) iniciam
   `npx`, `uvx` etc. sozinhos (conferido), então o comando vai como cadastrado, sem
-  `cmd /c`. O Gemini (ACP) recebe o caminho completo (`findCommand`).
+  `cmd /c`.
 - **Claude**: `mcpServers` + `strictMcpConfig: true` (isso já tira plugins, `~/.claude`
   e conectores claude.ai; conferido) + `ENABLE_CLAUDEAI_MCP_SERVERS=false` +
   `MCP_TIMEOUT=90000`. "Liberar sem perguntar" = `mcp__<nome>` em `allowedTools`;
@@ -237,9 +240,6 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   vê um MCP que já terminou de iniciar: `codex.ts` espera os locais (até 90 s, com
   `startup_timeout_sec=90`) antes da primeira mensagem. SSE não é aceito: fica de fora,
   com aviso.
-- **Gemini**: recebe os MCPs no `mcpServers` do ACP (remoto só se `mcpCapabilities`
-  disser que aceita). Não testado (o Gemini segue pendente). Ainda pode carregar MCPs
-  do `~/.gemini`: o filtro `--allowed-mcp-server-names` não foi ligado sem teste.
 - Na conversa, a ferramenta aparece com o nome do MCP (`mcpToolLabel`).
 
 ## Atualização automática
@@ -270,6 +270,5 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   instalador; o usuário faz manualmente.
 - **`asar: false`** e **`npmRebuild: false`**: os agentes executam binários de dentro
   de `node_modules` (Codex resolve o .exe pelo pacote), o que não funciona dentro de
-  asar; e recompilar o `keytar` opcional do Gemini CLI exigiria Python. O instalador
-  fica com ~430 MB por carregar os três agentes.
+  asar. O instalador carrega os dois agentes (Claude Code e Codex).
 - `appId`/`AppUserModelId`: `com.thetree.app` (necessário para os avisos do Windows).

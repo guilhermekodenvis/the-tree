@@ -1,6 +1,6 @@
 // Monta a mensagem que vai ao agente quando você escolhe skills com "/".
-// O texto da skill vai junto da mensagem, então funciona igual no Claude, no
-// ChatGPT e no Gemini, sem depender de cada um saber onde procurar skills.
+// O texto da skill vai junto da mensagem, então funciona igual no Claude e no
+// ChatGPT, sem depender de cada um saber onde procurar skills.
 import type { SkillContent } from './store'
 
 export function withSkills(message: string, skills: SkillContent[]): string {

@@ -3,6 +3,7 @@
 // a interface (que edita e mostra o histórico), mais as regras que os dois lados
 // precisam aplicar igual: próxima execução, variáveis visíveis em cada passo e
 // validação.
+import { isKnownAgent } from './agents'
 import type { AgentId, ChatItem } from './types'
 
 // ---- Fluxo -------------------------------------------------------------------
@@ -501,6 +502,10 @@ export function stepProblems(step: Step): string[] {
   }
   switch (step.kind) {
     case 'agent':
+      // Passo salvo com o Gemini, que saiu do app: precisa de outro agente.
+      if (!isKnownAgent(step.agent)) {
+        problems.push('O Gemini saiu do The Tree. Escolha o Claude ou o ChatGPT para este passo.')
+      }
       need(step.prompt, 'Escreva o pedido ao agente.')
       if (step.output.variable) {
         const err = variableError(step.output.variable)

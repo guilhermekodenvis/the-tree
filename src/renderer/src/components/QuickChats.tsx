@@ -13,7 +13,7 @@ import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 
 /** Nome automático ("Claude 2"): é trocado pela primeira mensagem. */
-const DEFAULT_NAME = /^(Claude|ChatGPT|Gemini)( \d+)?$/
+const DEFAULT_NAME = /^(Claude|ChatGPT)( \d+)?$/
 
 interface ListProps {
   state: ConversationsState

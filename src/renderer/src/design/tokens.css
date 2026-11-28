@@ -58,14 +58,13 @@
   /* ---- Cores: identidade de cada agente ---------------------------------- */
   --color-agent-claude: light-dark(#c15f3c, #e08a6a);
   --color-agent-codex: light-dark(#0f8a6c, #3fcfa8);
-  --color-agent-gemini: light-dark(#3367d6, #8ab4f8);
+
+  /* Passos de lógica nas automações (se / repetir) e nomes no editor de código. */
+  --color-logic: light-dark(#3367d6, #8ab4f8);
 
   /* ---- Cores: logos das marcas (só nas logos dos conectores) -------------- */
   --color-brand-claude: #d97757;
   --color-brand-openai: light-dark(#000000, #ffffff);
-  --color-brand-gemini-start: #4285f4;
-  --color-brand-gemini-middle: #9b72cb;
-  --color-brand-gemini-end: #d96570;
   --color-brand-google-red: #ea4335;
   --color-brand-google-red-dark: #c5221f;
   --color-brand-google-blue: #4285f4;

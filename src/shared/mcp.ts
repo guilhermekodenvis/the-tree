@@ -1,5 +1,5 @@
 // MCPs cadastrados no The Tree: servidores de ferramentas de fora (o padrão que o
-// Claude Code, o Codex e o Gemini CLI usam) que o usuário adiciona em Conectores.
+// Claude Code e o Codex usam) que o usuário adiciona em Conectores.
 // Dentro do The Tree só valem os MCPs cadastrados aqui (decisão do dono): nada vem do
 // Claude Code nem do Codex do computador.
 //

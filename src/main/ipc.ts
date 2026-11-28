@@ -26,7 +26,6 @@ import { TOOL_CONNECTORS } from './tools/state'
 import * as mapsTools from './tools/maps'
 import * as browserTools from './tools/browser'
 import { checkNow, installNow, updateState } from './updater'
-import { hasSecret, removeSecret, setSecret } from './secrets'
 
 /** Envia um aviso para todas as janelas abertas. */
 function broadcast(channel: string, payload: unknown): void {
@@ -106,14 +105,6 @@ export function registerIpc(hooks: Pick<EngineHooks, 'notify'>): {
   )
   ipcMain.handle('files:unwatch', (_e, projectId: string) => watcher.unwatch(projectId))
 
-  ipcMain.handle('settings:geminiKey:has', () => hasSecret('gemini-api-key'))
-  ipcMain.handle('settings:geminiKey:set', (_e, key: unknown) => {
-    const value = typeof key === 'string' ? key.trim() : ''
-    if (!value || /\s/.test(value))
-      throw new Error('A chave parece inválida: cole só a chave, sem espaços.')
-    return setSecret('gemini-api-key', value)
-  })
-  ipcMain.handle('settings:geminiKey:remove', () => removeSecret('gemini-api-key'))
 
   ipcMain.handle('skills:listGlobal', () => skills.listGlobal())
   ipcMain.handle('skills:listProject', (_e, projectId: string) => skills.listProject(projectId))
@@ -285,7 +276,7 @@ export function registerIpc(hooks: Pick<EngineHooks, 'notify'>): {
     return result.canceled ? [] : attachments.copyFiles(result.filePaths)
   })
 
-  const ACCOUNTS: AccountId[] = ['claude', 'codex', 'gemini']
+  const ACCOUNTS: AccountId[] = ['claude', 'codex']
   const accountId = (id: unknown): AccountId => {
     if (!ACCOUNTS.includes(id as AccountId)) throw new Error('Conector desconhecido.')
     return id as AccountId

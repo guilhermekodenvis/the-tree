@@ -17,7 +17,7 @@ import { useProjectSettings } from '../hooks/useProjectSettings'
 import { messageOf } from '../lib/errors'
 import { Button } from './ui/Button'
 
-/** Agentes com modelo e esforço para escolher (o Gemini usa um modelo fixo). */
+/** Agentes com modelo e esforço para escolher. */
 const CONFIGURABLE = AGENTS.filter((agent) => agent.models.length > 0)
 
 const TOOL_NAMES: Record<ToolConnectorId, { name: string; description: string }> = {

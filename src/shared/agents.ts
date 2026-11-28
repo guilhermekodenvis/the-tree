@@ -57,16 +57,13 @@ export const AGENTS: AgentInfo[] = [
       { id: 'xhigh', label: 'Muito elevado' }
     ],
     defaults: { model: 'gpt-6.2-sol', effort: 'medium' }
-  },
-  {
-    id: 'gemini',
-    name: 'Gemini',
-    tool: 'Gemini CLI',
-    models: [],
-    efforts: [],
-    defaults: { model: null, effort: null }
   }
 ]
+
+/** O agente ainda existe no app? (Dados antigos podem citar o Gemini, que saiu.) */
+export function isKnownAgent(id: unknown): id is AgentId {
+  return AGENTS.some((agent) => agent.id === id)
+}
 
 export function agentInfo(id: AgentId): AgentInfo | undefined {
   return AGENTS.find((agent) => agent.id === id)

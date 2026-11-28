@@ -38,13 +38,6 @@ const api: TreeApi = {
     onChanged: (listener) => listen<FilesChanged>('files:changed', listener),
     readMarkdown: (projectId, path, base) => ipcRenderer.invoke('files:readMarkdown', projectId, path, base)
   },
-  settings: {
-    geminiKey: {
-      has: () => ipcRenderer.invoke('settings:geminiKey:has'),
-      set: (key) => ipcRenderer.invoke('settings:geminiKey:set', key),
-      remove: () => ipcRenderer.invoke('settings:geminiKey:remove')
-    }
-  },
   skills: {
     listGlobal: () => ipcRenderer.invoke('skills:listGlobal'),
     listProject: (projectId) => ipcRenderer.invoke('skills:listProject', projectId),

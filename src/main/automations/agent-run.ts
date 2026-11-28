@@ -36,7 +36,10 @@ export interface AgentRunOutput {
 
 export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput> {
   const adapter = adapters[input.agent]
-  if (!adapter) throw new Error(`Agente desconhecido: ${input.agent}`)
+  // Passo antigo com o Gemini, que saiu do app.
+  if (!adapter) {
+    throw new Error('O Gemini saiu do The Tree. Troque o agente deste passo para o Claude ou o ChatGPT.')
+  }
   const sessionId = randomUUID()
   let items = addUserMessage([], input.display)
   const errors: string[] = []

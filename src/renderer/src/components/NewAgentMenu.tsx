@@ -1,6 +1,6 @@
 // Menu "novo agente" / "novo chat rápido": lista só os agentes prontos para uso
-// (conta conectada ou chave salva), em um menu que não é cortado pelo painel.
-import { useEffect, type ReactNode, type RefObject } from 'react'
+// (conta conectada), em um menu que não é cortado pelo painel.
+import { useEffect, type RefObject } from 'react'
 import type { AgentId } from '../../../shared/types'
 import { refreshAgentStatus, useReadyAgents } from '../hooks/useReadyAgents'
 import { FloatingMenu } from './ui/FloatingMenu'
@@ -11,11 +11,9 @@ interface Props {
   title: string
   onPick(agent: AgentId): void
   onClose(): void
-  /** Itens extras no fim do menu (ex.: chave do Gemini). */
-  footer?: ReactNode
 }
 
-export function NewAgentMenu({ anchor, align, title, onPick, onClose, footer }: Props) {
+export function NewAgentMenu({ anchor, align, title, onPick, onClose }: Props) {
   const agents = useReadyAgents()
 
   // Confere de novo ao abrir (uma conta pode ter entrado ou saído fora do app); o menu
@@ -46,7 +44,6 @@ export function NewAgentMenu({ anchor, align, title, onPick, onClose, footer }: 
           </span>
         </button>
       ))}
-      {footer}
     </FloatingMenu>
   )
 }

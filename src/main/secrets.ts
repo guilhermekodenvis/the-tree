@@ -1,5 +1,5 @@
-// Segredos do app: a chave de API do Gemini, as senhas dos conectores e as chaves
-// dos MCPs cadastrados (mcp:<id>:env:<NOME> e mcp:<id>:header:<Nome>).
+// Segredos do app: as senhas e chaves dos conectores e as chaves dos MCPs
+// cadastrados (mcp:<id>:env:<NOME> e mcp:<id>:header:<Nome>).
 // Ficam criptografados com o cofre do sistema (no Windows, DPAPI, ligado à sua conta
 // de usuário) em <dados do app>/secrets.json. Nunca são enviados para a interface:
 // ela só consegue saber se a chave existe, gravar uma nova ou apagar.
@@ -7,7 +7,10 @@ import { app, safeStorage } from 'electron'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export type SecretName = 'gemini-api-key' | `connector:${string}` | `mcp:${string}`
+export type SecretName = `connector:${string}` | `mcp:${string}`
+
+/** Segredos de recursos que saíram do app (a chave do Gemini, até a 1.1). */
+const RETIRED = ['gemini-api-key']
 
 type Stored = Partial<Record<string, string>>
 
@@ -68,6 +71,18 @@ export async function setSecret(name: SecretName, value: string): Promise<void> 
 export async function removeSecret(name: SecretName): Promise<void> {
   await change((data) => {
     delete data[name]
+  })
+}
+
+/**
+ * Apaga segredos de recursos que saíram do app, para não ficar uma chave guardada que
+ * nada mais usa. Chamado ao abrir; só grava se houver algo a apagar.
+ */
+export async function removeRetiredSecrets(): Promise<void> {
+  const data = await readAll()
+  if (!RETIRED.some((name) => name in data)) return
+  await change((current) => {
+    for (const name of RETIRED) delete current[name]
   })
 }
 

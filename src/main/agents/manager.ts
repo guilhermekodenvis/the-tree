@@ -6,7 +6,7 @@ import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { resolveSettings } from '../../shared/agents'
+import { isKnownAgent, resolveSettings } from '../../shared/agents'
 import { addUserMessage, applyEvent, setPermission } from '../../shared/chat'
 import { QUICK_PROJECT_ID } from '../../shared/types'
 import type {
@@ -22,7 +22,6 @@ import type {
 import type { AgentAdapter } from './adapter'
 import { claudeAdapter } from './claude'
 import { codexAdapter } from './codex'
-import { geminiAdapter } from './gemini'
 import * as history from './history'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
@@ -58,8 +57,7 @@ function withAttachments(message: string, attachments: Attachment[]): string {
 
 export const adapters: Record<AgentId, AgentAdapter> = {
   claude: claudeAdapter,
-  codex: codexAdapter,
-  gemini: geminiAdapter
+  codex: codexAdapter
 }
 
 function summary(projectId: string, record: ConversationRecord): Conversation {
@@ -81,7 +79,11 @@ export class AgentManager {
   // ---- Conversas ------------------------------------------------------------
 
   async list(projectId: string): Promise<Conversation[]> {
-    return (await history.load(projectId)).conversations.map((c) => summary(projectId, c))
+    // Conversas antigas com o Gemini (que saiu do app) ficam no arquivo, sem aparecer:
+    // nada é apagado, mas também não há como continuá-las.
+    return (await history.load(projectId)).conversations
+      .filter((c) => isKnownAgent(c.agent))
+      .map((c) => summary(projectId, c))
   }
 
   items(projectId: string, conversationId: string): Promise<ChatItem[]> {
@@ -89,7 +91,7 @@ export class AgentManager {
   }
 
   async create(projectId: string, agent: AgentId): Promise<Conversation> {
-    if (!adapters[agent]) throw new Error(`Agente desconhecido: ${agent}`)
+    if (!isKnownAgent(agent)) throw new Error('Escolha o Claude ou o ChatGPT.')
     // Começa com o modelo e o esforço padrão do projeto (aba Configurações), se houver.
     const settings = await projectSettings.newConversationSettings(projectId, agent)
     return summary(projectId, await history.create(projectId, agent, settings))
@@ -148,6 +150,9 @@ export class AgentManager {
   async start(projectId: string, conversationId: string): Promise<AgentSession> {
     const cwd = await workFolder(projectId)
     const record = await history.get(projectId, conversationId)
+    if (!isKnownAgent(record.agent)) {
+      throw new Error('Esta conversa era com o Gemini, que saiu do The Tree.')
+    }
 
     // Um agente por conversa: iniciar de novo substitui o anterior.
     await this.stopWhere((s) => s.conversationId === conversationId)

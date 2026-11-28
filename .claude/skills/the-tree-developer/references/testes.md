@@ -10,7 +10,7 @@ temas claro e escuro, antes do commit.
    Se ainda houver processo `The Tree.exe`/`electron.exe` dele, pergunte antes de
    encerrar.
 2. Rode sem as variáveis de ambiente de chave (ANTHROPIC_*, CLAUDE*, OPENAI*, CODEX*,
-   GEMINI*, GOOGLE*), para os agentes usarem o login normal da máquina.
+   GOOGLE*), para os agentes usarem o login normal da máquina.
 3. Abra com depuração: `npm run dev -- --remoteDebuggingPort 9222` em segundo plano.
 
 ## Dirigindo o app

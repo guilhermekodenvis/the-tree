@@ -177,7 +177,7 @@ const highlight = HighlightStyle.define([
   { tag: [tags.string, tags.special(tags.string)], color: 'var(--color-agent-codex)' },
   { tag: [tags.number, tags.bool, tags.null], color: 'var(--color-agent-claude)' },
   { tag: tags.comment, color: 'var(--color-text-tertiary)', fontStyle: 'italic' },
-  { tag: [tags.propertyName, tags.function(tags.variableName)], color: 'var(--color-agent-gemini)' }
+  { tag: [tags.propertyName, tags.function(tags.variableName)], color: 'var(--color-logic)' }
 ])
 
 /** Destaca {{expressões}} nos textos. */

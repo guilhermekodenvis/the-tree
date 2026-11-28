@@ -2,8 +2,6 @@
 // agentes usam. Não há login próprio do The Tree: é o login do Claude Code e do
 // Codex deste computador (o mesmo dos CLIs). Conectar abre o login oficial no
 // navegador; remover sai da conta, também fora do app.
-//
-// O Gemini não aparece aqui (decisão do dono); a chave dele continua na aba Agentes.
 import { useCallback, useEffect, useState } from 'react'
 import type { AccountStatus } from '../../../shared/types'
 import { updateAgentStatus } from '../hooks/useReadyAgents'

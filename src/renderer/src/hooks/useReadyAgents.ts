@@ -1,6 +1,6 @@
 // Quais agentes estão prontos para uso: só eles aparecem nos menus de "novo agente",
 // "novo chat rápido" e no passo de agente das automações (pedido do dono). Pronto =
-// conta conectada (Claude e ChatGPT) ou chave salva (Gemini).
+// conta do Claude ou do ChatGPT conectada neste computador.
 //
 // O status fica guardado aqui, compartilhado pela tela toda: conferir o ChatGPT leva
 // uns 15 s (o Codex precisa abrir), então ninguém deve esperar por isso ao abrir um
