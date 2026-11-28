@@ -615,6 +615,7 @@ export class AutomationEngine {
     try {
       const { text, items } = await runAgentOnce({
         agent: step.agent,
+        projectId: ctx.run.projectId,
         cwd: ctx.cwd,
         settings: resolveSettings(step.agent, { model: step.model, effort: step.effort }),
         prompt,

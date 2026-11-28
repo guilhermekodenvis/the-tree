@@ -21,7 +21,25 @@ mudar uma regra destas, confirme com ele antes.
   próprio, editável, que não depende do nome da pasta. Remover um grupo manda os
   projetos para "Sem grupo". Remover um projeto só o tira da lista (a pasta fica) e
   apaga as conversas, as skills locais e as automações dele.
-- Seções do projeto: **Arquivos**, **Agentes**, **Skills**, **Automações**.
+- Seções do projeto: **Arquivos**, **Agentes**, **Skills**, **Automações**,
+  **Configurações**.
+
+## Configurações do projeto (v1.2)
+
+- Aba com: Geral (nome, pasta com "Abrir pasta", grupo), Conversas novas (modelo e
+  esforço padrão do Claude e do ChatGPT), Ferramentas (liberar/bloquear cada conector
+  de ferramenta e cada MCP) e Remover projeto. Tudo grava na hora, sem botão.
+- Arquivo `project-settings/<projectId>.json` (`projects/settings.ts`) guarda **só o
+  que foi mudado**. Padrão = tudo que está ligado no app vale no projeto, para nada
+  parar ao atualizar. Valores fora das listas são descartados ao ler e ao gravar.
+  Remover o projeto apaga o arquivo. Chats rápidos (`__quick`) usam sempre o padrão.
+- Os padrões de modelo/esforço entram só em conversas **novas** (`history.create`).
+- O servidor de ferramentas (`tools/server.ts`) recebe um código aleatório por
+  projeto no fim do endereço; `tools/list`, `tools/call` e as instruções do servidor
+  filtram pelo projeto. `tools/agent-tools.ts` monta o que cada agente recebe, em
+  conversas e em passos de automação (`agent-run.ts` recebe o `projectId`).
+- As instruções do servidor citam só as ferramentas ativas: citar as desligadas fazia
+  o ChatGPT achar que elas existiam.
 
 ## Conversas (aba Agentes)
 

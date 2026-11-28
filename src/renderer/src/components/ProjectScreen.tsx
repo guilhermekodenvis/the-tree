@@ -1,17 +1,21 @@
-// Tela de um projeto: nome, caminho e as abas Arquivos, Agentes, Skills e Automações.
-import type { Project } from '../../../shared/types'
+// Tela de um projeto: nome, caminho e as abas Arquivos, Agentes, Skills, Automações e
+// Configurações.
+import type { Project, ProjectGroup } from '../../../shared/types'
 import type { ConversationsState } from '../hooks/useConversations'
 import { AgentsTab } from './AgentsTab'
 import { FilesTab } from './FilesTab'
+import { ProjectSettingsTab } from './ProjectSettingsTab'
 import { SkillsTab } from './SkillsTab'
 import { AutomationsTab, type OpenRunTarget } from './automations/AutomationsTab'
 import { useUnseenAutomations } from '../hooks/useAutomations'
 import { Tabs } from './ui/Tabs'
 
-export type ProjectTab = 'files' | 'agents' | 'skills' | 'automations'
+export type ProjectTab = 'files' | 'agents' | 'skills' | 'automations' | 'settings'
 
 interface Props {
   project: Project
+  /** Grupos da tela de projetos (para trocar o grupo nas Configurações). */
+  groups: ProjectGroup[]
   tab: ProjectTab
   conversations: ConversationsState
   /** Aba de projeto que não está na frente: fica montada, só escondida. */
@@ -20,6 +24,10 @@ interface Props {
   /** Execução a abrir na aba Automações (clique num aviso do Windows). */
   openRun: OpenRunTarget | null
   onRunOpened(): void
+  onRename(name: string): Promise<void>
+  onMove(groupId: string | null): Promise<void>
+  /** Remove o projeto da lista (e apaga as conversas dele). */
+  onRemove(): Promise<void>
 }
 
 export function ProjectScreen(props: Props) {
@@ -40,7 +48,8 @@ export function ProjectScreen(props: Props) {
             { id: 'files', label: 'Arquivos', icon: 'document' },
             { id: 'agents', label: 'Agentes', icon: 'chat' },
             { id: 'skills', label: 'Skills', icon: 'skill' },
-            { id: 'automations', label: 'Automações', icon: 'flag', badge: unseen > 0 }
+            { id: 'automations', label: 'Automações', icon: 'flag', badge: unseen > 0 },
+            { id: 'settings', label: 'Configurações', icon: 'settings' }
           ]}
         />
       </header>
@@ -50,6 +59,15 @@ export function ProjectScreen(props: Props) {
         {tab === 'skills' && <SkillsTab project={project} />}
         {tab === 'automations' && (
           <AutomationsTab project={project} openTarget={openRun} onOpened={onRunOpened} />
+        )}
+        {tab === 'settings' && (
+          <ProjectSettingsTab
+            project={project}
+            groups={props.groups}
+            onRename={props.onRename}
+            onMove={props.onMove}
+            onRemove={props.onRemove}
+          />
         )}
       </div>
     </main>

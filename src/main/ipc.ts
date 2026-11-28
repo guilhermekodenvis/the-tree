@@ -9,6 +9,7 @@ import type {
   ToolConnectorId
 } from '../shared/types'
 import * as projects from './projects/store'
+import * as projectSettings from './projects/settings'
 import * as files from './files/service'
 import * as watcher from './files/watcher'
 import { readMarkdown } from './files/markdown'
@@ -48,7 +49,24 @@ export function registerIpc(hooks: Pick<EngineHooks, 'notify'>): {
     await projects.remove(id)
     await skills.removeProject(id)
     await engine.removeProject(id)
+    await projectSettings.remove(id)
   })
+  /** Só projetos que existem: a tela não escolhe caminhos nem ids inventados. */
+  const projectOf = async (id: unknown) => {
+    const project = typeof id === 'string' ? await projects.get(id) : undefined
+    if (!project) throw new Error('Este projeto não existe mais.')
+    return project
+  }
+  ipcMain.handle('projects:openFolder', async (_e, id: unknown) => {
+    const failure = await shell.openPath((await projectOf(id)).path)
+    if (failure) throw new Error(`Não foi possível abrir a pasta: ${failure}`)
+  })
+  ipcMain.handle('projects:getSettings', async (_e, id: unknown) =>
+    projectSettings.get((await projectOf(id)).id)
+  )
+  ipcMain.handle('projects:saveSettings', async (_e, id: unknown, settings: unknown) =>
+    projectSettings.save((await projectOf(id)).id, settings)
+  )
   ipcMain.handle('projects:rename', (_e, id: string, name: string) =>
     projects.renameProject(id, name)
   )

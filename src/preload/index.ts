@@ -17,7 +17,10 @@ const api: TreeApi = {
     add: (path, groupId) => ipcRenderer.invoke('projects:add', path, groupId ?? null),
     remove: (id) => ipcRenderer.invoke('projects:remove', id),
     rename: (id, name) => ipcRenderer.invoke('projects:rename', id, name),
-    move: (id, groupId) => ipcRenderer.invoke('projects:move', id, groupId)
+    move: (id, groupId) => ipcRenderer.invoke('projects:move', id, groupId),
+    openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),
+    getSettings: (id) => ipcRenderer.invoke('projects:getSettings', id),
+    saveSettings: (id, settings) => ipcRenderer.invoke('projects:saveSettings', id, settings)
   },
   groups: {
     create: (name) => ipcRenderer.invoke('groups:create', name),

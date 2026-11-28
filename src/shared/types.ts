@@ -79,6 +79,29 @@ export interface Project {
   groupId: string | null
 }
 
+/**
+ * Ferramenta que um projeto pode liberar ou bloquear na aba Configurações: um
+ * conector de ferramenta ('maps', 'browser') ou um MCP cadastrado ('mcp:<id>').
+ */
+export type ProjectToolKey = ToolConnectorId | `mcp:${string}`
+
+/**
+ * Configurações de um projeto (aba Configurações). Guardam só o que foi mudado:
+ * o que não está aqui segue o padrão, para nada que já funcionava parar.
+ */
+export interface ProjectSettings {
+  /**
+   * Modelo e esforço das conversas novas do projeto, por agente. Ausente = o padrão
+   * do agente (shared/agents.ts). As conversas que já existem não mudam.
+   */
+  defaults: Partial<Record<AgentId, Partial<AgentSettings>>>
+  /**
+   * Ferramentas bloqueadas (false) ou liberadas (true) no projeto. Ausente = liberada:
+   * tudo que está ligado no app vale no projeto.
+   */
+  tools: Partial<Record<ProjectToolKey, boolean>>
+}
+
 /** Grupo de projetos, só para organizar a tela de projetos. */
 export interface ProjectGroup {
   id: string
@@ -232,6 +255,15 @@ export interface TreeApi {
     rename(id: string, name: string): Promise<void>
     /** Põe o projeto em outro grupo (null = "Sem grupo"). */
     move(id: string, groupId: string | null): Promise<void>
+    /** Abre a pasta do projeto no Explorer. */
+    openFolder(id: string): Promise<void>
+    /** Configurações do projeto (aba Configurações), já com os padrões aplicados. */
+    getSettings(id: string): Promise<ProjectSettings>
+    /**
+     * Grava as configurações do projeto. Valores desconhecidos (modelo fora da lista,
+     * ferramenta que não existe) são descartados. Devolve o que ficou valendo.
+     */
+    saveSettings(id: string, settings: ProjectSettings): Promise<ProjectSettings>
   }
   groups: {
     /** Sem nome, cria "Novo grupo" (numerado se já existir). */

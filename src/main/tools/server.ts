@@ -7,6 +7,9 @@
 // Navegador. A lista é montada a cada pedido, então ligar ou desligar um conector
 // vale para as conversas que começarem depois.
 //
+// O endereço termina com um código do projeto: assim o servidor sabe de qual projeto
+// é o pedido e respeita o que a aba Configurações dele liberou.
+//
 // Implementa só o necessário do MCP por HTTP (initialize, tools/list, tools/call),
 // respondendo em JSON, sem sessão.
 import { app } from 'electron'
@@ -17,6 +20,7 @@ import type { ToolConnectorId } from '../../shared/types'
 import * as browser from './browser'
 import * as maps from './maps'
 import { isConnected, TOOL_CONNECTORS } from './state'
+import * as projectSettings from '../projects/settings'
 
 /** Nome do servidor visto pelos agentes (as ferramentas viram mcp__the-tree__...). */
 export const TOOL_SERVER_NAME = 'the-tree'
@@ -197,9 +201,12 @@ const TOOLS: ToolDef[] = [
   }
 ]
 
-async function activeTools(): Promise<ToolDef[]> {
+/** Ferramentas que um agente deste projeto vê: conector ligado no app e liberado no projeto. */
+async function activeTools(projectId: string): Promise<ToolDef[]> {
   const on = new Set<ToolConnectorId>()
-  for (const id of TOOL_CONNECTORS) if (await isConnected(id)) on.add(id)
+  for (const id of TOOL_CONNECTORS) {
+    if ((await isConnected(id)) && (await projectSettings.allows(projectId, id))) on.add(id)
+  }
   return TOOLS.filter((tool) => on.has(tool.connector))
 }
 
@@ -210,12 +217,28 @@ interface RpcMessage {
   params?: Record<string, unknown>
 }
 
-const INSTRUCTIONS =
-  'Ferramentas dos conectores ligados no The Tree: Google Maps (places_search, place_details) ' +
-  'e Navegador (browser_open, browser_screenshot). Se uma ferramenta pedida por uma skill não ' +
-  'estiver na lista, o conector dela está desligado: avise em vez de inventar dados.'
+const CONNECTOR_NAMES: Record<ToolConnectorId, string> = { maps: 'Google Maps', browser: 'Navegador' }
 
-async function handle(message: RpcMessage): Promise<unknown | null> {
+/**
+ * Instruções do servidor, só com as ferramentas que este projeto tem: citar as que
+ * estão desligadas fazia o agente achar que elas existiam.
+ */
+function instructions(tools: ToolDef[]): string {
+  const groups = TOOL_CONNECTORS.filter((id) => tools.some((t) => t.connector === id)).map(
+    (id) =>
+      `${CONNECTOR_NAMES[id]} (${tools
+        .filter((t) => t.connector === id)
+        .map((t) => t.name)
+        .join(', ')})`
+  )
+  return (
+    `Ferramentas dos conectores ligados no The Tree: ${groups.join(' e ') || 'nenhuma'}. ` +
+    'Se uma ferramenta pedida por uma skill não estiver na lista, o conector dela está ' +
+    'desligado ou bloqueado neste projeto: avise em vez de inventar dados.'
+  )
+}
+
+async function handle(projectId: string, message: RpcMessage): Promise<unknown | null> {
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: message.id ?? null, result })
   const fail = (code: number, text: string) => ({
     jsonrpc: '2.0',
@@ -234,13 +257,13 @@ async function handle(message: RpcMessage): Promise<unknown | null> {
             : '2025-06-18',
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: TOOL_SERVER_NAME, title: 'The Tree', version: app.getVersion() },
-        instructions: INSTRUCTIONS
+        instructions: instructions(await activeTools(projectId))
       })
     case 'ping':
       return reply({})
     case 'tools/list':
       return reply({
-        tools: (await activeTools()).map(({ name, description, inputSchema }) => ({
+        tools: (await activeTools(projectId)).map(({ name, description, inputSchema }) => ({
           name,
           description,
           inputSchema
@@ -248,13 +271,13 @@ async function handle(message: RpcMessage): Promise<unknown | null> {
       })
     case 'tools/call': {
       const name = String(message.params?.name ?? '')
-      const tool = (await activeTools()).find((t) => t.name === name)
+      const tool = (await activeTools(projectId)).find((t) => t.name === name)
       if (!tool) {
         return reply({
           content: [
             {
               type: 'text',
-              text: `A ferramenta ${name} não está disponível: o conector dela está desligado no The Tree.`
+              text: `A ferramenta ${name} não está disponível: o conector dela está desligado no The Tree ou bloqueado nas configurações deste projeto.`
             }
           ],
           isError: true
@@ -278,6 +301,21 @@ async function handle(message: RpcMessage): Promise<unknown | null> {
 let server: Server | null = null
 let base: string | null = null
 let starting: Promise<string> | null = null
+
+// Código de cada projeto no endereço (e o caminho de volta). É aleatório, para o
+// endereço de um projeto não dar para adivinhar a partir do de outro.
+const codeOf = new Map<string, string>()
+const projectOf = new Map<string, string>()
+
+function projectCode(projectId: string): string {
+  let code = codeOf.get(projectId)
+  if (!code) {
+    code = randomBytes(12).toString('hex')
+    codeOf.set(projectId, code)
+    projectOf.set(code, projectId)
+  }
+  return code
+}
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -307,8 +345,12 @@ function start(): Promise<string> {
 
     async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
       // Só agentes deste computador: nada de páginas da web (Origin) nem outro
-      // endereço (proteção contra DNS rebinding), e só com o código do caminho.
-      if (req.url !== path || req.headers.origin || req.headers.host !== `127.0.0.1:${port}`) {
+      // endereço (proteção contra DNS rebinding), e só com o código do caminho e o
+      // de um projeto conhecido.
+      const projectId = req.url?.startsWith(`${path}/`)
+        ? projectOf.get(req.url.slice(path.length + 1))
+        : undefined
+      if (!projectId || req.headers.origin || req.headers.host !== `127.0.0.1:${port}`) {
         res.writeHead(404).end()
         return
       }
@@ -319,7 +361,8 @@ function start(): Promise<string> {
       try {
         const parsed = JSON.parse(await readBody(req)) as RpcMessage | RpcMessage[]
         const batch = Array.isArray(parsed)
-        const replies = (await Promise.all((batch ? parsed : [parsed]).map(handle))).filter(
+        const messages = batch ? parsed : [parsed]
+        const replies = (await Promise.all(messages.map((m) => handle(projectId, m)))).filter(
           (r) => r !== null
         )
         if (replies.length === 0) {
@@ -355,12 +398,13 @@ function start(): Promise<string> {
 }
 
 /**
- * Endereço do servidor para passar a um agente que está iniciando, ou null se
- * nenhum conector de ferramenta estiver ligado (aí o agente nem fica sabendo).
+ * Endereço do servidor para um agente deste projeto que está iniciando, ou null se
+ * nenhuma ferramenta estiver ligada no app e liberada no projeto (aí o agente nem
+ * fica sabendo).
  */
-export async function toolServerUrl(): Promise<string | null> {
-  if ((await activeTools()).length === 0) return null
-  return start()
+export async function toolServerUrl(projectId: string): Promise<string | null> {
+  if ((await activeTools(projectId)).length === 0) return null
+  return `${await start()}/${projectCode(projectId)}`
 }
 
 export function stopToolServer(): void {
@@ -368,4 +412,6 @@ export function stopToolServer(): void {
   server = null
   base = null
   starting = null
+  codeOf.clear()
+  projectOf.clear()
 }

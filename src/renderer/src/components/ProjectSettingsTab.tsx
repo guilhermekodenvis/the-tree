@@ -1,0 +1,362 @@
+// Aba "Configurações" do projeto: nome, pasta e grupo; modelo e esforço das
+// conversas novas; quais ferramentas os agentes podem usar aqui; e remover o projeto.
+// Tudo é gravado na hora, sem botão de salvar.
+import { useEffect, useState, type ReactNode } from 'react'
+import { AGENTS, resolveSettings } from '../../../shared/agents'
+import type {
+  AgentId,
+  Project,
+  ProjectGroup,
+  ProjectSettings,
+  ProjectToolKey,
+  ToolConnectorId,
+  ToolConnectorStatus
+} from '../../../shared/types'
+import { useProjectSettings } from '../hooks/useProjectSettings'
+import { messageOf } from '../lib/errors'
+import { Button } from './ui/Button'
+
+/** Agentes com modelo e esforço para escolher (o Gemini usa um modelo fixo). */
+const CONFIGURABLE = AGENTS.filter((agent) => agent.models.length > 0)
+
+const TOOL_NAMES: Record<ToolConnectorId, { name: string; description: string }> = {
+  maps: { name: 'Google Maps', description: 'Pesquisar negócios e lugares.' },
+  browser: { name: 'Navegador', description: 'Abrir sites e tirar prints.' }
+}
+
+/** Uma ferramenta na lista do bloco "Ferramentas". */
+export interface ToolOption {
+  key: ProjectToolKey
+  name: string
+  description: string
+  /** Ligada no app (Conectores). Desligada, o projeto não tem como liberar. */
+  connected: boolean
+}
+
+interface Props {
+  project: Project
+  groups: ProjectGroup[]
+  onRename(name: string): Promise<void>
+  onMove(groupId: string | null): Promise<void>
+  /** Remove o projeto da lista (e apaga as conversas dele). */
+  onRemove(): Promise<void>
+}
+
+export function ProjectSettingsTab({ project, groups, onRename, onMove, onRemove }: Props) {
+  const { settings, error, update } = useProjectSettings(project.id)
+  const [tools, setTools] = useState<ToolOption[] | null>(null)
+  const [toolsError, setToolsError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    loadToolOptions()
+      .then((list) => alive && setTools(list))
+      .catch((err) => alive && setToolsError(messageOf(err)))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  return (
+    <div className="settings-tab">
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+
+      <Section title="Geral">
+        <GeneralBlock project={project} groups={groups} onRename={onRename} onMove={onMove} />
+      </Section>
+
+      <Section
+        title="Conversas novas"
+        caption="O modelo e o esforço com que as conversas novas deste projeto começam. As conversas que já existem não mudam."
+      >
+        {settings === null ? (
+          <p className="text-caption">Carregando…</p>
+        ) : (
+          <div className="settings-defaults">
+            {CONFIGURABLE.map((agent) => (
+              <AgentDefaults
+                key={agent.id}
+                agent={agent.id}
+                settings={settings}
+                onChange={(change) =>
+                  update((current) => ({
+                    ...current,
+                    defaults: {
+                      ...current.defaults,
+                      [agent.id]: { ...resolveSettings(agent.id, current.defaults[agent.id]), ...change }
+                    }
+                  }))
+                }
+              />
+            ))}
+          </div>
+        )}
+      </Section>
+
+      <Section
+        title="Ferramentas"
+        caption="O que os agentes deste projeto podem usar. Vale para as próximas conversas e automações."
+      >
+        {toolsError && (
+          <p className="notice" role="alert">
+            {toolsError}
+          </p>
+        )}
+        {settings === null || tools === null ? (
+          !toolsError && <p className="text-caption">Carregando…</p>
+        ) : (
+          <ul className="settings-list">
+            {tools.map((tool) => {
+              const allowed = tool.connected && settings.tools[tool.key] !== false
+              return (
+                <li key={tool.key} className="settings-row">
+                  <div className="card__body">
+                    <span className="settings-row__name">{tool.name}</span>
+                    <span className="text-caption">
+                      {tool.connected ? tool.description : 'Desligado no app. Ligue em Conectores.'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={allowed}
+                    aria-label={`${tool.name} neste projeto`}
+                    className="switch switch--accent"
+                    disabled={!tool.connected}
+                    onClick={() =>
+                      update((current) => ({
+                        ...current,
+                        tools: { ...current.tools, [tool.key]: !allowed }
+                      }))
+                    }
+                  >
+                    {allowed ? 'Liberado' : 'Bloqueado'}
+                    <span className="switch__track">
+                      <span className="switch__thumb" />
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Section>
+
+      <Section title="Remover projeto">
+        <RemoveBlock project={project} onRemove={onRemove} />
+      </Section>
+    </div>
+  )
+}
+
+/** Conectores de ferramenta do app. (Os MCPs cadastrados entram aqui também.) */
+async function loadToolOptions(): Promise<ToolOption[]> {
+  const statuses: ToolConnectorStatus[] = await window.api.connectors.tools()
+  return statuses.map((status) => ({
+    key: status.id,
+    ...TOOL_NAMES[status.id],
+    connected: status.connected
+  }))
+}
+
+function Section({
+  title,
+  caption,
+  children
+}: {
+  title: string
+  caption?: string
+  children: ReactNode
+}) {
+  return (
+    <section className="settings-section" aria-label={title}>
+      <div>
+        <h2 className="settings-section__title">{title}</h2>
+        {caption && <p className="text-caption">{caption}</p>}
+      </div>
+      <div className="settings-section__body">{children}</div>
+    </section>
+  )
+}
+
+function GeneralBlock({
+  project,
+  groups,
+  onRename,
+  onMove
+}: {
+  project: Project
+  groups: ProjectGroup[]
+  onRename(name: string): Promise<void>
+  onMove(groupId: string | null): Promise<void>
+}) {
+  const [name, setName] = useState(project.name)
+  const [error, setError] = useState<string | null>(null)
+
+  // O nome pode mudar por fora (tela de projetos); o campo acompanha.
+  useEffect(() => setName(project.name), [project.name])
+
+  const saveName = (): void => {
+    const clean = name.trim()
+    if (!clean) {
+      setName(project.name)
+      return
+    }
+    if (clean !== project.name) void onRename(clean)
+  }
+
+  const openFolder = async (): Promise<void> => {
+    setError(null)
+    try {
+      await window.api.projects.openFolder(project.id)
+    } catch (err) {
+      setError(messageOf(err))
+    }
+  }
+
+  return (
+    <div className="form-grid">
+      <label className="form-field">
+        <span className="form-field__label">Nome do projeto</span>
+        <input
+          className="field"
+          value={name}
+          maxLength={80}
+          onChange={(event) => setName(event.target.value)}
+          onBlur={saveName}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur()
+            if (event.key === 'Escape') {
+              setName(project.name)
+              event.currentTarget.blur()
+            }
+          }}
+        />
+        <span className="form-field__hint">Só o nome no app; a pasta não muda.</span>
+      </label>
+      <label className="form-field">
+        <span className="form-field__label">Grupo</span>
+        <select
+          className="field"
+          value={project.groupId ?? ''}
+          onChange={(event) => void onMove(event.target.value || null)}
+        >
+          {groups.map((group) => (
+            <option key={group.id} value={group.id}>
+              {group.name}
+            </option>
+          ))}
+          <option value="">Sem grupo</option>
+        </select>
+      </label>
+      <div className="form-field settings-folder">
+        <span className="form-field__label">Pasta</span>
+        <div className="settings-folder__row">
+          <span className="text-caption text-mono truncate" title={project.path}>
+            {project.path}
+          </span>
+          <Button icon="folder" onClick={() => void openFolder()}>
+            Abrir pasta
+          </Button>
+        </div>
+        {error && (
+          <p className="notice" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function AgentDefaults({
+  agent,
+  settings,
+  onChange
+}: {
+  agent: AgentId
+  settings: ProjectSettings
+  onChange(change: { model?: string; effort?: string }): void
+}) {
+  const info = AGENTS.find((a) => a.id === agent)
+  if (!info) return null
+  const current = resolveSettings(agent, settings.defaults[agent])
+  return (
+    <div className="settings-agent">
+      <span className="settings-row__name">
+        <span className={`dot dot--${agent}`} /> {info.name}
+      </span>
+      <div className="form-row">
+        <label className="form-field">
+          <span className="form-field__label">Modelo</span>
+          <select
+            className="field"
+            value={current.model ?? ''}
+            onChange={(event) => onChange({ model: event.target.value })}
+          >
+            {info.models.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="form-field">
+          <span className="form-field__label">Esforço</span>
+          <select
+            className="field"
+            value={current.effort ?? ''}
+            onChange={(event) => onChange({ effort: event.target.value })}
+          >
+            {info.efforts.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </div>
+  )
+}
+
+function RemoveBlock({ project, onRemove }: { project: Project; onRemove(): Promise<void> }) {
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  if (!confirming) {
+    return (
+      <div className="settings-row">
+        <span className="text-caption">
+          Tira o projeto do The Tree e apaga as conversas dele. A pasta no disco não é alterada.
+        </span>
+        <Button onClick={() => setConfirming(true)}>Remover projeto</Button>
+      </div>
+    )
+  }
+  return (
+    <div className="settings-confirm">
+      <p className="settings-row__name">Remover {project.name}?</p>
+      <p className="text-caption">
+        As conversas deste projeto serão apagadas. A pasta no disco não é alterada.
+      </p>
+      <div className="key-form__actions">
+        <Button
+          variant="accent"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true)
+            void onRemove().finally(() => setBusy(false))
+          }}
+        >
+          Remover
+        </Button>
+        <Button onClick={() => setConfirming(false)}>Cancelar</Button>
+      </div>
+    </div>
+  )
+}

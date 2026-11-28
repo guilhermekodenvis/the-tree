@@ -15,7 +15,7 @@ import type {
   RequestId
 } from './rpc'
 import { clip, shortPath, treeToolLabel } from './describe'
-import { TOOL_SERVER_NAME, toolServerUrl } from '../tools/server'
+import { TOOL_SERVER_NAME } from '../tools/server'
 
 type Emit = (event: AgentEvent) => void
 
@@ -249,7 +249,7 @@ function sessionOf(sessionId: string): Live {
 export const codexAdapter: AgentAdapter = {
   id: 'codex',
 
-  async start(sessionId, cwd, emit, resumeId, settings) {
+  async start(sessionId, cwd, emit, resumeId, settings, agentTools) {
     // A sessão só existe depois do aperto de mão; avisos que chegarem antes esperam na fila.
     let session: Live | null = null
     const early: (() => void)[] = []
@@ -284,9 +284,9 @@ export const codexAdapter: AgentAdapter = {
       })
       rpc.notify('initialized')
 
-      // Ferramentas dos conectores ligados (Google Maps, Navegador), aprovadas sem
-      // perguntar: o usuário já escolheu ligá-las.
-      const tools = await toolServerUrl()
+      // Ferramentas dos conectores ligados e liberados no projeto (Google Maps,
+      // Navegador), aprovadas sem perguntar: o usuário já escolheu ligá-las.
+      const tools = agentTools.treeUrl
       const config = tools
         ? {
             [`mcp_servers.${TOOL_SERVER_NAME}.url`]: tools,

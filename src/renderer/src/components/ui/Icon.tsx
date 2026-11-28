@@ -39,6 +39,7 @@ export type IconName =
   | 'zoomOut'
   | 'fit'
   | 'sparkle'
+  | 'settings'
 
 const paths: Record<IconName, ReactNode> = {
   folder: (
@@ -95,6 +96,10 @@ const paths: Record<IconName, ReactNode> = {
   dismiss: <path d="m3.5 3.5 9 9m0-9-9 9" />,
   sparkle: (
     <path d="M8 1.75c.35 3.3 2.95 5.9 6.25 6.25-3.3.35-5.9 2.95-6.25 6.25C7.65 10.95 5.05 8.35 1.75 8 5.05 7.65 7.65 5.05 8 1.75Z" />
+  ),
+  // Dois controles deslizantes: ajustes do projeto.
+  settings: (
+    <path d="M2.75 4.75h5.5M11.75 4.75h1.5M2.75 11.25h1.5M7.75 11.25h5.5M10 6.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5ZM6 13a1.75 1.75 0 1 0 0-3.5A1.75 1.75 0 0 0 6 13Z" />
   ),
   tree: (
     <>

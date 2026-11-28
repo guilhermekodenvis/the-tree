@@ -17,7 +17,7 @@ import type { AgentEvent, AgentSettings } from '../../shared/types'
 import { attachmentsDir } from '../attachments/store'
 import type { AgentAdapter, ImageInput } from './adapter'
 import { clip, shortPath, treeToolLabel } from './describe'
-import { TOOL_SERVER_NAME, toolServerUrl } from '../tools/server'
+import { TOOL_SERVER_NAME } from '../tools/server'
 
 type Emit = (event: AgentEvent) => void
 
@@ -217,7 +217,7 @@ function sessionOf(sessionId: string): Live {
 export const claudeAdapter: AgentAdapter = {
   id: 'claude',
 
-  async start(sessionId, cwd, emit, resumeId, settings) {
+  async start(sessionId, cwd, emit, resumeId, settings, agentTools) {
     // O SDK é um módulo ESM; o import dinâmico funciona a partir do processo principal.
     const { query } = await import('@anthropic-ai/claude-agent-sdk')
 
@@ -260,9 +260,9 @@ export const claudeAdapter: AgentAdapter = {
         emit({ type: 'status', sessionId, status: 'waiting' })
       })
 
-    // Ferramentas dos conectores ligados (Google Maps, Navegador), liberadas sem
-    // pedir autorização: o usuário já escolheu ligá-las.
-    const tools = await toolServerUrl()
+    // Ferramentas dos conectores ligados e liberados no projeto (Google Maps,
+    // Navegador), sem pedir autorização: o usuário já escolheu ligá-las.
+    const tools = agentTools.treeUrl
 
     const session: Live = {
       queue,

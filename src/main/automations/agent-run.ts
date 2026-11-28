@@ -8,12 +8,15 @@ import { randomUUID } from 'node:crypto'
 import { addUserMessage, applyEvent } from '../../shared/chat'
 import type { AgentEvent, AgentId, AgentSettings, ChatItem } from '../../shared/types'
 import { adapters } from '../agents/manager'
+import { toolsFor } from '../tools/agent-tools'
 
 /** Tempo máximo de uma resposta antes de o passo falhar. */
 const TURN_TIMEOUT_MS = 60 * 60 * 1000
 
 export interface AgentRunInput {
   agent: AgentId
+  /** Projeto da automação: decide quais ferramentas o agente recebe. */
+  projectId: string
   cwd: string
   settings: AgentSettings
   /** O que vai para o agente (com skills e instruções de formato). */
@@ -76,7 +79,14 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
   }, TURN_TIMEOUT_MS)
 
   try {
-    await adapter.start(sessionId, input.cwd, emit, undefined, input.settings)
+    await adapter.start(
+      sessionId,
+      input.cwd,
+      emit,
+      undefined,
+      input.settings,
+      await toolsFor(input.projectId)
+    )
     sent = true
     await adapter.send(sessionId, input.prompt)
     const ok = await done

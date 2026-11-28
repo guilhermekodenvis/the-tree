@@ -1530,6 +1530,128 @@ button.group__title:hover {
   background: var(--color-accent);
 }
 
+/* Interruptor que não dá para mexer (ex.: conector desligado no app). */
+.switch:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.switch:disabled:hover {
+  background: transparent;
+}
+
+.switch:disabled .switch__track {
+  border-color: var(--color-text-disabled);
+}
+
+.switch:disabled .switch__thumb {
+  background: var(--color-text-disabled);
+}
+
+/* ---- Aba Configurações do projeto ------------------------------------------------- */
+.settings-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-6);
+  overflow-y: auto;
+}
+
+.settings-tab > * {
+  width: 100%;
+  max-width: var(--size-settings);
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.settings-section__title {
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-section__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-card);
+  box-shadow: var(--shadow-card);
+}
+
+.settings-folder {
+  grid-column: 1 / -1;
+}
+
+.settings-folder__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.settings-folder__row .text-mono {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-defaults {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings-agent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.settings-list .settings-row {
+  padding: var(--space-2) 0;
+}
+
+.settings-row .card__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-list .settings-row + .settings-row {
+  border-top: 1px solid var(--color-stroke);
+}
+
+.settings-row__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .success-note {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-stroke);

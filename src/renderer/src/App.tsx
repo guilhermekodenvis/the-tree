@@ -165,6 +165,10 @@ export function App() {
           <ProjectScreen
             key={project.id}
             project={project}
+            groups={projects.groups}
+            onRename={(name) => projects.rename(project, name)}
+            onMove={(groupId) => projects.move(project, groupId)}
+            onRemove={() => removeProject(project)}
             hidden={!inProjects || picking || project.id !== tabs.active}
             tab={tabs.tabOf(project.id)}
             conversations={conversations}

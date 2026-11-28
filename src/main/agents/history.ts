@@ -115,7 +115,11 @@ export async function items(projectId: string, conversationId: string): Promise<
   return (await get(projectId, conversationId)).items
 }
 
-export async function create(projectId: string, agent: AgentId): Promise<ConversationRecord> {
+export async function create(
+  projectId: string,
+  agent: AgentId,
+  settings?: Partial<AgentSettings>
+): Promise<ConversationRecord> {
   const { conversations } = await load(projectId)
   // Nome padrão numerado por agente: "Claude 1", "Claude 2"...
   const base = agentName(agent)
@@ -129,6 +133,7 @@ export async function create(projectId: string, agent: AgentId): Promise<Convers
     agent,
     name: `${base} ${n}`,
     items: [],
+    ...(settings ? { settings } : {}),
     createdAt: now,
     updatedAt: now
   }

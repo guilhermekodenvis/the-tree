@@ -8,20 +8,30 @@ export interface ImageInput {
   mime: string
 }
 
+/**
+ * Ferramentas de fora que o agente recebe ao iniciar, já filtradas pelo que o
+ * projeto liberou (ver tools/agent-tools.ts).
+ */
+export interface AgentTools {
+  /** Endereço do servidor de ferramentas do The Tree para este projeto; null = nenhuma. */
+  treeUrl: string | null
+}
+
 export interface AgentAdapter {
   readonly id: AgentId
 
   /**
    * Inicia o agente na pasta do projeto. Com `resumeId`, retoma a conversa
    * anterior (o id vem de um evento 'resume-id' emitido antes). `settings` traz o
-   * modelo e o esforço escolhidos na conversa.
+   * modelo e o esforço escolhidos na conversa; `tools`, as ferramentas liberadas.
    */
   start(
     sessionId: string,
     cwd: string,
     emit: (event: AgentEvent) => void,
     resumeId: string | undefined,
-    settings: AgentSettings
+    settings: AgentSettings,
+    tools: AgentTools
   ): Promise<void>
 
   /** Troca o modelo e o esforço da sessão aberta; vale a partir da próxima mensagem. */

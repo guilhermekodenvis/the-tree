@@ -25,6 +25,8 @@ import { codexAdapter } from './codex'
 import { geminiAdapter } from './gemini'
 import * as history from './history'
 import * as projects from '../projects/store'
+import * as projectSettings from '../projects/settings'
+import { toolsFor } from '../tools/agent-tools'
 import { withSkills } from '../skills/prompt'
 import * as skillStore from '../skills/store'
 import { isAttachment } from '../attachments/store'
@@ -88,7 +90,9 @@ export class AgentManager {
 
   async create(projectId: string, agent: AgentId): Promise<Conversation> {
     if (!adapters[agent]) throw new Error(`Agente desconhecido: ${agent}`)
-    return summary(projectId, await history.create(projectId, agent))
+    // Começa com o modelo e o esforço padrão do projeto (aba Configurações), se houver.
+    const settings = await projectSettings.newConversationSettings(projectId, agent)
+    return summary(projectId, await history.create(projectId, agent, settings))
   }
 
   rename(projectId: string, conversationId: string, name: string): Promise<void> {
@@ -177,7 +181,8 @@ export class AgentManager {
         cwd,
         emit,
         record.resumeId,
-        resolveSettings(record.agent, record.settings)
+        resolveSettings(record.agent, record.settings),
+        await toolsFor(projectId)
       )
     } catch (err) {
       this.sessions.delete(session.id)
