@@ -43,6 +43,7 @@ export type IconName =
   | 'board'
   | 'more'
   | 'panel'
+  | 'server'
 
 const paths: Record<IconName, ReactNode> = {
   folder: (
@@ -111,6 +112,13 @@ const paths: Record<IconName, ReactNode> = {
   // Janela com uma faixa à direita: mostra o painel ao lado da conversa.
   panel: (
     <path d="M2.75 4.25c0-.83.67-1.5 1.5-1.5h7.5c.83 0 1.5.67 1.5 1.5v7.5c0 .83-.67 1.5-1.5 1.5h-7.5c-.83 0-1.5-.67-1.5-1.5v-7.5ZM9.5 2.75v10.5M11 5.25h.5M11 7.25h.5" />
+  ),
+  // Dois módulos empilhados com luzes: um servidor de ferramentas (menu MCP).
+  server: (
+    <>
+      <path d="M3.25 2.75h9.5c.55 0 1 .45 1 1v2.5c0 .55-.45 1-1 1h-9.5c-.55 0-1-.45-1-1v-2.5c0-.55.45-1 1-1ZM3.25 8.75h9.5c.55 0 1 .45 1 1v2.5c0 .55-.45 1-1 1h-9.5c-.55 0-1-.45-1-1v-2.5c0-.55.45-1 1-1ZM7.75 5h3.5M7.75 11h3.5" />
+      <path d="M4.75 5h.01M4.75 11h.01" strokeWidth="2" />
+    </>
   ),
   // Três pontos: abre o menu de uma coluna.
   more: <path d="M3.75 8h.01M8 8h.01M12.25 8h.01" strokeWidth="2.2" />,

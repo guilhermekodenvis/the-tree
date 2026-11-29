@@ -60,8 +60,11 @@ interface Props {
   caption: string
   /** Ex.: "Adicionar conector". */
   addLabel: string
-  /** Segundo botão do topo, que abre direto um formulário (ex.: "Adicionar MCP"). */
-  extraAdd?: { label: string; view: string }
+  /**
+   * Formulário que o botão "Adicionar" abre direto, sem passar pela lista de novos
+   * (quando só há um tipo para adicionar, como na tela MCP).
+   */
+  addView?: string
   /** Nomes das abas da janela. */
   addedTab: string
   newTab: string
@@ -131,23 +134,13 @@ export function ConnectionsPage(props: Props) {
           <h1 className="text-title">{props.title}</h1>
           <p className="text-caption">{props.caption}</p>
         </div>
-        <div className="screen__actions">
-          {props.extraAdd && (
-            <Button
-              icon="add"
-              onClick={() => setModal({ tab: 'new', view: props.extraAdd!.view, editing: false })}
-            >
-              {props.extraAdd.label}
-            </Button>
-          )}
-          <Button
-            variant="accent"
-            icon="add"
-            onClick={() => setModal({ tab: 'new', view: null, editing: false })}
-          >
-            {props.addLabel}
-          </Button>
-        </div>
+        <Button
+          variant="accent"
+          icon="add"
+          onClick={() => setModal({ tab: 'new', view: props.addView ?? null, editing: false })}
+        >
+          {props.addLabel}
+        </Button>
       </header>
 
       {shownError && (

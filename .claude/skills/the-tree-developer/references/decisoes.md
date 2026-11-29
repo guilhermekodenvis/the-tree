@@ -22,8 +22,9 @@ mudar uma regra destas, confirme com ele antes.
   projetos para "Sem grupo". Remover um projeto só o tira da lista (a pasta fica) e
   apaga as conversas, as skills locais, as automações, as configurações e o quadro de
   atividades dele.
-- Seções do projeto: **Arquivos**, **Agentes**, **Atividades**, **Skills**,
-  **Automações**, **Configurações**.
+- Abas do projeto, nesta ordem (pedido do dono): **Atividades**, **Agentes**,
+  **Automações**, **Skills**, **Arquivos**, **Configurações**. Projeto aberto pela
+  primeira vez começa em Atividades (a primeira); depois o app lembra a aba escolhida.
 
 ## Atividades (v1.2)
 
@@ -219,13 +220,15 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
 - Avisos do Windows: falha, aprovação pendente, expiração e conclusão de execuções
   agendadas; clicar abre a execução.
 
-## Modelos de IA e Conectores (dois menus, mesmo jeito de usar)
+## MCP, Modelos de IA e Conectores (três menus, mesmo jeito de usar)
 
-- Por decisão do dono são **dois menus**: **Modelos de IA** (Claude e ChatGPT) e
-  **Conectores** (Gmail, Google Maps, Navegador e os que vierem). Os dois usam o molde
-  `components/connections/ConnectionsPage.tsx`: cartões (logo, conta, ações, editar,
-  excluir) e um botão "Adicionar…" que abre uma janela com as abas "…adicionados"
-  (Editar conexão / Remover conexão) e "Novos…" (Conectar). Logos em
+- Menu lateral, nesta ordem (pedido do dono): Projetos, Skills, **MCP**, **Modelos de
+  IA**, **Conectores**. MCP (`McpScreen.tsx`) tem só os MCPs cadastrados; Modelos de
+  IA, Claude e ChatGPT; Conectores, Gmail, Google Maps, Navegador e os que vierem.
+- Os três usam o molde `components/connections/ConnectionsPage.tsx`: cartões (logo,
+  conta, ações, editar, excluir) e um botão "Adicionar…" que abre uma janela com as
+  abas "…adicionados" (Editar conexão / Remover conexão) e "Novos…" (Conectar). Com
+  `addView`, o botão abre direto um formulário (MCP, que só tem um tipo). Logos em
   `components/ui/Logo.tsx`, cores em tokens `--color-brand-*`.
 - **Menus de novo agente só listam agentes prontos** (pedido do dono, v1.2): conta
   conectada (Claude, ChatGPT). Vale para "Novo agente", "Novo
@@ -285,6 +288,8 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
 - **Decisão do dono: dentro do The Tree só valem os MCPs cadastrados no The Tree.**
   Nada do Claude Code (`~/.claude`, `.mcp.json`, plugins, conectores da conta claude.ai)
   nem do Codex (`~/.codex/config.toml`, plugins, apps). Sem importação dessas fontes.
+- Tela própria no menu lateral, "MCP" (`McpScreen.tsx`), separada de Conectores a
+  pedido do dono; formulários e teste em `connections/McpForm.tsx`.
 - 1.2: só MCP local (comando) e remoto com chave (endereço + cabeçalhos); sem OAuth.
   "Instalar pelo link com um agente" fica para a 1.3: o formulário aceita rascunhos
   prontos (`McpAddView initial`) e `shared/mcp.ts` tem `parseMcpConfig`.

@@ -1,5 +1,5 @@
-// Tela de um projeto: nome, caminho e as abas Arquivos, Agentes, Atividades, Skills,
-// Automações e Configurações.
+// Tela de um projeto: nome, caminho e as abas Atividades, Agentes, Automações, Skills,
+// Arquivos e Configurações.
 import type { Project, ProjectGroup } from '../../../shared/types'
 import type { ConversationsState } from '../hooks/useConversations'
 import { AgentsTab } from './AgentsTab'
@@ -51,11 +51,11 @@ export function ProjectScreen(props: Props) {
           active={tab}
           onChange={onTabChange}
           tabs={[
-            { id: 'files', label: 'Arquivos', icon: 'document' },
-            { id: 'agents', label: 'Agentes', icon: 'chat' },
             { id: 'activities', label: 'Atividades', icon: 'board' },
-            { id: 'skills', label: 'Skills', icon: 'skill' },
+            { id: 'agents', label: 'Agentes', icon: 'chat' },
             { id: 'automations', label: 'Automações', icon: 'flag', badge: unseen > 0 },
+            { id: 'skills', label: 'Skills', icon: 'skill' },
+            { id: 'files', label: 'Arquivos', icon: 'document' },
             { id: 'settings', label: 'Configurações', icon: 'settings' }
           ]}
         />

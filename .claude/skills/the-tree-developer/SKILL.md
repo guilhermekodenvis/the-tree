@@ -21,9 +21,11 @@ paralelo: **Claude** (Claude Code via Agent SDK) e **ChatGPT** (Codex via
 `codex app-server`). O Gemini foi removido na 1.2 (decisão do dono). Por cima disso há **skills**
 (instruções reutilizáveis), **automações** (fluxos de passos que rodam sozinhos num
 horário), **chats rápidos** (conversas fora de projeto, no menu lateral), **anexos**
-no chat, **modelos de IA** (contas do Claude e do ChatGPT), **conectores** (Gmail por
-SMTP, e Google Maps e Navegador, que viram ferramentas dos agentes) e o app fica na **bandeja do Windows** para as
-automações dispararem com a janela fechada. É distribuído como instalador NSIS.
+no chat, **MCP** (servidores de ferramentas cadastrados no app), **modelos de IA**
+(contas do Claude e do ChatGPT), **conectores** (Gmail por SMTP, e Google Maps e
+Navegador, que viram ferramentas dos agentes), **atividades** (quadro kanban por
+projeto) e o app fica na **bandeja do Windows** para as automações dispararem com a
+janela fechada. É distribuído como instalador NSIS.
 
 Toda a interface, os textos, as mensagens de erro e os comentários do código são em
 **português do Brasil**, escritos para um usuário leigo (sem jargão).

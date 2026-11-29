@@ -97,7 +97,8 @@ export function useOpenProjects(): OpenProjectsState {
   return {
     open: state.open,
     active: state.active,
-    tabOf: (projectId) => state.tabs[projectId] ?? 'files',
+    // Projeto aberto pela primeira vez começa na primeira aba (Atividades).
+    tabOf: (projectId) => state.tabs[projectId] ?? 'activities',
     openProject,
     activate: (projectId) => setState((prev) => ({ ...prev, active: projectId })),
     close,
