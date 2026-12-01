@@ -26,7 +26,7 @@ function fileOf(projectId: string): string {
   return join(app.getPath('userData'), 'project-settings', `${projectId}.json`)
 }
 
-const TOOL_KEY = /^(maps|browser|board|mcp:[\w-]+)$/
+const TOOL_KEY = /^(maps|browser|web|board|mcp:[\w-]+)$/
 
 /**
  * Limpa o que veio do disco ou da tela: só modelos e esforços que o agente oferece

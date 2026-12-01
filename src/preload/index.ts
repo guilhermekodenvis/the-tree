@@ -7,6 +7,7 @@ import type {
   ConversationSummary,
   FilesChanged,
   TreeApi,
+  WebBrowserInfo,
   UpdateState
 } from '../shared/types'
 
@@ -86,6 +87,13 @@ const api: TreeApi = {
     connectTool: (id, key) => ipcRenderer.invoke('connectors:connectTool', id, key),
     disconnectTool: (id) => ipcRenderer.invoke('connectors:disconnectTool', id),
     testTool: (id) => ipcRenderer.invoke('connectors:testTool', id)
+  },
+  webBrowser: {
+    info: () => ipcRenderer.invoke('webBrowser:info'),
+    openLogin: () => ipcRenderer.invoke('webBrowser:openLogin'),
+    signOutAll: () => ipcRenderer.invoke('webBrowser:signOutAll'),
+    setAllowedSites: (sites) => ipcRenderer.invoke('webBrowser:setAllowedSites', sites),
+    onChanged: (listener) => listen<WebBrowserInfo>('webBrowser:changed', listener)
   },
   boards: {
     get: (projectId) => ipcRenderer.invoke('boards:get', projectId),

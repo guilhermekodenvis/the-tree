@@ -29,6 +29,7 @@ import * as history from './history'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
 import { toolsFor } from '../tools/agent-tools'
+import { releaseCaller } from '../tools/server'
 import { withSkills } from '../skills/prompt'
 import * as skillStore from '../skills/store'
 import { isAttachment } from '../attachments/store'
@@ -241,7 +242,7 @@ export class AgentManager {
         emit,
         record.resumeId,
         resolveSettings(record.agent, record.settings),
-        await toolsFor(projectId, record.name)
+        await toolsFor(projectId, record.name, session.id)
       )
     } catch (err) {
       this.sessions.delete(session.id)
@@ -354,6 +355,7 @@ export class AgentManager {
     const session = this.sessions.get(sessionId)
     if (!session) return
     this.sessions.delete(sessionId)
+    releaseCaller(sessionId)
     await adapters[session.agent].stop(sessionId)
   }
 

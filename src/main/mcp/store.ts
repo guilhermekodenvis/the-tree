@@ -13,7 +13,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   MCP_NAME_PATTERN,
-  RESERVED_MCP_NAME,
+  RESERVED_MCP_NAMES,
   type McpApproval,
   type McpDraft,
   type McpEntryDraft,
@@ -173,8 +173,8 @@ function validate(input: unknown, others: StoredServer[]): McpDraft {
   if (!MCP_NAME_PATTERN.test(name)) {
     throw new Error('O nome interno só pode ter letras minúsculas, números, "-" e "_" (até 40).')
   }
-  if (name === RESERVED_MCP_NAME) {
-    throw new Error(`O nome interno "${RESERVED_MCP_NAME}" é do próprio app. Escolha outro.`)
+  if (RESERVED_MCP_NAMES.includes(name)) {
+    throw new Error(`O nome interno "${name}" é do próprio app. Escolha outro.`)
   }
   if (others.some((s) => s.name === name)) {
     throw new Error(`Já existe um MCP com o nome interno "${name}". Escolha outro.`)

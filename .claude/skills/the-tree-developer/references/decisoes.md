@@ -296,7 +296,8 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
 - Entrada: colar a configuração (`mcpServers`, `servers`, servidor sozinho, trecho
   `"nome": {...}`; `type`/`transport` stdio/http/streamable-http/sse) ou preencher à
   mão. Valores de exemplo (`${X}`, `<sua-chave>`, `YOUR_API_KEY`...) viram campo vazio
-  destacado. Nome interno: a-z, 0-9, "-", "_", único, `the-tree` reservado.
+  destacado. Nome interno: a-z, 0-9, "-", "_", único, `the-tree` e `the-tree-web`
+  reservados.
 - Dados: `mcp-servers.json` sem segredos (`mcp/store.ts`); todo valor de variável e
   cabeçalho é secreto por padrão, no cofre como `mcp:<id>:env:<NOME>` /
   `mcp:<id>:header:<Nome>`. Secreto vazio ao salvar = manter o guardado. Remover o MCP
@@ -324,6 +325,56 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   `startup_timeout_sec=90`) antes da primeira mensagem. SSE não é aceito: fica de fora,
   com aviso.
 - Na conversa, a ferramenta aparece com o nome do MCP (`mcpToolLabel`).
+
+### Navegador com login (v1.3)
+
+- **Para quê**: o dono entra nas contas dele (Search Console, Google Ads...) e os agentes
+  usam essas contas já logadas. O "Navegador" anônimo continua igual, para prospecção.
+- **Princípio que não muda**: a senha nunca passa pela IA nem pelo app. Quem entra é o
+  dono, na janela do Chrome. Sem cofre de senhas. `web_type` recusa campo de senha
+  (`type=password` ou `autocomplete` com "password"); o retrato nunca traz o valor
+  dele; numa tela de login a resposta é `precisa_login: peça ao dono para entrar em
+  <site> em Conectores → Navegador com login` + aviso do Windows (1 por minuto por site).
+- **Caminho A (Chrome do Windows), escolhido no teste de viabilidade de 30/11/2026**: o
+  login no Google com verificação em duas etapas passou no Chrome e falhou no Electron
+  (`BrowserWindow` com sessão em disco e agente sem "Electron"); ao fechar e reabrir, o
+  Search Console abriu logado. Edge entra se não houver Chrome.
+- `tools/web.ts`: perfil próprio em `<dados>/browser-profile` (nunca o do dono),
+  controlado por `playwright-core` `connectOverCDP`. Porta escolhida pelo sistema
+  (`--remote-debugging-port=0`, lida de `DevToolsActivePort`), só em 127.0.0.1.
+  Para os agentes o Chrome roda sem janela (`--headless=new`, com o "HeadlessChrome"
+  trocado no agente e nas client hints); fecha depois de 2 min sem abas. Um perfil só
+  abre num Chrome por vez: com a janela do dono aberta, as abas dos agentes abrem nela;
+  "Abrir para entrar nas contas" fecha o Chrome sem janela (e as abas dos agentes) e
+  abre com janela. Chrome já aberto com o perfil (app caiu) é reaproveitado (`adopt`).
+  Fecha com `Browser.close` (grava os cookies); o Windows encerra o Chrome junto com o
+  app (job do libuv), e o `before-quit` fecha do jeito certo.
+- **Contas abertas**: nomes de sites com cookie seguro, httpOnly e de mais de um dia;
+  no Google, só os cookies da sessão (`SID`, `__Secure-1PSID`...), porque ele grava
+  cookies seguros até para visitante. Lidas ao fechar o Chrome sem janela e logo depois
+  que o dono fecha a janela de login. A tela nunca vê cookie nem valor.
+- **Ferramentas** (`web_open`, `web_click`, `web_type`, `web_select`, `web_scroll`,
+  `web_back`, `web_read`, `web_screenshot`, `web_close`): abas que continuam abertas
+  entre chamadas, donas da sessão que as abriu (`owner` no `Caller`; `releaseCaller`
+  ao encerrar a conversa ou o passo da automação). No máximo 3 por conversa (decisão
+  minha: por conversa, não no app todo); 10 min parada fecha. Retrato = texto visível
+  (até 8 mil caracteres) + até 150 clicáveis/campos com `ref` (`data-tree-ref` na
+  página). Pop-ups fecham e o endereço volta em `popups_bloqueados`; alertas são
+  dispensados; downloads e permissões negados.
+- **Tela de login** = endereço típico (accounts.google.com, login.*, /login...) ou
+  formulário com uma única senha e um campo de usuário (ou senha atual). "Trocar senha"
+  num painel logado não conta (senha fora de formulário ou várias senhas).
+- **Sites permitidos** (opcional, `web-browser.json`): vazio = qualquer site. Fora da
+  lista, `web_open` recusa e navegações da aba são barradas (telas de login passam,
+  para virar `precisa_login`).
+- **Autorização a cada uso**: o servidor do app responde num segundo endereço
+  (`.../<código>/web`), entregue aos agentes como um MCP `the-tree-web` com aprovação
+  "pedir" (`agent-tools.ts`). Assim o Claude passa pelo `canUseTool` e o ChatGPT
+  pergunta por elicitation; o bypass da conversa e os agentes das automações aprovam
+  sozinhos. `the-tree-web` também é nome reservado de MCP.
+- Liberado ou bloqueado por projeto na aba Configurações (chave `web`); padrão:
+  liberado quando o conector está ligado. Desligar o conector fecha o Chrome mas guarda
+  as contas; "Sair de todas as contas" apaga o perfil inteiro.
 
 ## Atualização automática
 

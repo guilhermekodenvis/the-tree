@@ -5,13 +5,15 @@
 //   pode haver vários.
 // - Google Maps: pesquisa de lugares (Places API) para os agentes; chave de API.
 // - Navegador: navegador invisível do The Tree para os agentes abrirem sites.
+// - Navegador com login: o Chrome com um perfil do The Tree, onde você entra nas
+//   suas contas e os agentes as usam já logadas (tools/web.ts).
 //
-// Google Maps e Navegador viram ferramentas dos agentes (Claude e ChatGPT) em
+// Google Maps e os navegadores viram ferramentas dos agentes (Claude e ChatGPT) em
 // qualquer conversa, chat rápido ou automação que começar depois de ligar.
 // (Os MCPs têm a tela própria "MCP", em McpScreen.tsx.)
 import { useCallback, useEffect, useState } from 'react'
 import { GMAIL_PRESET, type Connector, type ConnectorInput } from '../../../shared/automation'
-import type { ToolConnectorId, ToolConnectorStatus } from '../../../shared/types'
+import type { ToolConnectorId, ToolConnectorStatus, WebBrowserInfo } from '../../../shared/types'
 import { messageOf } from '../lib/errors'
 import { ConnectionsPage, type AddedItem, type NewItem } from './connections/ConnectionsPage'
 import { Button } from './ui/Button'
@@ -26,7 +28,18 @@ const TOOLS: Record<ToolConnectorId, { name: string; description: string }> = {
     name: 'Navegador',
     description:
       'Os agentes abrem sites num navegador invisível do The Tree, sem as suas contas: leem o conteúdo, procuram chats e tiram prints.'
+  },
+  web: {
+    name: 'Navegador com login',
+    description:
+      'Você entra nas suas contas (Search Console, Google Ads...) num Chrome só do The Tree, e os agentes usam essas contas já logadas. Pede autorização a cada uso.'
   }
+}
+
+const REMOVE_WARNING: Record<ToolConnectorId, string> = {
+  maps: 'A chave será apagada deste computador e os agentes deixam de pesquisar no Google Maps.',
+  browser: 'Os agentes deixam de abrir sites pelo navegador do The Tree.',
+  web: 'Os agentes deixam de usar as suas contas. Você continua logado no navegador do The Tree; para sair das contas, use "Sair de todas as contas" em Editar.'
 }
 
 export function ConnectorsScreen() {
@@ -43,6 +56,12 @@ export function ConnectorsScreen() {
   useEffect(() => {
     refresh().catch((err) => setError(messageOf(err)))
   }, [refresh])
+
+  // A janela do navegador com login abre e fecha por fora: o cartão acompanha.
+  useEffect(
+    () => window.api.webBrowser.onChanged(() => void refresh().catch(() => undefined)),
+    [refresh]
+  )
 
   const added: AddedItem[] = [
     ...(smtp ?? []).map((c): AddedItem => ({
@@ -73,14 +92,23 @@ export function ConnectorsScreen() {
         name: TOOLS[t.id].name,
         detail: t.detail ?? 'Conectado',
         view: t.id,
-        removeWarning:
-          t.id === 'maps'
-            ? 'A chave será apagada deste computador e os agentes deixam de pesquisar no Google Maps.'
-            : 'Os agentes deixam de abrir sites pelo navegador do The Tree.',
+        removeWarning: REMOVE_WARNING[t.id],
         remove: async () => {
           await window.api.connectors.disconnectTool(t.id)
         },
         actions: [
+          ...(t.id === 'web'
+            ? [
+                {
+                  icon: 'login' as const,
+                  label: 'Abrir para entrar nas contas',
+                  run: async () => {
+                    await window.api.webBrowser.openLogin()
+                    return 'O Chrome do The Tree abriu. Entre nas contas que quiser e feche a janela quando terminar.'
+                  }
+                }
+              ]
+            : []),
           { icon: 'play', label: 'Testar', run: () => window.api.connectors.testTool(t.id) }
         ]
       }))
@@ -102,13 +130,13 @@ export function ConnectorsScreen() {
   return (
     <ConnectionsPage
       title="Conectores"
-      caption="Serviços que o The Tree e os agentes usam: e-mail, Google Maps e navegador."
+      caption="Serviços que o The Tree e os agentes usam: e-mail, Google Maps e navegadores."
       addLabel="Adicionar conector"
       addedTab="Conectores adicionados"
       newTab="Novos conectores"
       emptyIcon="plug"
       emptyTitle="Nenhum conector ainda"
-      emptyText="Conecte o Gmail, o Google Maps ou o Navegador."
+      emptyText="Conecte o Gmail, o Google Maps ou um dos navegadores."
       nothingNew="Todos os conectores já estão ligados."
       loading={(smtp === null || tools === null) && !error}
       loadError={error}
@@ -133,6 +161,14 @@ export function ConnectorsScreen() {
                 onDone={context.done}
                 onCancel={context.cancel}
               />
+            )
+          }
+        }
+        if (view === 'web') {
+          return {
+            title: context.editing ? 'Navegador com login' : 'Conectar Navegador com login',
+            body: (
+              <WebForm editing={context.editing} onDone={context.done} onCancel={context.cancel} />
             )
           }
         }
@@ -289,6 +325,193 @@ function BrowserForm({
         <Button variant="accent" disabled={saving} onClick={() => void connect()}>
           {saving ? 'Testando…' : editing ? 'Testar de novo' : 'Conectar e testar'}
         </Button>
+        <Button onClick={onCancel}>{editing ? 'Fechar' : 'Cancelar'}</Button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Navegador com login: ligar, abrir a janela do Chrome para entrar nas contas, sites
+ * permitidos e "Sair de todas as contas". A senha nunca passa por aqui: o dono entra
+ * nas contas na própria janela do Chrome, e a tela só vê os nomes dos sites.
+ */
+function WebForm({
+  editing,
+  onDone,
+  onCancel
+}: {
+  editing: boolean
+  onDone(message?: string): void
+  onCancel(): void
+}) {
+  const [info, setInfo] = useState<WebBrowserInfo | null>(null)
+  const [sites, setSites] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+
+  useEffect(() => {
+    window.api.webBrowser
+      .info()
+      .then((value) => {
+        setInfo(value)
+        setSites(value.allowedSites.join('\n'))
+      })
+      .catch((err) => setError(messageOf(err)))
+    return window.api.webBrowser.onChanged(setInfo)
+  }, [])
+
+  const act = async (action: () => Promise<string | void>): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const message = await action()
+      if (message) setNotice(message)
+    } catch (err) {
+      setError(messageOf(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const connect = (): Promise<void> =>
+    act(async () => {
+      await window.api.connectors.connectTool('web')
+      onDone(
+        'Navegador com login conectado. Agora clique em "Abrir para entrar nas contas" no cartão dele.'
+      )
+    })
+
+  const openLogin = (): Promise<void> =>
+    act(async () => {
+      setInfo(await window.api.webBrowser.openLogin())
+      return 'O Chrome do The Tree abriu. Entre nas contas que quiser e feche a janela quando terminar.'
+    })
+
+  const saveSites = (): Promise<void> =>
+    act(async () => {
+      const next = await window.api.webBrowser.setAllowedSites(sites.split(/[\n,;\s]+/))
+      setInfo(next)
+      setSites(next.allowedSites.join('\n'))
+      return next.allowedSites.length
+        ? 'Sites salvos. Os agentes só abrem esses sites com login.'
+        : 'Sem lista: os agentes podem abrir qualquer site com login.'
+    })
+
+  const signOut = (): Promise<void> =>
+    act(async () => {
+      setConfirming(false)
+      setInfo(await window.api.webBrowser.signOutAll())
+      return 'Pronto: o navegador do The Tree saiu de todas as contas.'
+    })
+
+  const missing = info !== null && info.browser === null
+
+  return (
+    <div className="key-form">
+      <p>
+        Você entra nas suas contas (Google Search Console, Google Ads e outras) numa janela do
+        Chrome só do The Tree. Depois, os agentes abrem esses sites já logados para ler, clicar e
+        tirar prints.
+      </p>
+      <p className="text-caption">
+        A sua senha nunca passa pelo The Tree nem pela IA: você mesmo entra, na janela do Chrome.
+        Os agentes não digitam senhas e pedem autorização a cada uso. Este navegador é separado do
+        seu Chrome normal.
+      </p>
+      {missing && (
+        <p className="notice" role="alert">
+          O Google Chrome não foi encontrado neste computador. Instale o Chrome para usar este
+          conector.
+        </p>
+      )}
+
+      {editing && info && (
+        <>
+          <div className="web-login">
+            <span className="form-field__label">Contas abertas neste navegador</span>
+            <span className="text-caption">
+              {info.running === 'visible'
+                ? 'Janela aberta. Entre nas contas e feche a janela do Chrome quando terminar.'
+                : info.accounts.length
+                  ? info.accounts.join(', ')
+                  : 'Nenhuma ainda. Abra o navegador e entre nas contas que os agentes vão usar.'}
+            </span>
+            <p className="text-caption">
+              Se o Chrome perguntar se quer iniciar sessão no Chrome, escolha &quot;Usar o Chrome
+              sem uma conta&quot;: basta entrar nos sites.
+            </p>
+            <div className="key-form__actions">
+              <Button
+                variant="accent"
+                icon="login"
+                disabled={busy || missing}
+                onClick={() => void openLogin()}
+              >
+                Abrir para entrar nas contas
+              </Button>
+            </div>
+          </div>
+
+          <label className="form-field">
+            <span className="form-field__label">Sites permitidos (opcional)</span>
+            <textarea
+              className="field web-login__sites"
+              rows={3}
+              spellCheck={false}
+              placeholder={'google.com\nads.google.com'}
+              value={sites}
+              onChange={(event) => setSites(event.target.value)}
+            />
+            <span className="form-field__hint">
+              Um por linha. Vazio = os agentes podem abrir qualquer site com login.
+            </span>
+          </label>
+          <div className="key-form__actions">
+            <Button disabled={busy} onClick={() => void saveSites()}>
+              Salvar sites
+            </Button>
+          </div>
+
+          {confirming ? (
+            <div className="settings-confirm">
+              <p className="settings-row__name">Sair de todas as contas?</p>
+              <p className="text-caption">
+                O navegador do The Tree é apagado: você sai de todas as contas dele e as abas
+                abertas pelos agentes fecham. O seu Chrome normal não muda.
+              </p>
+              <div className="key-form__actions">
+                <Button variant="accent" disabled={busy} onClick={() => void signOut()}>
+                  Sair de todas
+                </Button>
+                <Button onClick={() => setConfirming(false)}>Cancelar</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="key-form__actions">
+              <Button disabled={busy} onClick={() => setConfirming(true)}>
+                Sair de todas as contas
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && <p className="success-note">{notice}</p>}
+      <div className="key-form__actions">
+        {!editing && (
+          <Button variant="accent" disabled={busy || missing} onClick={() => void connect()}>
+            Conectar
+          </Button>
+        )}
         <Button onClick={onCancel}>{editing ? 'Fechar' : 'Cancelar'}</Button>
       </div>
     </div>

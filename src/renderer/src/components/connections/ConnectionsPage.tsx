@@ -164,7 +164,9 @@ export function ConnectionsPage(props: Props) {
             <li key={item.key} className="connector-card">
               <Logo name={item.logo} size={36} />
               <div className="card__body">
-                <div className="connector-card__name truncate">{item.name}</div>
+                <div className="connector-card__name truncate" title={item.name}>
+                  {item.name}
+                </div>
                 <div className="text-caption truncate" title={item.detail}>
                   {item.detail}
                 </div>

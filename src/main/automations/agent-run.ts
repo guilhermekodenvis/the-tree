@@ -9,6 +9,7 @@ import { addUserMessage, applyEvent } from '../../shared/chat'
 import type { AgentEvent, AgentId, AgentSettings, ChatItem } from '../../shared/types'
 import { adapters } from '../agents/manager'
 import { toolsFor } from '../tools/agent-tools'
+import { releaseCaller } from '../tools/server'
 
 /** Tempo máximo de uma resposta antes de o passo falhar. */
 const TURN_TIMEOUT_MS = 60 * 60 * 1000
@@ -109,7 +110,7 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
       emit,
       undefined,
       input.settings,
-      await toolsFor(input.projectId, input.actor)
+      await toolsFor(input.projectId, input.actor, sessionId)
     )
     sent = true
     await adapter.send(sessionId, input.prompt)
@@ -128,6 +129,7 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
   } finally {
     clearTimeout(timer)
     input.signal.removeEventListener('abort', onAbort)
+    releaseCaller(sessionId)
     await adapter.stop(sessionId).catch(() => undefined)
   }
 }

@@ -1,4 +1,4 @@
-// Quais conectores de ferramenta estão ligados (Google Maps, Navegador).
+// Quais conectores de ferramenta estão ligados (Google Maps, Navegador, Navegador com login).
 // O estado fica em tool-connectors.json; a chave do Google Maps fica criptografada
 // no cofre (secrets.ts) e nunca volta para a interface.
 import { app } from 'electron'
@@ -6,10 +6,11 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ToolConnectorId, ToolConnectorStatus } from '../../shared/types'
 import { getSecret, hasSecret, removeSecret, setSecret } from '../secrets'
+import { info as webInfo, shutdownAll as shutdownWeb } from './web'
 
 type Stored = Partial<Record<ToolConnectorId, boolean>>
 
-export const TOOL_CONNECTORS: ToolConnectorId[] = ['maps', 'browser']
+export const TOOL_CONNECTORS: ToolConnectorId[] = ['maps', 'browser', 'web']
 const MAPS_KEY = 'connector:google-maps' as const
 
 let cache: Stored | null = null
@@ -58,6 +59,20 @@ export async function status(id: ToolConnectorId): Promise<ToolConnectorStatus> 
   if (id === 'maps') {
     return { id, connected, detail: connected ? 'Chave de API salva' : null }
   }
+  if (id === 'web') {
+    if (!connected) return { id, connected, detail: null }
+    const now = await webInfo()
+    if (now.running === 'visible') {
+      return { id, connected, detail: 'Janela aberta para entrar nas contas' }
+    }
+    return {
+      id,
+      connected,
+      detail: now.accounts.length
+        ? `Contas abertas neste navegador: ${now.accounts.join(', ')}`
+        : 'Nenhuma conta aberta ainda'
+    }
+  }
   return { id, connected, detail: connected ? 'Navegador do The Tree' : null }
 }
 
@@ -82,6 +97,9 @@ export async function disconnect(id: ToolConnectorId): Promise<void> {
     return next
   })
   if (id === 'maps') await removeSecret(MAPS_KEY)
+  // Desligar fecha o Chrome dos agentes, mas guarda as contas (para apagar há o
+  // "Sair de todas as contas").
+  if (id === 'web') await shutdownWeb()
 }
 
 /** A chave do Google Maps, lida só na hora de pesquisar. */

@@ -4,7 +4,9 @@
 // Roda dentro do app, só em 127.0.0.1, num endereço com um código aleatório que
 // muda a cada abertura. Cada agente recebe o endereço ao iniciar (claude.ts e
 // codex.ts) e passa a ver as ferramentas dos conectores ligados (Google Maps e
-// Navegador) e as do quadro do projeto (Atividades, em board.ts). A lista é montada a
+// Navegador) e as do quadro do projeto (Atividades, em board.ts). O Navegador com login
+// (web.ts) responde num segundo endereço, ".../web", visto pelos agentes como outro
+// servidor (the-tree-web), que pede autorização a cada uso. A lista é montada a
 // cada pedido, então ligar ou desligar algo vale para as conversas que começarem
 // depois.
 //
@@ -22,11 +24,21 @@ import { QUICK_PROJECT_ID, type ToolConnectorId } from '../../shared/types'
 import { BOARD_TOOLS } from './board'
 import * as browser from './browser'
 import * as maps from './maps'
+import * as web from './web'
 import { isConnected, TOOL_CONNECTORS } from './state'
 import * as projectSettings from '../projects/settings'
 
 /** Nome do servidor visto pelos agentes (as ferramentas viram mcp__the-tree__...). */
 export const TOOL_SERVER_NAME = 'the-tree'
+
+/**
+ * Segundo servidor, só com o Navegador com login (mcp__the-tree-web__...). Fica à parte
+ * porque, ao contrário das outras ferramentas do app, cada uso pede autorização (mexe
+ * em contas reais do dono e pode gastar dinheiro): os agentes o recebem como um MCP
+ * com "pedir autorização a cada uso".
+ */
+export const WEB_SERVER_NAME = 'the-tree-web'
+export const WEB_SERVER_TITLE = 'Navegador com login'
 
 export type Content =
   | { type: 'text'; text: string }
@@ -35,10 +47,14 @@ export type Content =
 /** Grupo de ferramentas: um conector do app, ou "board" (Atividades, o quadro do projeto). */
 export type ToolGroup = ToolConnectorId | 'board'
 
-/** Quem está chamando: o projeto da conversa e o nome dela (ou da automação). */
+/**
+ * Quem está chamando: o projeto da conversa, o nome dela (ou da automação) e a sessão
+ * (`owner`), dona das abas do navegador com login que abrir.
+ */
 export interface Caller {
   projectId: string
   actor: string
+  owner: string
 }
 
 export interface ToolDef {
@@ -212,8 +228,127 @@ const TOOLS: ToolDef[] = [
         { type: 'text', text: JSON.stringify({ title: shot.title, final_url: shot.final_url }) }
       ]
     }
-  }
+  },
+  ...webTools()
 ]
+
+/** Ferramentas do Navegador com login (tools/web.ts). Todas devolvem o retrato da aba. */
+function webTools(): ToolDef[] {
+  const tab = { type: 'string', description: 'O tab_id devolvido por web_open (ex.: "aba-1").' }
+  const ref = { type: 'string', description: 'A ref do elemento no retrato (ex.: "e12").' }
+  const portrait =
+    'Devolve o retrato atualizado da aba: title, url, text (texto visível) e elements (clicáveis e ' +
+    'campos, cada um com ref).'
+  const def = (
+    name: string,
+    description: string,
+    properties: Record<string, unknown>,
+    required: string[],
+    run: ToolDef['run']
+  ): ToolDef => ({
+    connector: 'web',
+    name,
+    description,
+    inputSchema: { type: 'object', properties, required },
+    run
+  })
+  return [
+    def(
+      'web_open',
+      'Abre um site no navegador com login do dono (o Chrome dele, com as contas já logadas: ' +
+        'Search Console, Google Ads etc.) numa aba nova, que continua aberta para as próximas ' +
+        `ferramentas. Devolve tab_id e o retrato da página. ${portrait} No máximo 3 abas por ` +
+        'conversa; aba parada por 10 minutos fecha sozinha. Se a resposta trouxer precisa_login, ' +
+        'NÃO tente entrar: peça ao dono para entrar no site e pare.',
+      { url: { type: 'string', description: 'Endereço do site (com ou sem https://).' } },
+      ['url'],
+      async (args, caller) => json(await web.openTab(caller.owner, args.url))
+    ),
+    def(
+      'web_click',
+      `Clica num elemento da aba (link, botão, aba, caixa de seleção). ${portrait}`,
+      { tab_id: tab, ref },
+      ['tab_id', 'ref'],
+      async (args, caller) => json(await web.click(caller.owner, args.tab_id, args.ref))
+    ),
+    def(
+      'web_type',
+      'Escreve num campo da aba (substitui o que havia). Campos de senha são recusados: quem ' +
+        `entra nas contas é o dono. ${portrait}`,
+      {
+        tab_id: tab,
+        ref,
+        text: { type: 'string', description: 'O texto a escrever.' },
+        submit: { type: 'boolean', description: 'Apertar Enter depois de escrever (padrão: não).' }
+      },
+      ['tab_id', 'ref', 'text'],
+      async (args, caller) =>
+        json(await web.type(caller.owner, args.tab_id, args.ref, args.text, args.submit === true))
+    ),
+    def(
+      'web_select',
+      `Escolhe uma opção numa lista (elemento do tipo "lista", com "opcoes"). ${portrait}`,
+      {
+        tab_id: tab,
+        ref,
+        option: { type: 'string', description: 'O texto da opção, como aparece em "opcoes".' }
+      },
+      ['tab_id', 'ref', 'option'],
+      async (args, caller) =>
+        json(await web.select(caller.owner, args.tab_id, args.ref, args.option))
+    ),
+    def(
+      'web_scroll',
+      'Rola a página para baixo ou para cima (ou até um elemento, com ref), para ver o que está ' +
+        `fora da tela. ${portrait}`,
+      {
+        tab_id: tab,
+        direction: { type: 'string', enum: ['down', 'up'], description: 'Padrão: down.' },
+        ref: { type: 'string', description: 'Opcional: rolar até este elemento.' }
+      },
+      ['tab_id'],
+      async (args, caller) =>
+        json(await web.scroll(caller.owner, args.tab_id, args.direction, args.ref))
+    ),
+    def(
+      'web_back',
+      `Volta para a página anterior da aba. ${portrait}`,
+      { tab_id: tab },
+      ['tab_id'],
+      async (args, caller) => json(await web.back(caller.owner, args.tab_id))
+    ),
+    def(
+      'web_read',
+      `Lê a aba de novo, sem fazer nada (útil depois de esperar a página carregar). ${portrait}`,
+      { tab_id: tab },
+      ['tab_id'],
+      async (args, caller) => json(await web.read(caller.owner, args.tab_id))
+    ),
+    def(
+      'web_screenshot',
+      'Tira um print (imagem JPEG) da aba, para ver gráficos e o visual da página.',
+      {
+        tab_id: tab,
+        full_page: { type: 'boolean', description: 'A página inteira em vez da parte visível.' }
+      },
+      ['tab_id'],
+      async (args, caller) => {
+        const shot = await web.screenshot(caller.owner, args.tab_id, args.full_page === true)
+        return [
+          { type: 'image', data: shot.image, mimeType: 'image/jpeg' },
+          { type: 'text', text: JSON.stringify({ title: shot.title, url: shot.url }) }
+        ]
+      }
+    ),
+    def(
+      'web_close',
+      'Fecha a aba quando não precisar mais dela.',
+      { tab_id: tab },
+      ['tab_id'],
+      async (args, caller) => [{ type: 'text', text: web.close(caller.owner, args.tab_id) }]
+    )
+  ]
+}
 
 /**
  * Ferramentas que um agente deste projeto vê: conector ligado no app e liberado no
@@ -241,14 +376,30 @@ interface RpcMessage {
 const GROUP_NAMES: Record<ToolGroup, string> = {
   maps: 'Google Maps',
   browser: 'Navegador',
+  web: 'Navegador com login',
   board: 'Atividades (o quadro kanban do projeto)'
 }
+
+/** Qual dos dois servidores: o do app ('tree') ou o do Navegador com login ('web'). */
+type Scope = 'tree' | 'web'
+
+const inScope = (tool: ToolDef, scope: Scope): boolean =>
+  (tool.connector === 'web') === (scope === 'web')
+
+/** Quando usar cada navegador, para o agente não usar as contas do dono à toa. */
+const WEB_GUIDE =
+  'O Navegador com login (ferramentas web_*, servidor the-tree-web) usa as contas do dono já ' +
+  'logadas no Chrome dele (Search Console, Google Ads etc.): use só quando o site precisa ' +
+  'dessas contas. Para sites públicos prefira o Navegador sem login (browser_open), se estiver ' +
+  'na lista. Cada uso do navegador com login pede autorização ao dono. Nunca tente entrar numa ' +
+  'conta nem digitar senhas: se uma resposta trouxer precisa_login, peça ao dono para entrar no ' +
+  'site em Conectores → Navegador com login e pare. Feche as abas com web_close ao terminar.'
 
 /**
  * Instruções do servidor, só com as ferramentas que este projeto tem: citar as que
  * estão desligadas fazia o agente achar que elas existiam.
  */
-function instructions(tools: ToolDef[]): string {
+function instructions(tools: ToolDef[], scope: Scope): string {
   const all: ToolGroup[] = [...TOOL_CONNECTORS, 'board']
   const groups = all.filter((id) => tools.some((t) => t.connector === id)).map(
     (id) =>
@@ -257,14 +408,17 @@ function instructions(tools: ToolDef[]): string {
         .map((t) => t.name)
         .join(', ')})`
   )
+  const hasWeb = tools.some((t) => t.connector === 'web')
+  if (scope === 'web') return WEB_GUIDE
   return (
     `Ferramentas do The Tree liberadas neste projeto: ${groups.join('; ') || 'nenhuma'}. ` +
     'Se uma ferramenta pedida por uma skill não estiver na lista, o conector dela está ' +
-    'desligado ou bloqueado neste projeto: avise em vez de inventar dados.'
+    'desligado ou bloqueado neste projeto: avise em vez de inventar dados.' +
+    (hasWeb ? ` ${WEB_GUIDE}` : '')
   )
 }
 
-async function handle(caller: Caller, message: RpcMessage): Promise<unknown | null> {
+async function handle(caller: Caller, scope: Scope, message: RpcMessage): Promise<unknown | null> {
   const { projectId } = caller
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: message.id ?? null, result })
   const fail = (code: number, text: string) => ({
@@ -283,22 +437,25 @@ async function handle(caller: Caller, message: RpcMessage): Promise<unknown | nu
             ? message.params.protocolVersion
             : '2025-06-18',
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: TOOL_SERVER_NAME, title: 'The Tree', version: app.getVersion() },
-        instructions: instructions(await activeTools(projectId))
+        serverInfo:
+          scope === 'web'
+            ? { name: WEB_SERVER_NAME, title: WEB_SERVER_TITLE, version: app.getVersion() }
+            : { name: TOOL_SERVER_NAME, title: 'The Tree', version: app.getVersion() },
+        instructions: instructions(await activeTools(projectId), scope)
       })
     case 'ping':
       return reply({})
     case 'tools/list':
       return reply({
-        tools: (await activeTools(projectId)).map(({ name, description, inputSchema }) => ({
-          name,
-          description,
-          inputSchema
-        }))
+        tools: (await activeTools(projectId))
+          .filter((t) => inScope(t, scope))
+          .map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
       })
     case 'tools/call': {
       const name = String(message.params?.name ?? '')
-      const tool = (await activeTools(projectId)).find((t) => t.name === name)
+      const tool = (await activeTools(projectId)).find(
+        (t) => t.name === name && inScope(t, scope)
+      )
       if (!tool) {
         return reply({
           content: [
@@ -336,7 +493,7 @@ const codeOf = new Map<string, string>()
 const callerOf = new Map<string, Caller>()
 
 function callerCode(caller: Caller): string {
-  const key = `${caller.projectId}\n${caller.actor}`
+  const key = `${caller.projectId}\n${caller.actor}\n${caller.owner}`
   let code = codeOf.get(key)
   if (!code) {
     code = randomBytes(12).toString('hex')
@@ -376,9 +533,11 @@ function start(): Promise<string> {
       // Só agentes deste computador: nada de páginas da web (Origin) nem outro
       // endereço (proteção contra DNS rebinding), e só com o código do caminho e o
       // de um projeto conhecido.
-      const caller = req.url?.startsWith(`${path}/`)
-        ? callerOf.get(req.url.slice(path.length + 1))
-        : undefined
+      // ".../<código>" é o servidor do app; ".../<código>/web", o do Navegador com login.
+      const rest = req.url?.startsWith(`${path}/`) ? req.url.slice(path.length + 1) : ''
+      const [code, suffix] = rest.split('/', 2)
+      const scope: Scope = suffix === 'web' ? 'web' : 'tree'
+      const caller = code && (suffix === undefined || suffix === 'web') ? callerOf.get(code) : undefined
       if (!caller || req.headers.origin || req.headers.host !== `127.0.0.1:${port}`) {
         res.writeHead(404).end()
         return
@@ -391,7 +550,7 @@ function start(): Promise<string> {
         const parsed = JSON.parse(await readBody(req)) as RpcMessage | RpcMessage[]
         const batch = Array.isArray(parsed)
         const messages = batch ? parsed : [parsed]
-        const replies = (await Promise.all(messages.map((m) => handle(caller, m)))).filter(
+        const replies = (await Promise.all(messages.map((m) => handle(caller, scope, m)))).filter(
           (r) => r !== null
         )
         if (replies.length === 0) {
@@ -427,14 +586,33 @@ function start(): Promise<string> {
 }
 
 /**
- * Endereço do servidor para um agente deste projeto que está iniciando, ou null se
- * nenhuma ferramenta estiver ligada no app e liberada no projeto (aí o agente nem
- * fica sabendo). `actor` é o nome da conversa (ou da automação), que aparece no
- * histórico dos cards que o agente mexer.
+ * Endereços dos dois servidores para um agente deste projeto que está iniciando; null
+ * no que não tiver nenhuma ferramenta ligada no app e liberada no projeto (aí o agente
+ * nem fica sabendo). `actor` é o nome da conversa (ou da automação), que aparece no
+ * histórico dos cards que o agente mexer; `owner` é a sessão, dona das abas do
+ * navegador com login.
  */
-export async function toolServerUrl(projectId: string, actor: string): Promise<string | null> {
-  if ((await activeTools(projectId)).length === 0) return null
-  return `${await start()}/${callerCode({ projectId, actor })}`
+export async function toolServerUrls(
+  projectId: string,
+  actor: string,
+  owner: string
+): Promise<{ tree: string | null; web: string | null }> {
+  const tools = await activeTools(projectId)
+  const hasTree = tools.some((t) => inScope(t, 'tree'))
+  const hasWeb = tools.some((t) => inScope(t, 'web'))
+  if (!hasTree && !hasWeb) return { tree: null, web: null }
+  const url = `${await start()}/${callerCode({ projectId, actor, owner })}`
+  return { tree: hasTree ? url : null, web: hasWeb ? `${url}/web` : null }
+}
+
+/** A sessão terminou: o código dela deixa de valer e as abas do navegador com login fecham. */
+export function releaseCaller(owner: string): void {
+  for (const [code, caller] of callerOf) {
+    if (caller.owner !== owner) continue
+    callerOf.delete(code)
+    codeOf.delete(`${caller.projectId}\n${caller.actor}\n${caller.owner}`)
+  }
+  web.closeTabsOf(owner)
 }
 
 export function stopToolServer(): void {

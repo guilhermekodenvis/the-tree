@@ -13,6 +13,7 @@ import { createTray, ensureStartWithWindows, HIDDEN_ARG } from './tray'
 import { registerAttachmentScheme, serveAttachments } from './attachments/store'
 import { startUpdater } from './updater'
 import { removeRetiredSecrets } from './secrets'
+import { shutdownAll as shutdownWeb } from './tools/web'
 
 // Precisa acontecer antes de o app ficar pronto (miniaturas dos anexos).
 registerAttachmentScheme()
@@ -161,6 +162,12 @@ async function start(): Promise<void> {
       // Clicar no aviso abre o card na aba Atividades do projeto.
       note.on('click', () => showWindow().webContents.send('boards:open', target))
       note.show()
+    },
+    notifyPlain(title, body) {
+      if (!Notification.isSupported()) return
+      const note = new Notification({ title, body, icon: appIcon })
+      note.on('click', () => void showWindow())
+      note.show()
     }
   })
 
@@ -204,7 +211,10 @@ async function start(): Promise<void> {
     stopping = true
     event.preventDefault()
     unwatchAll()
-    Promise.allSettled([engine.stopAll(), agents.stopAll()]).finally(() => app.quit())
+    // O Chrome do navegador com login é um processo à parte: fecha junto (grava os cookies).
+    Promise.allSettled([engine.stopAll(), agents.stopAll(), shutdownWeb()]).finally(() =>
+      app.quit()
+    )
   })
 
   app.on('activate', () => showWindow())

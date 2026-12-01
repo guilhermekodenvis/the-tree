@@ -22,7 +22,11 @@ const CONFIGURABLE = AGENTS.filter((agent) => agent.models.length > 0)
 
 const TOOL_NAMES: Record<ToolConnectorId, { name: string; description: string }> = {
   maps: { name: 'Google Maps', description: 'Pesquisar negócios e lugares.' },
-  browser: { name: 'Navegador', description: 'Abrir sites e tirar prints.' }
+  browser: { name: 'Navegador', description: 'Abrir sites e tirar prints.' },
+  web: {
+    name: 'Navegador com login',
+    description: 'Usar as suas contas já logadas. Pede autorização a cada uso.'
+  }
 }
 
 /** Uma ferramenta na lista do bloco "Ferramentas". */

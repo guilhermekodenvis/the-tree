@@ -15,8 +15,11 @@ export type McpApproval = 'ask' | 'allow'
 /** Protocolo de um MCP remoto. 'http' é o atual (Streamable HTTP); 'sse' é o antigo. */
 export type McpTransport = 'http' | 'sse'
 
-/** Nome interno reservado: é o servidor de ferramentas do próprio The Tree. */
-export const RESERVED_MCP_NAME = 'the-tree'
+/**
+ * Nomes internos reservados: os servidores de ferramentas do próprio The Tree (o do app
+ * e o do Navegador com login).
+ */
+export const RESERVED_MCP_NAMES = ['the-tree', 'the-tree-web']
 
 export const MCP_NAME_PATTERN = /^[a-z0-9_-]{1,40}$/
 
@@ -123,7 +126,7 @@ export function slugify(title: string): string {
 /** Nome interno livre: o slug, ou com -2, -3... se já existir (ou for o reservado). */
 export function uniqueName(base: string, taken: Iterable<string>): string {
   const used = new Set(taken)
-  used.add(RESERVED_MCP_NAME)
+  for (const name of RESERVED_MCP_NAMES) used.add(name)
   const clean = slugify(base)
   if (!used.has(clean)) return clean
   for (let n = 2; ; n++) {

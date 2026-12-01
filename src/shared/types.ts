@@ -67,13 +67,28 @@ export interface AccountStatus {
  * Conectores que viram ferramentas dos agentes (Claude e ChatGPT): ligados, aparecem
  * para o agente em qualquer conversa, chat rápido ou automação.
  */
-export type ToolConnectorId = 'maps' | 'browser'
+export type ToolConnectorId = 'maps' | 'browser' | 'web'
 
 export interface ToolConnectorStatus {
   id: ToolConnectorId
   connected: boolean
   /** Ex.: "Chave de API salva". */
   detail: string | null
+}
+
+/**
+ * Situação do "Navegador com login" (conector 'web'): o Chrome do Windows com um perfil
+ * só do The Tree, onde o dono entra nas contas dele e os agentes usam as contas logadas.
+ */
+export interface WebBrowserInfo {
+  /** Navegador encontrado no computador ("Google Chrome" ou "Microsoft Edge"); null = nenhum. */
+  browser: string | null
+  /** 'visible' = janela aberta para o dono entrar nas contas; 'hidden' = em uso pelos agentes. */
+  running: 'visible' | 'hidden' | null
+  /** Sites com sessão aberta (ex.: "google.com"), vistos da última vez que o navegador fechou. */
+  accounts: string[]
+  /** Sites que os agentes podem abrir com login; vazio = qualquer site. */
+  allowedSites: string[]
 }
 
 export interface Project {
@@ -444,6 +459,19 @@ export interface TreeApi {
     disconnectTool(id: ToolConnectorId): Promise<ToolConnectorStatus>
     /** Faz um uso de teste; devolve o que deu certo, em português. */
     testTool(id: ToolConnectorId): Promise<string>
+  }
+  webBrowser: {
+    // "Navegador com login". A senha nunca passa pelo app: o dono entra nas contas
+    // na janela do próprio Chrome, e a tela só fica sabendo em quais sites há sessão.
+    info(): Promise<WebBrowserInfo>
+    /** Abre a janela do Chrome (perfil do The Tree) para o dono entrar nas contas. */
+    openLogin(): Promise<WebBrowserInfo>
+    /** Apaga o perfil inteiro: sai de todas as contas e fecha as abas dos agentes. */
+    signOutAll(): Promise<WebBrowserInfo>
+    /** Sites que os agentes podem abrir (ex.: "google.com"); vazio = qualquer site. */
+    setAllowedSites(sites: string[]): Promise<WebBrowserInfo>
+    /** A janela abriu ou fechou, ou as contas mudaram. */
+    onChanged(listener: (info: WebBrowserInfo) => void): () => void
   }
   boards: {
     // Quadro de atividades do projeto (aba Atividades). Toda ação devolve o quadro

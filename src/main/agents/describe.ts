@@ -22,12 +22,21 @@ const TREE_TOOLS: Record<string, string> = {
   board_list: 'Atividades',
   card_create: 'Atividades',
   card_update: 'Atividades',
-  card_move: 'Atividades'
+  card_move: 'Atividades',
+  web_open: 'Navegador com login',
+  web_click: 'Navegador com login',
+  web_type: 'Navegador com login',
+  web_select: 'Navegador com login',
+  web_scroll: 'Navegador com login',
+  web_back: 'Navegador com login',
+  web_read: 'Navegador com login',
+  web_screenshot: 'Navegador com login',
+  web_close: 'Navegador com login'
 }
 
 /** "mcp__the-tree__places_search" (Claude) ou "places_search" (Codex) vira "Google Maps". */
 export function treeToolLabel(name: string): string | null {
-  const short = name.replace(/^mcp__the-tree__/, '')
+  const short = name.replace(/^mcp__the-tree(-web)?__/, '')
   return short !== name || name in TREE_TOOLS ? (TREE_TOOLS[short] ?? null) : null
 }
 

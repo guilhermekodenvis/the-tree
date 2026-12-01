@@ -44,6 +44,7 @@ export type IconName =
   | 'more'
   | 'panel'
   | 'server'
+  | 'login'
 
 const paths: Record<IconName, ReactNode> = {
   folder: (
@@ -119,6 +120,10 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M3.25 2.75h9.5c.55 0 1 .45 1 1v2.5c0 .55-.45 1-1 1h-9.5c-.55 0-1-.45-1-1v-2.5c0-.55.45-1 1-1ZM3.25 8.75h9.5c.55 0 1 .45 1 1v2.5c0 .55-.45 1-1 1h-9.5c-.55 0-1-.45-1-1v-2.5c0-.55.45-1 1-1ZM7.75 5h3.5M7.75 11h3.5" />
       <path d="M4.75 5h.01M4.75 11h.01" strokeWidth="2" />
     </>
+  ),
+  // Seta entrando por uma porta: abrir o navegador para entrar nas contas.
+  login: (
+    <path d="M9.75 2.75h2.5c.55 0 1 .45 1 1v8.5c0 .55-.45 1-1 1h-2.5M2.75 8h7M7.25 5.25 10 8l-2.75 2.75" />
   ),
   // Três pontos: abre o menu de uma coluna.
   more: <path d="M3.75 8h.01M8 8h.01M12.25 8h.01" strokeWidth="2.2" />,

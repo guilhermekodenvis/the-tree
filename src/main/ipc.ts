@@ -29,6 +29,7 @@ import * as toolState from './tools/state'
 import { TOOL_CONNECTORS } from './tools/state'
 import * as mapsTools from './tools/maps'
 import * as browserTools from './tools/browser'
+import * as web from './tools/web'
 import { checkNow, installNow, updateState } from './updater'
 
 /** Envia um aviso para todas as janelas abertas. */
@@ -41,6 +42,8 @@ export function registerIpc(hooks: {
   notify: EngineHooks['notify']
   /** Aviso do Windows sobre um card do quadro (clicar abre o card). */
   notifyCard: RuleHooks['notify']
+  /** Aviso do Windows sem destino (clicar só mostra o app). */
+  notifyPlain(title: string, body: string): void
 }): {
   agents: AgentManager
   engine: AutomationEngine
@@ -202,9 +205,30 @@ export function registerIpc(hooks: {
     await toolState.disconnect(which)
     return toolState.status(which)
   })
-  ipcMain.handle('connectors:testTool', (_e, id: unknown) =>
-    toolId(id) === 'maps' ? mapsTools.test() : browserTools.test()
-  )
+  ipcMain.handle('connectors:testTool', (_e, id: unknown) => {
+    const which = toolId(id)
+    return which === 'maps' ? mapsTools.test() : which === 'web' ? web.test() : browserTools.test()
+  })
+
+  // Navegador com login. A tela só recebe a situação (contas = nomes de sites).
+  web.setHooks({
+    changed: (info) => broadcast('webBrowser:changed', info),
+    notify: hooks.notifyPlain
+  })
+  ipcMain.handle('webBrowser:info', () => web.info())
+  ipcMain.handle('webBrowser:openLogin', async () => {
+    await web.openLogin()
+    return web.info()
+  })
+  ipcMain.handle('webBrowser:signOutAll', async () => {
+    await web.signOutAll()
+    return web.info()
+  })
+  ipcMain.handle('webBrowser:setAllowedSites', async (_e, sites: unknown) => {
+    if (!Array.isArray(sites)) throw new Error('Lista de sites inválida.')
+    await web.setAllowedSites(sites.filter((s): s is string => typeof s === 'string'))
+    return web.info()
+  })
 
   // Quadro de atividades. Só projetos que existem; o resto é conferido no serviço
   // (coluna e card existem, textos limpos). Mudanças vindas da tela não voltam como

@@ -51,6 +51,16 @@ temas claro e escuro, antes do commit.
 - Para testar horário perdido: agende para daqui a 2 min, encerre o app, espere passar
   2 min do horário e abra de novo; a execução deve aparecer como "missed".
 - O typecheck às vezes leva minutos; rode em segundo plano se precisar.
+- `npx electron-vite dev` **sem `--watch` não recompila**: depois de editar `src/main`,
+  encerre e abra de novo (ou use `npm run dev`, que tem `--watch`). As opções do
+  electron-vite (`--remoteDebuggingPort`) vão **antes** do `--`; depois dele vão as do
+  Electron (`--user-data-dir=...` para uma cópia com dados próprios).
+- **Navegador com login**: teste com um site local de login inventado (cookie
+  `HttpOnly; Secure` em `http://localhost` funciona no Chrome), nunca com a conta do
+  dono. Para "entrar" como o dono, ligue o `playwright-core` na porta de
+  `<dados>/browser-profile/DevToolsActivePort` e preencha o formulário do site falso. A
+  janela de login aparece na tela do dono: se ele entrar no Google nela, o perfil de
+  teste fica com a sessão dele; apague o perfil no fim ("Sair de todas as contas").
 
 ## Depois de testar
 

@@ -22,8 +22,8 @@ paralelo: **Claude** (Claude Code via Agent SDK) e **ChatGPT** (Codex via
 (instruções reutilizáveis), **automações** (fluxos de passos que rodam sozinhos num
 horário), **chats rápidos** (conversas fora de projeto, no menu lateral), **anexos**
 no chat, **MCP** (servidores de ferramentas cadastrados no app), **modelos de IA**
-(contas do Claude e do ChatGPT), **conectores** (Gmail por SMTP, e Google Maps e
-Navegador, que viram ferramentas dos agentes), **atividades** (quadro kanban por
+(contas do Claude e do ChatGPT), **conectores** (Gmail por SMTP, e Google Maps,
+Navegador e Navegador com login, que viram ferramentas dos agentes), **atividades** (quadro kanban por
 projeto) e o app fica na **bandeja do Windows** para as automações dispararem com a
 janela fechada. É distribuído como instalador NSIS.
 
@@ -54,7 +54,8 @@ src/main/        processo principal (Node)
   connectors/      store.ts (SMTP com nodemailer)
   tools/           ferramentas dos agentes vindas dos conectores: server.ts (servidor MCP
                    local, filtra por projeto), state.ts (ligados/desligados), maps.ts
-                   (Places API), browser.ts (navegador invisível), board.ts (ferramentas
+                   (Places API), browser.ts (navegador invisível), web.ts (Navegador com
+                   login: Chrome do Windows com perfil do The Tree), board.ts (ferramentas
                    "Atividades" do quadro), agent-tools.ts (o que cada agente recebe ao
                    iniciar: servidor do app + MCPs liberados)
   mcp/             MCPs cadastrados: store.ts (mcp-servers.json + segredos), test.ts
@@ -107,7 +108,9 @@ app instalado e o `npm run dev` compartilharem os mesmos dados):
 | `automations.json` | todas as automações |
 | `automation-runs/<automationId>/<runId>.json` | uma execução por arquivo (até 100 por automação) |
 | `connectors.json` | conectores SMTP, sem senha |
-| `tool-connectors.json` | Google Maps e Navegador ligados ou não |
+| `tool-connectors.json` | Google Maps, Navegador e Navegador com login ligados ou não |
+| `web-browser.json` | Navegador com login: sites permitidos e contas vistas (só nomes de sites) |
+| `browser-profile/` | perfil do Chrome do Navegador com login (as sessões do dono; apagado em "Sair de todas as contas") |
 | `mcp-servers.json` | MCPs cadastrados, sem segredos (os valores secretos ficam em `secrets.json`) |
 | `project-settings/<projectId>.json` | aba Configurações: padrões de modelo/esforço e ferramentas bloqueadas |
 | `boards/<projectId>.json` | quadro de atividades: colunas (com regras) e cards (com histórico e a execução da regra) |

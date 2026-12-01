@@ -71,7 +71,15 @@ interface CodexItem {
   changes?: { path: string; kind: { type: string }; diff: string }[]
   server?: string
   tool?: string
+  /** Argumentos da ferramenta de MCP (ex.: { url } do navegador com login). */
+  arguments?: unknown
   query?: string
+}
+
+/** O endereço que uma ferramenta de MCP recebeu, para a linha da conversa mostrar. */
+function urlOf(args: unknown): string {
+  const url = args && typeof args === 'object' ? (args as { url?: unknown }).url : undefined
+  return typeof url === 'string' && url ? ` · ${url}` : ''
 }
 
 /** Tira o "powershell.exe -Command" do começo, para mostrar só o comando em si. */
@@ -125,7 +133,7 @@ function describeItem(
       }
       return {
         name: (item.server && mcpTitles.get(item.server)) ?? item.server ?? 'MCP',
-        detail: (item.tool ?? '') + suffix
+        detail: (item.tool ?? '') + urlOf(item.arguments) + suffix
       }
     case 'webSearch':
       return { name: 'Pesquisa', detail: item.query ?? '' }
