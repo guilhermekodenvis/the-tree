@@ -170,11 +170,36 @@ async function loadToolOptions(): Promise<ToolOption[]> {
       ...TOOL_NAMES[status.id],
       connected: status.connected
     })),
-    // O quadro é do próprio projeto: não há o que ligar em Conectores.
+    // As abas do próprio projeto: não há o que ligar em Conectores.
     {
       key: 'board',
       name: 'Atividades',
       description: 'Ver o quadro deste projeto, criar, editar e mover cards.',
+      connected: true
+    },
+    {
+      key: 'agents',
+      name: 'Agentes',
+      description: 'Ver, criar, ajustar e apagar as conversas da aba Agentes (o bypass só você liga).',
+      connected: true
+    },
+    {
+      key: 'automations',
+      name: 'Automações',
+      description: 'Ver, criar, editar, rodar e apagar as automações deste projeto.',
+      connected: true
+    },
+    {
+      key: 'skills',
+      name: 'Skills',
+      description: 'Criar skills do projeto, trazer globais e tirar skills da aba Skills.',
+      connected: true
+    },
+    {
+      key: 'settings',
+      name: 'Configurações',
+      description:
+        'Mudar o nome, o grupo, os padrões das conversas novas e as ferramentas liberadas (menos esta).',
       connected: true
     },
     ...mcps.map(

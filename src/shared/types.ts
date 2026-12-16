@@ -106,7 +106,20 @@ export interface Project {
  * conector de ferramenta ('maps', 'browser'), as ferramentas do quadro de atividades
  * ('board') ou um MCP cadastrado ('mcp:<id>').
  */
-export type ProjectToolKey = ToolConnectorId | 'board' | `mcp:${string}`
+export type ProjectToolKey = ToolConnectorId | ProjectToolGroup | `mcp:${string}`
+
+/**
+ * Ferramentas para os agentes cuidarem do próprio projeto: o quadro (Atividades) e as
+ * abas Agentes, Automações, Skills e Configurações (tools/board.ts e tools/project.ts).
+ */
+export type ProjectToolGroup = 'board' | 'agents' | 'automations' | 'skills' | 'settings'
+
+/** Parte de um projeto que um agente mudou (a tela recarrega só ela). */
+export interface ProjectChange {
+  projectId: string
+  /** 'project' = nome ou grupo do projeto. */
+  area: 'agents' | 'skills' | 'settings' | 'project'
+}
 
 /**
  * Configurações de um projeto (aba Configurações). Guardam só o que foi mudado:
@@ -368,6 +381,11 @@ export interface TreeApi {
      * ferramenta que não existe) são descartados. Devolve o que ficou valendo.
      */
     saveSettings(id: string, settings: ProjectSettings): Promise<ProjectSettings>
+    /**
+     * Um agente mudou algo do projeto pelas ferramentas dele (conversas, skills,
+     * configurações, nome/grupo): a tela recarrega essa parte.
+     */
+    onChanged(listener: (change: ProjectChange) => void): () => void
   }
   groups: {
     /** Sem nome, cria "Novo grupo" (numerado se já existir). */

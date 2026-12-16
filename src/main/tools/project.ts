@@ -1,0 +1,986 @@
+// Ferramentas para os agentes cuidarem do próprio projeto, como o dono faz nas abas:
+// Agentes (conversas), Automações, Skills e Configurações. (Atividades fica em
+// board.ts; os arquivos o agente já mexe com as ferramentas dele.)
+//
+// Regras:
+// - Só o projeto da conversa que chama (nunca outro projeto); chats rápidos não têm.
+// - Cada grupo é liberado ou bloqueado na aba Configurações, como as outras ferramentas.
+// - O agente não liga o bypass de nenhuma conversa (aprovar tudo sozinho é decisão do
+//   dono), não apaga a própria conversa e não mexe na liberação das ferramentas
+//   "Configurações" (o bloqueio do dono continua valendo).
+// - Skills removidas saem do app, nunca do disco; uma skill global não sai do app pelo
+//   agente, só do projeto.
+// - Toda mudança avisa a tela (onChanged), que se atualiza sozinha.
+import { randomUUID } from 'node:crypto'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { isAbsolute, join, resolve } from 'node:path'
+import { AGENTS, agentInfo, isKnownAgent, resolveSettings } from '../../shared/agents'
+import {
+  describeTrigger,
+  formatDateTime,
+  RUN_STATUS_LABELS,
+  RUN_TRIGGER_LABELS,
+  STEP_LABELS,
+  stepProblems,
+  walk,
+  type Automation,
+  type Step,
+  type StepKind,
+  type Trigger,
+  type VarType
+} from '../../shared/automation'
+import type {
+  AgentId,
+  AgentSettings,
+  Conversation,
+  ConversationPreset,
+  ProjectChange,
+  ProjectToolKey
+} from '../../shared/types'
+import type { AgentManager } from '../agents/manager'
+import type { AutomationEngine } from '../automations/engine'
+import * as projects from '../projects/store'
+import * as projectSettings from '../projects/settings'
+import * as skills from '../skills/store'
+import * as mcpStore from '../mcp/store'
+import { isConnected, TOOL_CONNECTORS } from './state'
+import type { Caller, Content, ToolDef } from './server'
+
+/** Parte do projeto que mudou, para a tela recarregar só ela. */
+export type ProjectArea = ProjectChange['area']
+
+/** O que as ferramentas precisam do resto do app (ligado em ipc.ts). */
+export interface ProjectActions {
+  agents: AgentManager
+  engine: AutomationEngine
+  changed(projectId: string, area: ProjectArea): void
+}
+
+let actions: ProjectActions | null = null
+
+export function setProjectActions(next: ProjectActions): void {
+  actions = next
+}
+
+function need(): ProjectActions {
+  if (!actions) throw new Error('O projeto não está disponível agora.')
+  return actions
+}
+
+const json = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
+const str = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() ? value.trim() : undefined
+const clip = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max)}…` : text
+
+// ---------------------------------------------------------------------------
+// Agentes (conversas do projeto)
+
+/** "claude" ou "chatgpt" (o nome que o dono vê); "codex" também vale. */
+function agentIdOf(value: unknown): AgentId {
+  const text = (str(value) ?? '').toLowerCase()
+  const id = text === 'chatgpt' || text === 'gpt' || text === 'openai' ? 'codex' : text
+  if (!isKnownAgent(id)) throw new Error('Informe "agent": "claude" ou "chatgpt".')
+  return id
+}
+
+/** Modelo ou esforço pelo id ("claude-opus-5-5") ou pelo nome da tela ("Opus 5.5"). */
+function choiceOf(
+  agent: AgentId,
+  field: 'models' | 'efforts',
+  value: unknown
+): string | undefined {
+  const text = str(value)
+  if (!text) return undefined
+  const list = agentInfo(agent)?.[field] ?? []
+  const found = list.find(
+    (c) => c.id === text || c.label.toLowerCase() === text.toLowerCase()
+  )
+  if (!found) {
+    const kind = field === 'models' ? 'Modelo' : 'Esforço'
+    throw new Error(
+      `${kind} desconhecido para o ${agentInfo(agent)?.name}: "${text}". Opções: ${list.map((c) => c.label).join(', ')}.`
+    )
+  }
+  return found.id
+}
+
+function labelOf(agent: AgentId, field: 'models' | 'efforts', id: string | null): string | null {
+  return agentInfo(agent)?.[field].find((c) => c.id === id)?.label ?? id
+}
+
+/** Skills por id ou nome, entre as que o projeto pode usar. */
+async function skillIdsOf(projectId: string, value: unknown): Promise<string[] | undefined> {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) throw new Error('"skills" deve ser uma lista de ids ou nomes.')
+  const available = await skills.available(projectId)
+  return value.map((item) => {
+    const text = String(item ?? '').trim()
+    const skill =
+      available.find((s) => s.id === text) ??
+      available.find((s) => s.name.toLowerCase() === text.toLowerCase())
+    if (!skill) {
+      throw new Error(
+        `Skill não encontrada neste projeto: "${text}". Veja as disponíveis em skills_list.`
+      )
+    }
+    return skill.id
+  })
+}
+
+function conversationOf(list: Conversation[], value: unknown): Conversation {
+  const text = str(value) ?? ''
+  const found =
+    list.find((c) => c.id === text) ??
+    list.find((c) => c.name.toLowerCase() === text.toLowerCase())
+  if (!found) {
+    throw new Error(
+      `Agente não encontrado: "${text}". Agentes do projeto: ${list.map((c) => c.name).join(', ') || 'nenhum'}.`
+    )
+  }
+  return found
+}
+
+async function viewAgents(projectId: string, caller: Caller) {
+  const { agents } = need()
+  const names = new Map((await skills.available(projectId)).map((s) => [s.id, s.name]))
+  const self = agents.conversationOfSession(caller.owner)
+  return (await agents.list(projectId)).map((c) => ({
+    id: c.id,
+    nome: c.name,
+    agente: agentInfo(c.agent)?.name ?? c.agent,
+    modelo: labelOf(c.agent, 'models', c.settings.model),
+    esforco: labelOf(c.agent, 'efforts', c.settings.effort),
+    bypass: c.bypass,
+    skills_fixas: c.preset.skills.map((id) => names.get(id) ?? id),
+    instrucoes_fixas: c.preset.instructions,
+    resumo_automatico: c.preset.autoSummary,
+    ...(c.id === self ? { esta_conversa: true } : {})
+  }))
+}
+
+/** Aplica nome, modelo/esforço e ajustes fixos que vieram na ferramenta. */
+async function applyAgentChanges(
+  projectId: string,
+  conversation: Conversation,
+  args: Record<string, unknown>
+): Promise<void> {
+  const { agents } = need()
+  const name = str(args.name)
+  if (name) await agents.rename(projectId, conversation.id, clip(name, 80))
+  const settings: Partial<AgentSettings> = {}
+  const model = choiceOf(conversation.agent, 'models', args.model)
+  const effort = choiceOf(conversation.agent, 'efforts', args.effort)
+  if (model) settings.model = model
+  if (effort) settings.effort = effort
+  if (model || effort) await agents.setSettings(projectId, conversation.id, settings)
+  const preset: Partial<ConversationPreset> = {}
+  const skillIds = await skillIdsOf(projectId, args.skills)
+  if (skillIds) preset.skills = skillIds
+  if (typeof args.instructions === 'string') preset.instructions = args.instructions
+  if (typeof args.auto_summary === 'boolean') preset.autoSummary = args.auto_summary
+  if (Object.keys(preset).length > 0) await agents.setPreset(projectId, conversation.id, preset)
+}
+
+const AGENT_FIELDS = {
+  name: { type: 'string', description: 'Nome do agente na lista (ex.: "Developer").' },
+  model: {
+    type: 'string',
+    description:
+      'Modelo, pelo nome da tela. Claude: Opus 5.5, Fable 5.2, Sonnet 5.5. ChatGPT: 6.2 Sol, 6.2 Astra.'
+  },
+  effort: {
+    type: 'string',
+    description: 'Esforço. Claude: Baixo, Médio, Alto, Extra. ChatGPT: Baixo, Médio, Elevado, Muito elevado.'
+  },
+  instructions: {
+    type: 'string',
+    description: 'Instruções fixas, enviadas no fim de toda mensagem da conversa ("" apaga).'
+  },
+  skills: {
+    type: 'array',
+    items: { type: 'string' },
+    description: 'Skills fixas (ids ou nomes, veja skills_list), usadas em toda mensagem. [] tira todas.'
+  },
+  auto_summary: {
+    type: 'boolean',
+    description: 'Resumo em tempo real atualizado sozinho depois de cada resposta.'
+  }
+}
+
+const AGENT_TOOLS: ToolDef[] = [
+  {
+    connector: 'agents',
+    name: 'agents_list',
+    description:
+      'Lista os agentes (conversas) do projeto, na ordem da aba Agentes: id, nome, Claude ou ChatGPT, modelo, esforço, bypass, skills e instruções fixas. A sua própria conversa vem marcada com esta_conversa.',
+    inputSchema: { type: 'object', properties: {} },
+    async run(_args, caller) {
+      return json({
+        agentes: await viewAgents(caller.projectId, caller),
+        opcoes: AGENTS.map((a) => ({
+          agente: a.name,
+          modelos: a.models.map((c) => c.label),
+          esforcos: a.efforts.map((c) => c.label)
+        }))
+      })
+    }
+  },
+  {
+    connector: 'agents',
+    name: 'agent_create',
+    description:
+      'Cria um agente (conversa) novo na aba Agentes do projeto, com o Claude ou o ChatGPT. Sem modelo/esforço, usa o padrão do projeto. A conversa começa vazia: o dono escreve nela quando quiser.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent: { type: 'string', enum: ['claude', 'chatgpt'], description: 'Qual IA.' },
+        ...AGENT_FIELDS
+      },
+      required: ['agent']
+    },
+    async run(args, caller) {
+      const { agents, changed } = need()
+      const agent = agentIdOf(args.agent)
+      // Confere modelo, esforço e skills antes de criar, para não sobrar conversa pela metade.
+      choiceOf(agent, 'models', args.model)
+      choiceOf(agent, 'efforts', args.effort)
+      await skillIdsOf(caller.projectId, args.skills)
+      const conversation = await agents.create(caller.projectId, agent)
+      await applyAgentChanges(caller.projectId, conversation, args)
+      changed(caller.projectId, 'agents')
+      const created = (await viewAgents(caller.projectId, caller)).find(
+        (c) => c.id === conversation.id
+      )
+      return json({ criado: created })
+    }
+  },
+  {
+    connector: 'agents',
+    name: 'agent_update',
+    description:
+      'Muda um agente do projeto (pelo id ou nome): nome, modelo, esforço, instruções fixas, skills fixas e resumo automático. Só o que vier muda. O bypass só o dono liga.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent_id: { type: 'string', description: 'Id ou nome do agente (veja agents_list).' },
+        ...AGENT_FIELDS
+      },
+      required: ['agent_id']
+    },
+    async run(args, caller) {
+      const { agents, changed } = need()
+      const conversation = conversationOf(await agents.list(caller.projectId), args.agent_id)
+      await applyAgentChanges(caller.projectId, conversation, args)
+      changed(caller.projectId, 'agents')
+      return json({
+        atualizado: (await viewAgents(caller.projectId, caller)).find(
+          (c) => c.id === conversation.id
+        )
+      })
+    }
+  },
+  {
+    connector: 'agents',
+    name: 'agent_delete',
+    description:
+      'Apaga um agente (conversa) do projeto e o histórico dele. Não dá para desfazer; não apaga a sua própria conversa.',
+    inputSchema: {
+      type: 'object',
+      properties: { agent_id: { type: 'string', description: 'Id ou nome do agente.' } },
+      required: ['agent_id']
+    },
+    async run(args, caller) {
+      const { agents, changed } = need()
+      const conversation = conversationOf(await agents.list(caller.projectId), args.agent_id)
+      if (conversation.id === agents.conversationOfSession(caller.owner)) {
+        throw new Error('Esta é a sua própria conversa: só o dono pode apagá-la.')
+      }
+      await agents.remove(caller.projectId, conversation.id)
+      changed(caller.projectId, 'agents')
+      return json({ apagado: conversation.name })
+    }
+  }
+]
+
+// ---------------------------------------------------------------------------
+// Automações
+
+const VAR_TYPES: VarType[] = ['text', 'number', 'boolean', 'list', 'object']
+const TIME = /^([01]?\d|2[0-3]):[0-5]\d$/
+
+function triggerOf(value: unknown): Trigger {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const time = typeof raw.time === 'string' && TIME.test(raw.time) ? raw.time : null
+  const needTime = (): string => {
+    if (!time) throw new Error('Informe "time" no formato HH:MM (ex.: "09:00").')
+    return time.padStart(5, '0')
+  }
+  switch (raw.kind) {
+    case 'manual':
+      return { kind: 'manual' }
+    case 'once': {
+      if (typeof raw.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw.date)) {
+        throw new Error('Informe "date" no formato AAAA-MM-DD.')
+      }
+      return { kind: 'once', date: raw.date, time: needTime() }
+    }
+    case 'daily':
+      return { kind: 'daily', time: needTime() }
+    case 'weekly': {
+      const days = Array.isArray(raw.days)
+        ? [...new Set(raw.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))]
+        : []
+      if (days.length === 0) throw new Error('Informe "days": dias da semana, 0 = domingo ... 6 = sábado.')
+      return { kind: 'weekly', days, time: needTime() }
+    }
+    case 'monthly': {
+      const day = Number(raw.day)
+      if (!Number.isInteger(day) || day < 1 || day > 31) throw new Error('Informe "day" de 1 a 31.')
+      return { kind: 'monthly', day, time: needTime() }
+    }
+    default:
+      throw new Error('"trigger.kind" deve ser manual, once, daily, weekly ou monthly.')
+  }
+}
+
+/**
+ * Passos vindos do agente, completados como a tela faria ao criar cada um (o que não
+ * vier fica no padrão). Tipo desconhecido é recusado: um passo estranho quebraria o
+ * quadro do fluxo.
+ */
+function stepsOf(value: unknown): Step[] {
+  if (!Array.isArray(value)) throw new Error('"steps" deve ser uma lista de passos.')
+  const text = (raw: Record<string, unknown>, key: string, fallback = ''): string =>
+    typeof raw[key] === 'string' ? (raw[key] as string) : fallback
+  const varType = (v: unknown): VarType => (VAR_TYPES.includes(v as VarType) ? (v as VarType) : 'text')
+  const convert = (item: unknown): Step => {
+    const raw = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
+    const kind = raw.kind as StepKind
+    if (!(kind in STEP_LABELS)) {
+      throw new Error(
+        `Passo com "kind" desconhecido: "${String(raw.kind)}". Use: ${Object.keys(STEP_LABELS).join(', ')}.`
+      )
+    }
+    const id = typeof raw.id === 'string' && raw.id ? raw.id : randomUUID()
+    const name = text(raw, 'name', STEP_LABELS[kind]).slice(0, 80) || STEP_LABELS[kind]
+    switch (kind) {
+      case 'agent': {
+        const agent = raw.agent === undefined ? 'claude' : agentIdOf(raw.agent)
+        const output = (raw.output && typeof raw.output === 'object' ? raw.output : {}) as Record<
+          string,
+          unknown
+        >
+        return {
+          id,
+          kind,
+          name,
+          agent,
+          model: choiceOf(agent, 'models', raw.model) ?? resolveSettings(agent, undefined).model,
+          effort: choiceOf(agent, 'efforts', raw.effort) ?? resolveSettings(agent, undefined).effort,
+          skills: Array.isArray(raw.skills) ? raw.skills.filter((s): s is string => typeof s === 'string') : [],
+          prompt: text(raw, 'prompt'),
+          output: { variable: text(output, 'variable'), type: varType(output.type) }
+        }
+      }
+      case 'set':
+        return { id, kind, name, variable: text(raw, 'variable'), type: varType(raw.type), code: text(raw, 'code') }
+      case 'if':
+        return {
+          id,
+          kind,
+          name,
+          condition: text(raw, 'condition'),
+          then: raw.then === undefined ? [] : stepsOf(raw.then),
+          else: raw.else === undefined ? [] : stepsOf(raw.else)
+        }
+      case 'loop':
+        return {
+          id,
+          kind,
+          name,
+          mode: raw.mode === 'times' ? 'times' : 'each',
+          list: text(raw, 'list'),
+          count: text(raw, 'count', '3'),
+          item: text(raw, 'item', 'item'),
+          index: text(raw, 'index', 'indice'),
+          body: raw.body === undefined ? [] : stepsOf(raw.body)
+        }
+      case 'email':
+        return {
+          id,
+          kind,
+          name,
+          connectorId: str(raw.connectorId) ?? null,
+          to: text(raw, 'to'),
+          subject: text(raw, 'subject'),
+          body: text(raw, 'body')
+        }
+      case 'approval':
+        return { id, kind, name, message: text(raw, 'message') }
+      case 'result': {
+        const type = ['text', 'list', 'link', 'file'].includes(raw.type as string)
+          ? (raw.type as 'text' | 'list' | 'link' | 'file')
+          : 'text'
+        return { id, kind, name, type, value: text(raw, 'value') }
+      }
+      case 'moveCard':
+        return { id, kind, name, columnId: str(raw.columnId) ?? null }
+    }
+  }
+  return value.map(convert)
+}
+
+/** O que falta configurar em cada passo (a tela mostra o mesmo aviso). */
+function problemsOf(steps: Step[]): { passo: string; problemas: string[] }[] {
+  const found: { passo: string; problemas: string[] }[] = []
+  walk(steps, (step) => {
+    const problems = stepProblems(step)
+    if (problems.length) found.push({ passo: step.name, problemas: problems })
+  })
+  return found
+}
+
+async function automationOf(projectId: string, value: unknown): Promise<Automation> {
+  const text = str(value) ?? ''
+  const all = (await need().engine.list(projectId)).map((s) => s.automation)
+  const found =
+    all.find((a) => a.id === text) ?? all.find((a) => a.name.toLowerCase() === text.toLowerCase())
+  if (!found) {
+    throw new Error(
+      `Automação não encontrada: "${text}". Automações do projeto: ${all.map((a) => a.name).join(', ') || 'nenhuma'}.`
+    )
+  }
+  return found
+}
+
+/** Monta a automação nova a partir dos campos que vieram (o resto continua igual). */
+function withChanges(current: Automation, args: Record<string, unknown>): Automation {
+  return {
+    ...current,
+    ...(str(args.name) ? { name: str(args.name) as string } : {}),
+    ...(typeof args.enabled === 'boolean' ? { enabled: args.enabled } : {}),
+    ...(args.trigger !== undefined ? { trigger: triggerOf(args.trigger) } : {}),
+    ...(args.when_missed === 'skip' || args.when_missed === 'run'
+      ? { whenMissed: args.when_missed }
+      : {}),
+    ...(args.steps !== undefined ? { steps: stepsOf(args.steps) } : {})
+  }
+}
+
+const STEPS_HELP =
+  'Passos (lista, na ordem; "if" e "loop" têm passos dentro). Cada passo: {kind, name, ...}. ' +
+  'agent: {agent: "claude"|"chatgpt", model?, effort?, skills?: [ids], prompt (aceita {{variavel}}), ' +
+  'output: {variable, type}}. set: {variable, type, code (JavaScript)}. if: {condition (JavaScript), ' +
+  'then: [passos], else: [passos]}. loop: {mode: "each"|"times", list (JavaScript, no each), count ' +
+  '(no times), item, index, body: [passos]}. email: {connectorId, to, subject, body}. approval: ' +
+  '{message}. result: {type: "text"|"list"|"link"|"file", value}. moveCard: {columnId} (só em ' +
+  'execuções disparadas por um card). type de variável: text, number, boolean, list, object. ' +
+  'Variáveis de sempre: agora, execucao, card.'
+
+const AUTOMATION_FIELDS = {
+  name: { type: 'string', description: 'Nome da automação.' },
+  enabled: { type: 'boolean', description: 'Ligada (o horário dispara) ou desligada.' },
+  trigger: {
+    type: 'object',
+    description:
+      'Quando dispara: {kind: "manual"} | {kind: "once", date: "AAAA-MM-DD", time: "HH:MM"} | {kind: "daily", time} | {kind: "weekly", days: [0-6, 0 = domingo], time} | {kind: "monthly", day: 1-31, time}.'
+  },
+  when_missed: {
+    type: 'string',
+    enum: ['run', 'skip'],
+    description: 'Se o app estava fechado na hora: roda ao voltar (run) ou pula (skip).'
+  },
+  steps: { type: 'array', items: { type: 'object' }, description: STEPS_HELP }
+}
+
+const AUTOMATION_TOOLS: ToolDef[] = [
+  {
+    connector: 'automations',
+    name: 'automations_list',
+    description:
+      'Lista as automações do projeto: id, nome, ligada, quando dispara, próxima execução, execução em andamento e quantos passos tem.',
+    inputSchema: { type: 'object', properties: {} },
+    async run(_args, caller) {
+      const list = await need().engine.list(caller.projectId)
+      return json(
+        list.map(({ automation: a, nextRunAt, active }) => ({
+          id: a.id,
+          nome: a.name,
+          ligada: a.enabled,
+          gatilho: describeTrigger(a.trigger),
+          proxima_execucao: nextRunAt ? formatDateTime(nextRunAt) : null,
+          em_andamento: active ? RUN_STATUS_LABELS[active.status] : null,
+          passos: a.steps.length
+        }))
+      )
+    }
+  },
+  {
+    connector: 'automations',
+    name: 'automation_get',
+    description:
+      'Mostra uma automação inteira (pelo id ou nome): gatilho e todos os passos, no mesmo formato aceito por automation_update, e o que falta configurar.',
+    inputSchema: {
+      type: 'object',
+      properties: { automation_id: { type: 'string', description: 'Id ou nome da automação.' } },
+      required: ['automation_id']
+    },
+    async run(args, caller) {
+      const a = await automationOf(caller.projectId, args.automation_id)
+      return json({
+        id: a.id,
+        name: a.name,
+        enabled: a.enabled,
+        trigger: a.trigger,
+        gatilho: describeTrigger(a.trigger),
+        when_missed: a.whenMissed,
+        steps: a.steps,
+        falta_configurar: problemsOf(a.steps)
+      })
+    }
+  },
+  {
+    connector: 'automations',
+    name: 'automation_create',
+    description:
+      'Cria uma automação no projeto. Sem gatilho, ela é só manual ("Rodar agora"). Devolve o id e o que falta configurar nos passos.',
+    inputSchema: { type: 'object', properties: AUTOMATION_FIELDS, required: ['name'] },
+    async run(args, caller) {
+      const { engine } = need()
+      // Confere tudo antes de criar, para não sobrar uma automação vazia se algo vier errado.
+      if (args.trigger !== undefined) triggerOf(args.trigger)
+      if (args.steps !== undefined) stepsOf(args.steps)
+      const created = await engine.create(caller.projectId, str(args.name))
+      const saved = await engine.save(withChanges(created, args))
+      return json({
+        criada: saved.automation.id,
+        nome: saved.automation.name,
+        gatilho: describeTrigger(saved.automation.trigger),
+        falta_configurar: problemsOf(saved.automation.steps)
+      })
+    }
+  },
+  {
+    connector: 'automations',
+    name: 'automation_update',
+    description:
+      'Muda uma automação (pelo id ou nome): nome, ligada, gatilho, o que fazer se o horário passar e os passos. "steps" substitui a lista inteira: leia antes com automation_get e devolva a lista completa.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        automation_id: { type: 'string', description: 'Id ou nome da automação.' },
+        ...AUTOMATION_FIELDS
+      },
+      required: ['automation_id']
+    },
+    async run(args, caller) {
+      const current = await automationOf(caller.projectId, args.automation_id)
+      const saved = await need().engine.save(withChanges(current, args))
+      return json({
+        atualizada: saved.automation.id,
+        gatilho: describeTrigger(saved.automation.trigger),
+        falta_configurar: problemsOf(saved.automation.steps)
+      })
+    }
+  },
+  {
+    connector: 'automations',
+    name: 'automation_delete',
+    description:
+      'Apaga uma automação do projeto e o histórico de execuções dela (execuções na fila são canceladas). Não dá para desfazer.',
+    inputSchema: {
+      type: 'object',
+      properties: { automation_id: { type: 'string', description: 'Id ou nome da automação.' } },
+      required: ['automation_id']
+    },
+    async run(args, caller) {
+      const automation = await automationOf(caller.projectId, args.automation_id)
+      await need().engine.remove(automation.id)
+      return json({ apagada: automation.name })
+    }
+  },
+  {
+    connector: 'automations',
+    name: 'automation_run',
+    description:
+      'Roda a automação agora (como o botão "Rodar agora"). Devolve o id da execução; acompanhe com automation_runs e automation_run_get.',
+    inputSchema: {
+      type: 'object',
+      properties: { automation_id: { type: 'string', description: 'Id ou nome da automação.' } },
+      required: ['automation_id']
+    },
+    async run(args, caller) {
+      const automation = await automationOf(caller.projectId, args.automation_id)
+      return json({ execucao: await need().engine.runNow(automation.id) })
+    }
+  },
+  {
+    connector: 'automations',
+    name: 'automation_runs',
+    description: 'Últimas execuções de uma automação: id, como começou, situação, datas e erro.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        automation_id: { type: 'string', description: 'Id ou nome da automação.' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Quantas (padrão 10).' }
+      },
+      required: ['automation_id']
+    },
+    async run(args, caller) {
+      const automation = await automationOf(caller.projectId, args.automation_id)
+      const limit = typeof args.limit === 'number' ? Math.min(Math.max(args.limit, 1), 50) : 10
+      const runs = (await need().engine.runs(automation.id)).slice(0, limit)
+      return json(
+        runs.map((r) => ({
+          id: r.id,
+          origem: RUN_TRIGGER_LABELS[r.trigger],
+          situacao: RUN_STATUS_LABELS[r.status],
+          criada: formatDateTime(r.createdAt),
+          terminou: r.endedAt ? formatDateTime(r.endedAt) : null,
+          erro: r.error
+        }))
+      )
+    }
+  },
+  {
+    connector: 'automations',
+    name: 'automation_run_get',
+    description:
+      'Detalhes de uma execução: situação, erro, resultado final, variáveis no fim e o que cada passo recebeu e entregou.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        automation_id: { type: 'string', description: 'Id ou nome da automação.' },
+        run_id: { type: 'string', description: 'Id da execução (veja automation_runs).' }
+      },
+      required: ['automation_id', 'run_id']
+    },
+    async run(args, caller) {
+      const automation = await automationOf(caller.projectId, args.automation_id)
+      const run = await need().engine.getRun(automation.id, String(args.run_id ?? ''))
+      const names = new Map<string, string>()
+      walk(run.steps, (s) => names.set(s.id, s.name))
+      const short = (value: unknown): unknown => {
+        const text = typeof value === 'string' ? value : JSON.stringify(value ?? null)
+        return text.length > 3000 ? `${text.slice(0, 3000)}… (cortado)` : value
+      }
+      return json({
+        situacao: RUN_STATUS_LABELS[run.status],
+        erro: run.error,
+        resultado: run.result ? { tipo: run.result.type, valor: short(run.result.value) } : null,
+        variaveis: short(run.vars),
+        aguardando_aprovacao: run.approval?.message ?? null,
+        passos: run.nodes.map((n) => ({
+          passo: names.get(n.stepId) ?? n.stepId,
+          volta: n.iteration.length ? n.iteration : undefined,
+          situacao: n.status,
+          recebeu: n.input === null ? undefined : short(n.input),
+          entregou: short(n.output),
+          erro: n.error ?? undefined
+        }))
+      })
+    }
+  }
+]
+
+// ---------------------------------------------------------------------------
+// Skills
+
+/** Nome de pasta a partir do nome da skill ("Revisar PR" → "revisar-pr"). */
+function slug(name: string): string {
+  return (
+    name
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 60) || 'skill'
+  )
+}
+
+/** Uma linha só, sem aspas soltas, para o cabeçalho do SKILL.md. */
+const yamlLine = (text: string): string => JSON.stringify(text.replace(/\s+/g, ' ').trim())
+
+const SKILL_TOOLS: ToolDef[] = [
+  {
+    connector: 'skills',
+    name: 'skills_list',
+    description:
+      'Lista as skills que o projeto pode usar: as do projeto, as globais trazidas para ele e as demais globais (que dá para trazer com skill_import). Cada uma com id, nome, descrição e arquivo.',
+    inputSchema: { type: 'object', properties: {} },
+    async run(_args, caller) {
+      const mine = await skills.listProject(caller.projectId)
+      const imported = new Set(mine.imported.map((s) => s.id))
+      const others = (await skills.listGlobal()).filter((s) => !imported.has(s.id))
+      const view = (s: (typeof mine.own)[number]) => ({
+        id: s.id,
+        nome: s.name,
+        descricao: s.description,
+        arquivo: s.path,
+        ...(s.missing ? { faltando_no_disco: true } : {})
+      })
+      return json({
+        do_projeto: mine.own.map(view),
+        globais_trazidas: mine.imported.map(view),
+        outras_globais: others.map(view)
+      })
+    }
+  },
+  {
+    connector: 'skills',
+    name: 'skill_create',
+    description:
+      'Cria uma skill do projeto: grava <pasta do projeto>/.claude/skills/<nome>/SKILL.md com o nome, a descrição e as instruções, e a adiciona à aba Skills. Para mudar o texto depois, edite o arquivo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Nome da skill.' },
+        description: { type: 'string', description: 'Quando usar a skill (uma ou duas frases).' },
+        instructions: { type: 'string', description: 'As instruções, em Markdown.' }
+      },
+      required: ['name', 'description', 'instructions']
+    },
+    async run(args, caller) {
+      const project = await projects.get(caller.projectId)
+      if (!project) throw new Error('Este projeto não existe mais.')
+      const name = str(args.name)
+      const instructions = typeof args.instructions === 'string' ? args.instructions.trim() : ''
+      if (!name || !instructions) throw new Error('Informe "name" e "instructions".')
+      const dir = join(project.path, '.claude', 'skills', slug(name))
+      const file = join(dir, 'SKILL.md')
+      if (await stat(file).catch(() => null)) {
+        throw new Error(`Já existe uma skill em ${file}. Edite o arquivo ou use outro nome.`)
+      }
+      await mkdir(dir, { recursive: true })
+      const text = `---\nname: ${yamlLine(name)}\ndescription: ${yamlLine(str(args.description) ?? '')}\n---\n\n${instructions}\n`
+      await writeFile(file, text, 'utf8')
+      const [skill] = await skills.add(dir, caller.projectId)
+      need().changed(caller.projectId, 'skills')
+      return json({ criada: skill.id, nome: skill.name, arquivo: file })
+    }
+  },
+  {
+    connector: 'skills',
+    name: 'skill_add',
+    description:
+      'Adiciona à aba Skills do projeto uma skill que já existe no disco: uma pasta com SKILL.md, uma pasta com várias delas, ou um arquivo .md. Caminho absoluto ou relativo à pasta do projeto.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Caminho da pasta ou do arquivo.' } },
+      required: ['path']
+    },
+    async run(args, caller) {
+      const project = await projects.get(caller.projectId)
+      if (!project) throw new Error('Este projeto não existe mais.')
+      const raw = str(args.path)
+      if (!raw) throw new Error('Informe o caminho em "path".')
+      const added = await skills.add(isAbsolute(raw) ? raw : resolve(project.path, raw), caller.projectId)
+      need().changed(caller.projectId, 'skills')
+      return json({ adicionadas: added.map((s) => ({ id: s.id, nome: s.name })) })
+    }
+  },
+  {
+    connector: 'skills',
+    name: 'skill_import',
+    description: 'Traz uma skill global (de outras_globais em skills_list) para a aba Skills do projeto.',
+    inputSchema: {
+      type: 'object',
+      properties: { skill_id: { type: 'string', description: 'Id ou nome da skill global.' } },
+      required: ['skill_id']
+    },
+    async run(args, caller) {
+      const text = str(args.skill_id) ?? ''
+      const globals = await skills.listGlobal()
+      const skill =
+        globals.find((s) => s.id === text) ??
+        globals.find((s) => s.name.toLowerCase() === text.toLowerCase())
+      if (!skill) throw new Error(`Skill global não encontrada: "${text}".`)
+      await skills.importToProject(caller.projectId, skill.id)
+      need().changed(caller.projectId, 'skills')
+      return json({ trazida: skill.name })
+    }
+  },
+  {
+    connector: 'skills',
+    name: 'skill_remove',
+    description:
+      'Tira uma skill da aba Skills do projeto. Skill do projeto sai do app (o arquivo continua no disco); skill global só deixa de estar no projeto (continua no menu Skills).',
+    inputSchema: {
+      type: 'object',
+      properties: { skill_id: { type: 'string', description: 'Id ou nome da skill.' } },
+      required: ['skill_id']
+    },
+    async run(args, caller) {
+      const text = str(args.skill_id) ?? ''
+      const { own, imported } = await skills.listProject(caller.projectId)
+      const match = (s: { id: string; name: string }) =>
+        s.id === text || s.name.toLowerCase() === text.toLowerCase()
+      const local = own.find(match)
+      const global = imported.find(match)
+      if (local) await skills.remove(local.id)
+      else if (global) await skills.removeFromProject(caller.projectId, global.id)
+      else throw new Error(`Skill não encontrada na aba Skills do projeto: "${text}".`)
+      need().changed(caller.projectId, 'skills')
+      return json({ removida: (local ?? global)?.name })
+    }
+  }
+]
+
+// ---------------------------------------------------------------------------
+// Configurações
+
+/** Nomes das ferramentas na aba Configurações (chave → nome na tela). */
+const TOOL_NAMES: Record<string, string> = {
+  maps: 'Google Maps',
+  browser: 'Navegador',
+  web: 'Navegador com login',
+  board: 'Atividades',
+  agents: 'Agentes',
+  automations: 'Automações',
+  skills: 'Skills',
+  settings: 'Configurações'
+}
+
+async function toolKeys(): Promise<{ key: ProjectToolKey; name: string; connected: boolean }[]> {
+  const list: { key: ProjectToolKey; name: string; connected: boolean }[] = []
+  for (const id of TOOL_CONNECTORS) {
+    list.push({ key: id, name: TOOL_NAMES[id], connected: await isConnected(id) })
+  }
+  for (const key of ['board', 'agents', 'automations', 'skills', 'settings'] as const) {
+    list.push({ key, name: TOOL_NAMES[key], connected: true })
+  }
+  for (const mcp of await mcpStore.list()) {
+    list.push({ key: `mcp:${mcp.id}`, name: `MCP ${mcp.title}`, connected: true })
+  }
+  return list
+}
+
+async function viewSettings(projectId: string) {
+  const project = await projects.get(projectId)
+  if (!project) throw new Error('Este projeto não existe mais.')
+  const { groups } = await projects.list()
+  const settings = await projectSettings.get(projectId)
+  return {
+    nome: project.name,
+    pasta: project.path,
+    grupo: groups.find((g) => g.id === project.groupId)?.name ?? null,
+    grupos_existentes: groups.map((g) => g.name),
+    conversas_novas: AGENTS.map((a) => {
+      const current = resolveSettings(a.id, settings.defaults[a.id])
+      return {
+        agente: a.name,
+        modelo: labelOf(a.id, 'models', current.model),
+        esforco: labelOf(a.id, 'efforts', current.effort)
+      }
+    }),
+    ferramentas: (await toolKeys()).map((t) => ({
+      chave: t.key,
+      nome: t.name,
+      liberada: t.connected && settings.tools[t.key] !== false,
+      ...(t.connected ? {} : { desligada_no_app: true })
+    }))
+  }
+}
+
+const SETTINGS_TOOLS: ToolDef[] = [
+  {
+    connector: 'settings',
+    name: 'settings_get',
+    description:
+      'Configurações do projeto (aba Configurações): nome, pasta, grupo, modelo e esforço das conversas novas de cada IA e quais ferramentas os agentes podem usar.',
+    inputSchema: { type: 'object', properties: {} },
+    async run(_args, caller) {
+      return json(await viewSettings(caller.projectId))
+    }
+  },
+  {
+    connector: 'settings',
+    name: 'settings_update',
+    description:
+      'Muda as configurações do projeto: nome, grupo (nome de um grupo existente; "" = sem grupo), modelo/esforço das conversas novas e ferramentas liberadas/bloqueadas. Só o que vier muda; vale para as próximas conversas. A liberação das ferramentas "Configurações" só o dono muda.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Nome do projeto no app (a pasta não muda).' },
+        group: { type: 'string', description: 'Nome do grupo, ou "" para "Sem grupo".' },
+        new_conversations: {
+          type: 'object',
+          description:
+            'Padrões das conversas novas: {"claude": {"model": "Opus 5.5", "effort": "Alto"}, "chatgpt": {"model": "6.2 Sol", "effort": "Médio"}}.'
+        },
+        tools: {
+          type: 'object',
+          description:
+            'Ferramentas por chave (veja settings_get): {"maps": true, "web": false, "mcp:<id>": true}. true = liberada, false = bloqueada.'
+        }
+      }
+    },
+    async run(args, caller) {
+      const { projectId } = caller
+      const project = await projects.get(projectId)
+      if (!project) throw new Error('Este projeto não existe mais.')
+      // Confere tudo antes de gravar qualquer coisa.
+      let groupId: string | null | undefined
+      if (typeof args.group === 'string') {
+        const wanted = args.group.trim()
+        if (!wanted) groupId = null
+        else {
+          const { groups } = await projects.list()
+          const group = groups.find((g) => g.name.toLowerCase() === wanted.toLowerCase())
+          if (!group) {
+            throw new Error(`Grupo não encontrado: "${wanted}". Grupos: ${groups.map((g) => g.name).join(', ')}.`)
+          }
+          groupId = group.id
+        }
+      }
+      const current = await projectSettings.get(projectId)
+      const defaults = { ...current.defaults }
+      if (args.new_conversations && typeof args.new_conversations === 'object') {
+        for (const [key, value] of Object.entries(args.new_conversations as Record<string, unknown>)) {
+          const agent = agentIdOf(key)
+          const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+          const model = choiceOf(agent, 'models', raw.model)
+          const effort = choiceOf(agent, 'efforts', raw.effort)
+          defaults[agent] = {
+            ...resolveSettings(agent, defaults[agent]),
+            ...(model ? { model } : {}),
+            ...(effort ? { effort } : {})
+          }
+        }
+      }
+      const tools = { ...current.tools }
+      if (args.tools && typeof args.tools === 'object') {
+        const known = new Set((await toolKeys()).map((t) => t.key as string))
+        for (const [key, value] of Object.entries(args.tools as Record<string, unknown>)) {
+          if (key === 'settings') {
+            throw new Error('A liberação das ferramentas "Configurações" só o dono muda, na tela.')
+          }
+          if (!known.has(key)) throw new Error(`Ferramenta desconhecida: "${key}". Veja as chaves em settings_get.`)
+          if (typeof value !== 'boolean') throw new Error(`Use true ou false em "${key}".`)
+          tools[key as ProjectToolKey] = value
+        }
+      }
+      const name = str(args.name)
+      if (name && name !== project.name) {
+        await projects.renameProject(projectId, clip(name, 80))
+      }
+      if (groupId !== undefined && groupId !== project.groupId) {
+        await projects.moveProject(projectId, groupId)
+      }
+      await projectSettings.save(projectId, { defaults, tools })
+      need().changed(projectId, 'settings')
+      need().changed(projectId, 'project')
+      return json(await viewSettings(projectId))
+    }
+  }
+]
+
+/** Todas as ferramentas do projeto, por grupo (a aba Configurações libera cada grupo). */
+export const PROJECT_TOOLS: ToolDef[] = [
+  ...AGENT_TOOLS,
+  ...AUTOMATION_TOOLS,
+  ...SKILL_TOOLS,
+  ...SETTINGS_TOOLS
+]

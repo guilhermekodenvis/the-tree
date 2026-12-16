@@ -21,16 +21,24 @@ export function useProjectSettings(projectId: string): ProjectSettingsState {
 
   useEffect(() => {
     let alive = true
-    window.api.projects
-      .getSettings(projectId)
-      .then((loaded) => {
-        if (!alive) return
-        saved.current = loaded
-        setSettings(loaded)
-      })
-      .catch((err) => alive && setError(messageOf(err)))
+    const load = (): void => {
+      window.api.projects
+        .getSettings(projectId)
+        .then((loaded) => {
+          if (!alive) return
+          saved.current = loaded
+          setSettings(loaded)
+        })
+        .catch((err) => alive && setError(messageOf(err)))
+    }
+    load()
+    // Um agente mudou as configurações deste projeto pelas ferramentas dele.
+    const stop = window.api.projects.onChanged((change) => {
+      if (change.area === 'settings' && change.projectId === projectId) load()
+    })
     return () => {
       alive = false
+      stop()
     }
   }, [projectId])
 

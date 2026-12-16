@@ -6,6 +6,7 @@ import type {
   AgentEvent,
   ConversationSummary,
   FilesChanged,
+  ProjectChange,
   TreeApi,
   WebBrowserInfo,
   UpdateState
@@ -28,7 +29,8 @@ const api: TreeApi = {
     move: (id, groupId) => ipcRenderer.invoke('projects:move', id, groupId),
     openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),
     getSettings: (id) => ipcRenderer.invoke('projects:getSettings', id),
-    saveSettings: (id, settings) => ipcRenderer.invoke('projects:saveSettings', id, settings)
+    saveSettings: (id, settings) => ipcRenderer.invoke('projects:saveSettings', id, settings),
+    onChanged: (listener) => listen<ProjectChange>('projects:changed', listener)
   },
   groups: {
     create: (name) => ipcRenderer.invoke('groups:create', name),

@@ -154,6 +154,11 @@ export class AgentManager {
     return next
   }
 
+  /** Conversa de uma sessão ativa (null se a sessão não é de uma conversa, ex.: automação). */
+  conversationOfSession(sessionId: string): string | null {
+    return this.sessions.get(sessionId)?.conversationId ?? null
+  }
+
   reorder(projectId: string, ids: string[]): Promise<void> {
     return history.reorder(projectId, ids)
   }

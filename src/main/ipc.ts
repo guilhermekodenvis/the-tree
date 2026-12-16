@@ -14,6 +14,7 @@ import * as mcpStore from './mcp/store'
 import * as boards from './boards/store'
 import { BoardRules, type RuleHooks } from './boards/rules'
 import { setBoardActions } from './tools/board'
+import { setProjectActions } from './tools/project'
 import { LOOP_WARNING } from '../shared/board'
 import { testMcp } from './mcp/test'
 import * as files from './files/service'
@@ -71,6 +72,13 @@ export function registerIpc(hooks: {
   const rules = new BoardRules(engine, { notify: hooks.notifyCard })
   // As ferramentas "Atividades" dos agentes criam e movem cards pelas mesmas regras.
   setBoardActions(rules)
+  // Ferramentas dos agentes para as abas do projeto: usam os mesmos serviços da tela e
+  // avisam a tela do que mudou (as automações já avisam pelo próprio motor).
+  setProjectActions({
+    agents,
+    engine,
+    changed: (projectId, area) => broadcast('projects:changed', { projectId, area })
+  })
 
   ipcMain.handle('projects:list', () => projects.list())
   ipcMain.handle('projects:add', (_e, path: string, groupId: string | null) =>

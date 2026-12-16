@@ -131,6 +131,25 @@ export function useConversations(): ConversationsState {
     return list
   }, [])
 
+  // Um agente criou, mudou ou apagou conversas pelas ferramentas dele: a lista se
+  // atualiza (só a dos projetos que já foram abertos) e a escolhida que sumiu sai.
+  useEffect(() => {
+    return window.api.projects.onChanged(({ projectId, area }) => {
+      if (area !== 'agents' || !requestedLists.current.has(projectId)) return
+      refreshList(projectId)
+        .then((list) => {
+          setSelected((prev) =>
+            prev[projectId] && !list.some((c) => c.id === prev[projectId])
+              ? list[0]
+                ? { ...prev, [projectId]: list[0].id }
+                : without(prev, projectId)
+              : prev
+          )
+        })
+        .catch(() => undefined)
+    })
+  }, [refreshList])
+
   const loadList = useCallback(
     (projectId: string) => {
       if (requestedLists.current.has(projectId)) return

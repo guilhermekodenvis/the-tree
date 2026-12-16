@@ -86,6 +86,17 @@ export function useProjectSkills(projectId: string): ProjectSkillsState {
   }, [projectId])
   const { loaded, error, run } = useRunner(refresh)
 
+  // Um agente mexeu nas skills deste projeto pelas ferramentas dele.
+  useEffect(
+    () =>
+      window.api.projects.onChanged((change) => {
+        if (change.area === 'skills' && change.projectId === projectId) {
+          refresh().catch(() => undefined)
+        }
+      }),
+    [projectId, refresh]
+  )
+
   const importedIds = new Set(imported.map((s) => s.id))
 
   return {

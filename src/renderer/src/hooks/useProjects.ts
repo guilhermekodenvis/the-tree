@@ -43,6 +43,15 @@ export function useProjects(): ProjectsState {
       .finally(() => setLoaded(true))
   }, [refresh])
 
+  // Um agente trocou o nome ou o grupo de um projeto pelas ferramentas dele.
+  useEffect(
+    () =>
+      window.api.projects.onChanged((change) => {
+        if (change.area === 'project') refresh().catch(() => undefined)
+      }),
+    [refresh]
+  )
+
   /** Roda a ação, recarrega a lista e mostra o erro no topo da tela se falhar. */
   const run = useCallback(
     async <T>(action: () => Promise<T>, fallback: T): Promise<T> => {

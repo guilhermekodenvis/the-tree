@@ -20,8 +20,9 @@ import { app } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { QUICK_PROJECT_ID, type ToolConnectorId } from '../../shared/types'
+import { QUICK_PROJECT_ID, type ProjectToolGroup, type ToolConnectorId } from '../../shared/types'
 import { BOARD_TOOLS } from './board'
+import { PROJECT_TOOLS } from './project'
 import * as browser from './browser'
 import * as maps from './maps'
 import * as web from './web'
@@ -44,8 +45,11 @@ export type Content =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string }
 
-/** Grupo de ferramentas: um conector do app, ou "board" (Atividades, o quadro do projeto). */
-export type ToolGroup = ToolConnectorId | 'board'
+/**
+ * Grupo de ferramentas: um conector do app, ou uma parte do projeto (o quadro e as abas
+ * Agentes, Automações, Skills e Configurações).
+ */
+export type ToolGroup = ToolConnectorId | ProjectToolGroup
 
 /**
  * Quem está chamando: o projeto da conversa, o nome dela (ou da automação) e a sessão
@@ -360,11 +364,17 @@ async function activeTools(projectId: string): Promise<ToolDef[]> {
   for (const id of TOOL_CONNECTORS) {
     if ((await isConnected(id)) && (await projectSettings.allows(projectId, id))) on.add(id)
   }
-  if (projectId !== QUICK_PROJECT_ID && (await projectSettings.allows(projectId, 'board'))) {
-    on.add('board')
+  // O quadro e as abas do projeto não têm o que ligar no app: valem se o projeto liberar.
+  // Chats rápidos não têm projeto (nem quadro, automações...).
+  if (projectId !== QUICK_PROJECT_ID) {
+    for (const group of PROJECT_GROUPS) {
+      if (await projectSettings.allows(projectId, group)) on.add(group)
+    }
   }
-  return [...TOOLS, ...BOARD_TOOLS].filter((tool) => on.has(tool.connector))
+  return [...TOOLS, ...BOARD_TOOLS, ...PROJECT_TOOLS].filter((tool) => on.has(tool.connector))
 }
+
+const PROJECT_GROUPS: ProjectToolGroup[] = ['board', 'agents', 'automations', 'skills', 'settings']
 
 interface RpcMessage {
   jsonrpc?: string
@@ -377,7 +387,11 @@ const GROUP_NAMES: Record<ToolGroup, string> = {
   maps: 'Google Maps',
   browser: 'Navegador',
   web: 'Navegador com login',
-  board: 'Atividades (o quadro kanban do projeto)'
+  board: 'Atividades (o quadro kanban do projeto)',
+  agents: 'Agentes (as conversas da aba Agentes do projeto)',
+  automations: 'Automações do projeto',
+  skills: 'Skills do projeto',
+  settings: 'Configurações do projeto'
 }
 
 /** Qual dos dois servidores: o do app ('tree') ou o do Navegador com login ('web'). */
@@ -400,7 +414,7 @@ const WEB_GUIDE =
  * estão desligadas fazia o agente achar que elas existiam.
  */
 function instructions(tools: ToolDef[], scope: Scope): string {
-  const all: ToolGroup[] = [...TOOL_CONNECTORS, 'board']
+  const all: ToolGroup[] = [...TOOL_CONNECTORS, ...PROJECT_GROUPS]
   const groups = all.filter((id) => tools.some((t) => t.connector === id)).map(
     (id) =>
       `${GROUP_NAMES[id]} (${tools

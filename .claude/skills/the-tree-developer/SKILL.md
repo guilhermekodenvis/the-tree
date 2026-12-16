@@ -56,7 +56,8 @@ src/main/        processo principal (Node)
                    local, filtra por projeto), state.ts (ligados/desligados), maps.ts
                    (Places API), browser.ts (navegador invisível), web.ts (Navegador com
                    login: Chrome do Windows com perfil do The Tree), board.ts (ferramentas
-                   "Atividades" do quadro), agent-tools.ts (o que cada agente recebe ao
+                   "Atividades" do quadro), project.ts (agentes cuidando das abas Agentes,
+                   Automações, Skills e Configurações do projeto), agent-tools.ts (o que cada agente recebe ao
                    iniciar: servidor do app + MCPs liberados)
   mcp/             MCPs cadastrados: store.ts (mcp-servers.json + segredos), test.ts
                    ("Testar" com @modelcontextprotocol/sdk), command.ts (achar o comando)

@@ -69,6 +69,40 @@ mudar uma regra destas, confirme com ele antes.
   vai no histórico ("por um agente (Claude 1)"). Liberadas por projeto (chave `board`
   em Configurações, padrão liberado); passam sem pedir autorização.
 
+## Agentes cuidando do projeto (v1.5)
+
+- Pedido do dono: pelo servidor do app, os agentes mexem em **todo o projeto**:
+  Atividades (acima), Agentes, Automações, Skills e Configurações. Arquivos não: o
+  agente continua mexendo neles com as ferramentas dele. `tools/project.ts`, ligado em
+  `ipc.ts` (`setProjectActions`) aos mesmos serviços da tela (manager, motor, skills,
+  projetos, configurações).
+- Sempre **só o projeto de quem chama**; chats rápidos não têm. Cada grupo é liberado
+  ou bloqueado em Configurações (chaves `agents`, `automations`, `skills`, `settings`,
+  padrão liberado); passam sem pedir autorização, como as Atividades. Coisas são
+  achadas pelo id **ou pelo nome** (o agente costuma saber só o nome).
+- **Agentes**: `agents_list` (marca `esta_conversa`), `agent_create` (Claude ou
+  ChatGPT; modelo/esforço pelo nome da tela), `agent_update` (nome, modelo, esforço,
+  instruções fixas, skills fixas, resumo automático), `agent_delete`. Limites: o agente
+  **não liga bypass** (aprovar tudo sozinho é decisão do dono) e **não apaga a própria
+  conversa** (`conversationOfSession`). Mandar mensagem para outro agente ficou de fora
+  (a tela só acompanha sessões que ela mesma iniciou).
+- **Automações**: `automations_list`, `automation_get`, `automation_create`,
+  `automation_update` (`steps` substitui a lista inteira), `automation_delete`,
+  `automation_run`, `automation_runs`, `automation_run_get`. Os passos vindos do agente
+  são completados com os padrões da tela (`stepsOf`, igual ao `newStep` do fluxo); tipo
+  desconhecido é recusado (quebraria o quadro do fluxo). A resposta traz o que falta
+  configurar (`stepProblems`).
+- **Skills**: `skills_list`, `skill_create` (grava `<projeto>/.claude/skills/<nome>/
+  SKILL.md` e adiciona ao projeto), `skill_add` (caminho existente), `skill_import`
+  (global → projeto), `skill_remove` (do projeto: sai do app, o arquivo fica; global:
+  só sai do projeto, nunca do app).
+- **Configurações**: `settings_get`, `settings_update` (nome, grupo existente,
+  padrões das conversas novas, ferramentas liberadas). A chave `settings` só o dono
+  muda: o bloqueio dele continua valendo.
+- A tela acompanha: `projects:changed` (`{ projectId, area }`) recarrega a lista de
+  conversas, as skills, as configurações ou a lista de projetos; as automações já
+  avisavam pelo motor.
+
 ## Configurações do projeto (v1.2)
 
 - Aba com: Geral (nome, pasta com "Abrir pasta", grupo), Conversas novas (modelo e
