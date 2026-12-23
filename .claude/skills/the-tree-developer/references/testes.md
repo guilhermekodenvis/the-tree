@@ -86,6 +86,12 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
 - Para ver o **medidor de uso** em outros estados sem gastar o limite:
   `--simular-uso=claude:86:65,codex:100:42` (percentual e minutos para renovar), ou
   `sem-dado`, `carregando` e `desconectada` no lugar dos números. Só em desenvolvimento.
+- Para provocar a **IA do resumo** na hora certa: `--simular-resumo=C:/pasta/sim.json` (o
+  formato está em `agents/summary-sim.ts`: texto, espera, erro, limite, falha ao gravar). O
+  arquivo é lido a cada chamada, e cada uma vai para `sim.json.log` com o pedido enviado e
+  os tokens. Só em desenvolvimento.
+- Ao colar pela automação da tela, o texto copiado volta do Windows com `\r\n`: compare
+  sem o `\r`.
 - Para ver o **limite atingido numa conversa**, suba um servidor local que responda 429 e
   abra a instância com contas inventadas (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` e
   `CLAUDE_CONFIG_DIR`; no Codex, `CODEX_HOME` com um `model_provider` apontando para ele).

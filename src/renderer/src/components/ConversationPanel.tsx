@@ -1,13 +1,12 @@
 // Painel ao lado da conversa, com duas abas:
 // - "Resumo em tempo real": a IA reescreve o resumo depois de cada resposta (agregando,
-//   não começando do zero). Você pode editar por cima; a próxima atualização mantém as
-//   suas mudanças.
+//   não começando do zero) e a tela o desenha como um painel de blocos (summary/). Um
+//   clique edita; a próxima atualização mantém as suas mudanças.
 // - "Configurações": ajustes fixos da conversa (skills que vão em toda mensagem,
 //   instruções fixas, resumo automático) e, nos projetos, a marca de CEO.
-import { useEffect, useRef, useState } from 'react'
-import type { ConversationPreset, ConversationSummary, Skill } from '../../../shared/types'
-import { messageOf } from '../lib/errors'
-import { Markdown } from './Markdown'
+import { useEffect, useState } from 'react'
+import type { ConversationPreset, Skill } from '../../../shared/types'
+import { SummaryTab } from './summary/SummaryTab'
 import { Button, IconButton } from './ui/Button'
 import { Tabs } from './ui/Tabs'
 
@@ -57,6 +56,7 @@ export function ConversationPanel(props: Props) {
             key={props.conversationId}
             projectId={props.projectId}
             conversationId={props.conversationId}
+            title={props.title}
             auto={props.preset.autoSummary}
           />
         ) : (
@@ -64,161 +64,6 @@ export function ConversationPanel(props: Props) {
         )}
       </div>
     </aside>
-  )
-}
-
-// ---- Resumo -----------------------------------------------------------------------------
-
-function timeOf(ms: number): string {
-  const d = new Date(ms)
-  const today = new Date().toDateString() === d.toDateString()
-  const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-  return today ? `às ${time}` : `em ${d.toLocaleDateString('pt-BR')} às ${time}`
-}
-
-function SummaryTab({
-  projectId,
-  conversationId,
-  auto
-}: {
-  projectId: string
-  conversationId: string
-  auto: boolean
-}) {
-  const [summary, setSummary] = useState<ConversationSummary | null>(null)
-  const [draft, setDraft] = useState('')
-  const [view, setView] = useState<'view' | 'edit'>('view')
-  const [error, setError] = useState<string | null>(null)
-  const timer = useRef<number | null>(null)
-  // Há edição sua ainda não gravada: o texto da IA que chegar não passa por cima dela.
-  const pending = useRef(false)
-
-  useEffect(() => {
-    let alive = true
-    window.api.conversations.getSummary(projectId, conversationId).then(
-      (loaded) => {
-        if (!alive) return
-        setSummary(loaded)
-        setDraft(loaded.text)
-      },
-      (err) => alive && setError(messageOf(err))
-    )
-    const stop = window.api.conversations.onSummary((change) => {
-      if (change.conversationId !== conversationId) return
-      setSummary(change.summary)
-      if (!pending.current) setDraft(change.summary.text)
-    })
-    return () => {
-      alive = false
-      stop()
-    }
-  }, [projectId, conversationId])
-
-  const save = async (): Promise<void> => {
-    if (timer.current) window.clearTimeout(timer.current)
-    timer.current = null
-    if (!pending.current) return
-    pending.current = false
-    try {
-      setSummary(await window.api.conversations.setSummary(projectId, conversationId, draft))
-    } catch (err) {
-      setError(messageOf(err))
-    }
-  }
-  // Grava o que estiver pendente ao fechar o painel ou trocar de conversa.
-  const latest = useRef(save)
-  latest.current = save
-  useEffect(() => () => void latest.current(), [])
-
-  const refresh = async (): Promise<void> => {
-    await save()
-    setError(null)
-    try {
-      await window.api.conversations.refreshSummary(projectId, conversationId)
-    } catch (err) {
-      setError(messageOf(err))
-    }
-  }
-
-  if (!summary) {
-    return error ? (
-      <p className="notice" role="alert">
-        {error}
-      </p>
-    ) : (
-      <p className="text-caption">Carregando…</p>
-    )
-  }
-
-  const status = summary.updating
-    ? 'Atualizando o resumo…'
-    : summary.updatedAt
-      ? `Atualizado ${timeOf(summary.updatedAt)}`
-      : 'Ainda sem resumo'
-
-  return (
-    <div className="conv-summary">
-      <div className="conv-summary__bar">
-        <span
-          className={`text-caption ${summary.updating ? 'conv-summary__busy' : ''}`}
-          role="status"
-        >
-          {status}
-        </span>
-        <Tabs<'view' | 'edit'>
-          label="Modo do resumo"
-          active={view}
-          onChange={(next) => {
-            if (next === 'view') void save()
-            setView(next)
-          }}
-          tabs={[
-            { id: 'view', label: 'Ver' },
-            { id: 'edit', label: 'Editar' }
-          ]}
-        />
-        <Button icon="refresh" disabled={summary.updating} onClick={() => void refresh()}>
-          Atualizar agora
-        </Button>
-      </div>
-
-      {(error || summary.error) && (
-        <p className="notice" role="alert">
-          {error ?? summary.error}
-        </p>
-      )}
-
-      {view === 'edit' ? (
-        <textarea
-          className="field conv-summary__editor text-mono"
-          aria-label="Resumo da conversa"
-          placeholder="Escreva aqui o que quiser manter no resumo (aceita Markdown)."
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value)
-            pending.current = true
-            if (timer.current) window.clearTimeout(timer.current)
-            timer.current = window.setTimeout(() => void latest.current(), 800)
-          }}
-          onBlur={() => void save()}
-        />
-      ) : draft.trim() ? (
-        <div className="conv-summary__view markdown">
-          <Markdown text={draft} />
-        </div>
-      ) : (
-        <p className="step-panel__note">
-          O resumo aparece aqui depois da primeira resposta do agente: objetivo, o que está sendo
-          construído, decisões, números e próximos passos.
-        </p>
-      )}
-
-      <p className="step-panel__note">
-        {auto
-          ? 'Atualiza sozinho depois de cada resposta. Você pode editar: a próxima atualização mantém as suas mudanças.'
-          : 'A atualização automática está desligada (aba Configurações). Use "Atualizar agora".'}
-      </p>
-    </div>
   )
 }
 

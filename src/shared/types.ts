@@ -12,6 +12,7 @@ import type { Board, ColumnRules } from './board'
 import type { AgentCatalog } from './agents'
 import type { AgentUsage } from './usage'
 import type { ConversationActivity } from './activity'
+import type { SummaryEdit } from './summary'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
 
@@ -717,8 +718,15 @@ export interface TreeApi {
     onItem(listener: (added: { conversationId: string; item: ChatItem }) => void): () => void
     /** Resumo em tempo real da conversa. */
     getSummary(projectId: string, conversationId: string): Promise<ConversationSummary>
-    /** Grava o resumo editado por você (a próxima atualização da IA mantém as suas mudanças). */
-    setSummary(projectId: string, conversationId: string, text: string): Promise<ConversationSummary>
+    /**
+     * Grava uma edição sua no resumo (a próxima atualização da IA mantém as suas mudanças).
+     * Devolve o que ficou guardado: pode trazer novidades da IA que chegaram no meio.
+     */
+    setSummary(
+      projectId: string,
+      conversationId: string,
+      edit: SummaryEdit
+    ): Promise<ConversationSummary>
     /** Pede para a IA atualizar o resumo agora. */
     refreshSummary(projectId: string, conversationId: string): Promise<void>
     /** O resumo de alguma conversa mudou (ou começou/terminou de atualizar). */

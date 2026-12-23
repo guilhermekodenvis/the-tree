@@ -15,6 +15,7 @@ import { BoardRules, type RuleHooks } from './boards/rules'
 import { setBoardActions } from './tools/board'
 import { setProjectActions } from './tools/project'
 import { LOOP_WARNING } from '../shared/board'
+import type { SummaryEdit } from '../shared/summary'
 import { testMcp } from './mcp/test'
 import * as files from './files/service'
 import * as watcher from './files/watcher'
@@ -391,6 +392,17 @@ export function registerIpc(hooks: {
   // Painel ao lado do chat: ajustes fixos e resumo em tempo real. (Ids inválidos caem
   // no "Esta conversa não existe mais." do histórico.)
   const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+  const summaryEdit = (value: unknown): SummaryEdit => {
+    const edit = (value && typeof value === 'object' ? value : {}) as Partial<SummaryEdit>
+    if (typeof edit.text !== 'string') throw new Error('Resumo inválido.')
+    const { change } = edit
+    return {
+      base: text(edit.base),
+      text: edit.text,
+      change: change ? { before: text(change.before), after: text(change.after) } : null,
+      undo: edit.undo === true
+    }
+  }
   ipcMain.handle('conversations:setPreset', (_e, p: unknown, id: unknown, preset: unknown) =>
     agents.setPreset(text(p), text(id), (preset && typeof preset === 'object' ? preset : {}) as object)
   )
@@ -398,7 +410,7 @@ export function registerIpc(hooks: {
     agents.summaries.get(text(p), text(id))
   )
   ipcMain.handle('conversations:setSummary', (_e, p: unknown, id: unknown, value: unknown) =>
-    agents.summaries.setByUser(text(p), text(id), text(value))
+    agents.summaries.setByUser(text(p), text(id), summaryEdit(value))
   )
   ipcMain.handle('conversations:refreshSummary', (_e, p: unknown, id: unknown) =>
     agents.summaries.refresh(text(p), text(id))

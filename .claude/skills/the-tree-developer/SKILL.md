@@ -39,6 +39,7 @@ src/shared/      contrato entre processos (os dois lados importam daqui)
   automation.ts    tipos de automação/passo/execução/conector + regras usadas pelos dois lados
                    (nextOccurrence, scopeAt, stepProblems, describeTrigger, limites)
   chat.ts          applyEvent(): como AgentEvent vira ChatItem (usado no main e na tela)
+  summary.ts       limite do resumo e como as suas edições entram na versão nova da IA
   theme.ts         cores da moldura da janela (espelham tokens.css; o main não lê CSS)
 src/main/        processo principal (Node)
   index.ts         janela, bandeja, single-instance, início escondido, avisos do Windows
@@ -48,7 +49,8 @@ src/main/        processo principal (Node)
   secrets.ts       segredos criptografados (safeStorage/DPAPI)
   agents/          adapter.ts (interface comum), claude.ts, codex.ts,
                    manager.ts (sessões, bypass, histórico, ajustes fixos), history.ts
-                   (chats/<projeto>.json), drafts.ts (texto não enviado), summary.ts (resumo em tempo real), activity.ts
+                   (chats/<projeto>.json), drafts.ts (texto não enviado), summary.ts (resumo em tempo real;
+                   summary-sim.ts simula a IA em desenvolvimento), activity.ts
                    (sinais e avisos de cada conversa), catalog.ts
                    (modelos de cada IA, lidos dos agentes), engines.ts (Claude Code
                    atualizado sozinho pelo npm)
@@ -77,7 +79,8 @@ src/main/        processo principal (Node)
 src/preload/     index.ts: implementa TreeApi em window.api com ipcRenderer.invoke
 src/renderer/src/
   App.tsx          seções do menu lateral, abas de projetos abertos, tela vazia
-  components/      telas e componentes; automations/ tem o quadro do fluxo
+  components/      telas e componentes; automations/ tem o quadro do fluxo; summary/ desenha
+                   o resumo em blocos (parse.ts lê, edits.ts grava, store.ts guarda o estado)
   components/ui/   Button, IconButton, Icon (ícones SVG desenhados à mão), Tabs
   hooks/           estado por domínio (useConversations, useProjects, useSkills,
                    useOpenProjects, useAutomations)
@@ -131,7 +134,8 @@ Chats rápidos são conversas do "projeto" interno `QUICK_PROJECT_ID` (`'__quick
 `chats/__quick.json`; ele não existe em `projects.json`.
 
 Na tela, `localStorage` guarda só preferências visuais: `the-tree:nav-collapsed`,
-`the-tree:groups-collapsed`, `the-tree:open-projects` (abas abertas).
+`the-tree:groups-collapsed`, `the-tree:open-projects` (abas abertas),
+`the-tree:summary-sections` (seções abertas do resumo de cada conversa).
 
 As gravações em JSON usam arquivo temporário + rename. Ao ler, `ENOENT` vira lista
 vazia, mas qualquer outro erro sobe (para nunca sobrescrever um arquivo que não

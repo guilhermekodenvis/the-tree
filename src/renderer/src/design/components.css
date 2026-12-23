@@ -1207,6 +1207,8 @@ button.group__title:hover {
 .popover--floating {
   position: fixed;
   right: auto;
+  /* Acima também das janelas sobrepostas, que têm menus dentro. */
+  z-index: 60;
   margin-top: var(--space-1);
   max-width: calc(100vw - 2 * var(--space-1));
 }
@@ -3638,14 +3640,27 @@ button.group__title:hover {
   flex-direction: column;
   gap: var(--space-3);
   flex: 1;
-  min-height: 0;
+  /* O painel rola no corpo; aqui dentro, nada pode ficar mais largo que ele. */
+  min-width: 0;
+}
+
+/* Barra, avisos e "Desfazer" continuam à vista com o painel rolado. */
+.conv-summary__top {
+  position: sticky;
+  top: calc(-1 * var(--space-4));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: calc(-1 * var(--space-2));
+  padding: var(--space-2) 0;
+  background: var(--color-bg-layer);
 }
 
 .conv-summary__bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1);
 }
 
 .conv-summary__bar > [role='status'] {
@@ -3653,21 +3668,553 @@ button.group__title:hover {
   min-width: 0;
 }
 
-.conv-summary__busy {
-  color: var(--color-accent);
+.conv-summary__bar .btn[aria-disabled='true'] {
+  color: var(--color-text-disabled);
 }
 
-.conv-summary__view {
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-stroke);
-  border-radius: var(--radius-control);
-  background: var(--color-bg-card);
+.conv-summary__busy {
+  color: var(--color-accent);
 }
 
 .conv-summary__editor {
   flex: 1;
   min-height: calc(var(--size-control) * 10);
-  resize: none;
+}
+
+/* ---- Resumo desenhado em blocos ---------------------------------------------------- */
+.sum,
+.sum-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sum a {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.sum a:hover {
+  text-decoration: underline;
+}
+
+.sum code {
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle-hover);
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+}
+
+.sum-title {
+  font-size: var(--text-subtitle);
+  line-height: var(--leading-subtitle);
+  font-weight: var(--weight-semibold);
+}
+
+.sum-subtitle {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  font-weight: var(--weight-semibold);
+}
+
+.sum-section {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-card);
+  /* O atalho "Decisões" rola até aqui, sem ficar atrás da barra. */
+  scroll-margin-top: calc(var(--size-control) + var(--space-4));
+}
+
+.sum-section > .sum-blocks {
+  padding: var(--space-2) 0 var(--space-1);
+}
+
+.sum-section__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--size-tree-item);
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.sum-section__toggle .icon {
+  transition: transform var(--motion-normal) var(--motion-ease);
+}
+
+.sum-section__toggle[aria-expanded='true'] .icon {
+  transform: rotate(90deg);
+}
+
+.sum-section__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  font-weight: var(--weight-semibold);
+}
+
+/* Trecho com botões que só aparecem com o mouse em cima ou com o foco do teclado. */
+.sum-hover {
+  position: relative;
+  min-width: 0;
+}
+
+.sum-actions {
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  right: 0;
+  z-index: 1;
+  display: flex;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-flyout);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sum-actions .btn {
+  height: var(--size-tree-item);
+  border-color: transparent;
+}
+
+.sum-actions:empty {
+  display: none;
+}
+
+.sum-hover:hover > .sum-actions,
+.sum-hover:focus-within > .sum-actions,
+.sum-table tr:hover .sum-actions,
+.sum-table tr:focus-within .sum-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Os botões de uma linha da tabela já estão à vista: os da tabela inteira cedem o lugar. */
+.sum-hover:has(tbody tr:hover, tbody tr:focus-within, .sum-edit) > .sum-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sum-editable {
+  border-radius: var(--radius-control);
+  user-select: text;
+  cursor: text;
+}
+
+.sum-editable:hover {
+  background: var(--color-subtle-hover);
+}
+
+.sum-text {
+  min-width: 0;
+  white-space: pre-line;
+}
+
+.sum-empty {
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
+.sum-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+}
+
+.sum-edit__part {
+  display: flex;
+  flex-direction: column;
+}
+
+.sum-edit__field {
+  /* A caixa cresce com o texto. */
+  field-sizing: content;
+  min-height: var(--size-control);
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-bg-layer);
+}
+
+.sum-edit__field--tall {
+  max-height: calc(var(--size-control) * 12);
+}
+
+.sum-add {
+  width: fit-content;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  color: var(--color-accent);
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+  opacity: 0;
+}
+
+.sum-section:hover .sum-add,
+.sum > .sum-blocks:hover .sum-add,
+.sum-add:focus-visible {
+  opacity: 1;
+}
+
+.sum-add:hover {
+  background: var(--color-subtle-hover);
+}
+
+.sum-more {
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+}
+
+.sum-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sum-list--nested {
+  margin-top: var(--space-1);
+  padding-left: var(--space-5);
+}
+
+.sum-item {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.sum-item__marker {
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+}
+
+.sum-item__check {
+  flex-shrink: 0;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  margin: 2px 0;
+  accent-color: var(--color-accent);
+}
+
+.sum-item__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.sum-done {
+  color: var(--color-text-secondary);
+  text-decoration: line-through;
+}
+
+/* Rótulo e valor lado a lado. O valor fica com dois terços; se o rótulo passar do terço
+   dele, o valor desce para a linha de baixo. */
+.sum-field {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+}
+
+.sum-field__label {
+  color: var(--color-text-secondary);
+}
+
+.sum-field__value,
+.sum-field > .sum-edit {
+  flex: 1 0 64%;
+  min-width: 0;
+  max-width: 100%;
+  white-space: pre-line;
+}
+
+.sum-change {
+  display: flex;
+  flex-direction: column;
+  white-space: pre-line;
+}
+
+.sum-change__before {
+  color: var(--color-text-secondary);
+  text-decoration: line-through;
+}
+
+/* Só a tabela rola de lado; a primeira coluna fica parada. */
+.sum-scroll {
+  overflow-x: auto;
+}
+
+.sum-table {
+  min-width: 100%;
+  border-collapse: collapse;
+}
+
+.sum-table th,
+.sum-table td {
+  /* Três colunas curtas cabem no painel mais estreito; mais do que isso, rola. */
+  min-width: calc(var(--size-control) * 2 + var(--space-1));
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-bottom: 1px solid var(--color-stroke);
+  text-align: left;
+  vertical-align: top;
+}
+
+.sum-table th {
+  font-weight: var(--weight-semibold);
+}
+
+.sum-table tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-bg-card);
+}
+
+/* Coluna própria: por cima da última célula, os botões não a deixariam ser clicada. */
+.sum-table .sum-table__actions {
+  width: calc(var(--size-control) * 2.5);
+  min-width: calc(var(--size-control) * 2.5);
+  padding: 0;
+}
+
+.sum-table__actions .sum-actions {
+  position: static;
+  width: fit-content;
+  margin-left: auto;
+}
+
+.sum-table__actions .btn {
+  padding: 0 var(--space-1);
+  font-size: var(--text-caption);
+}
+
+.sum-numbers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.sum-numbers > div {
+  min-width: 0;
+}
+
+.sum-numbers__wide {
+  grid-column: 1 / -1;
+}
+
+.sum-numbers__value {
+  font-family: var(--font-display);
+  font-size: var(--text-subtitle);
+  line-height: var(--leading-subtitle);
+  font-weight: var(--weight-semibold);
+}
+
+.sum-progress + .sum-progress {
+  margin-top: var(--space-2);
+}
+
+.sum-progress__bar {
+  display: block;
+  width: 100%;
+  height: var(--space-1);
+  margin-top: var(--space-1);
+  border-radius: var(--radius-pill);
+  fill: var(--color-accent);
+}
+
+.sum-progress__track {
+  fill: var(--color-stroke);
+}
+
+.sum-quote {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--color-stroke-strong);
+}
+
+.sum-quote--warning {
+  border-left-color: var(--color-warning);
+}
+
+.sum-quote--danger {
+  border-left-color: var(--color-danger);
+}
+
+.sum-quote--warning .sum-quote__tone {
+  color: var(--color-warning);
+}
+
+.sum-quote--danger .sum-quote__tone {
+  color: var(--color-danger);
+}
+
+.sum-rule {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--color-stroke-strong);
+}
+
+.sum-copy__bar,
+.sum-copy__fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.sum-copy__bar > :first-child {
+  min-width: 0;
+}
+
+/* "Copiar" já fica à vista no alto do trecho, e os números ocupam a linha toda: os
+   botões aparecem embaixo, para não cobrir nada que se clica. */
+.sum-copy > .sum-actions,
+.sum-hover--low > .sum-actions {
+  top: auto;
+  bottom: 0;
+}
+
+.sum-copy__title {
+  font-weight: var(--weight-semibold);
+}
+
+.sum-raw {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-base);
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Gráficos do resumo ------------------------------------------------------------ */
+.sum-chart {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.sum-chart > .sum-more {
+  align-self: flex-start;
+}
+
+.sum-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sum-bars__label {
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
+.sum-bars__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sum-bars__bar {
+  flex-shrink: 0;
+  height: var(--space-3);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  fill: var(--color-accent);
+}
+
+.sum-trend {
+  position: relative;
+}
+
+.sum-trend__plot {
+  display: block;
+  width: 100%;
+}
+
+.sum-trend__base {
+  stroke: var(--color-stroke);
+}
+
+.sum-trend__line {
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.sum-trend__point {
+  fill: var(--color-accent);
+}
+
+.sum-trend__hit {
+  fill: transparent;
+}
+
+.sum-trend__tip {
+  position: absolute;
+  max-width: 100%;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-flyout);
+  box-shadow: var(--shadow-flyout);
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+  pointer-events: none;
+}
+
+.sum-trend__ends {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
+.sum-dates__row {
+  position: relative;
+  padding-left: calc(var(--size-icon) + var(--space-2));
+}
+
+.sum-dates__rail {
+  /* Fora do fluxo: a altura vem do texto ao lado, não do tamanho padrão de um SVG. */
+  position: absolute;
+  left: 0;
+  width: var(--size-icon);
+  height: 100%;
+  stroke: var(--color-stroke);
+}
+
+.sum-dates__rail circle,
+.sum-dates__rail rect {
+  fill: var(--color-accent);
+  stroke: none;
+}
+
+.sum-dates__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-bottom: var(--space-2);
+}
+
+.sum-dates__row--today {
+  padding-bottom: var(--space-2);
+}
+
+.sum-modal {
+  outline: none;
 }
 
 .conv-settings {

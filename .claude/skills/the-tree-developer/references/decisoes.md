@@ -188,14 +188,52 @@ mudar uma regra destas, confirme com ele antes.
   impedir o envio; não aparecem nas bolhas), instruções fixas (no fim de toda mensagem)
   e resumo automático (liga/desliga).
 - **Resumo em tempo real** (`agents/summary.ts`): depois de cada resposta (status idle,
-  1,5 s de espera), o Claude Sonnet 5.5 com esforço baixo reescreve o resumo numa
-  chamada separada: `tools: []`, sem MCP, `settingSources: []`, `persistSession: false`.
-  Vale também para conversas com o ChatGPT. Recebe o resumo atual, a última versão da
-  IA (para ver o que você editou à mão; suas edições valem como decisões suas) e a
-  conversa (até 60 mil caracteres, os mais recentes). Agrega, não recomeça; seções
-  Objetivo, O que está sendo construído, Decisões, Decisões repensadas
-  ("~~antes~~ → agora"), Números relevantes, Pendências. Uma atualização por conversa;
-  se você editar enquanto a IA escreve, ela não passa por cima e roda de novo.
+  1,5 s de espera), o Claude Sonnet mais novo (apelido `sonnet`) com **esforço médio**
+  (v1.7, escolha do dono) reescreve o resumo numa chamada separada, de até 5 minutos:
+  `tools: []`, sem MCP, `settingSources: []`, `persistSession: false`. Vale também para
+  conversas com o ChatGPT. Recebe o resumo atual, a última versão da IA (para ver o que
+  você editou à mão; suas edições valem como decisões suas) e a conversa (até 60 mil
+  caracteres, os mais recentes). Agrega, não recomeça.
+- **Seções livres** (v1.7): a IA escolhe as seções e os blocos. Só "Decisões" (a segunda
+  seção) e "Decisões repensadas" têm nome fixo. Ela mantém títulos, ordem e tipo de bloco;
+  o app não reordena nada.
+- As abas "Ver" e "Editar" saíram (v1.7): um clique edita o trecho, e o texto inteiro fica
+  em "Mais opções". Um resumo por conversa, guardado em Markdown, como antes.
+
+## O resumo como painel (v1.7)
+
+- **A tela desenha; o guardado continua sendo Markdown** (`components/summary/`). `parse.ts`
+  lê o texto em blocos com a posição de cada um; editar troca só aquele pedaço (`edits.ts`)
+  e o resto fica igual, letra por letra. Por isso não usa a leitura do chat
+  (`Markdown.tsx`, que não mudou e continua mostrando `grafico` e `prompt` como código).
+- **Regra S9, o painel só desenha.** Lista fechada de 13 blocos (seção, texto, campo, lista,
+  lista de marcar, tabela, `numeros`, antes e agora, `prompt`, aviso/risco, `progresso`,
+  `grafico`, linha); o resto vira texto em caixa cinza. Sem `dangerouslySetInnerHTML`: HTML
+  aparece escrito, imagem vira "[imagem: descrição]", link só http e https e só com clique.
+  Botão nascido do texto só copia, abre link ou edita o resumo: nunca envia mensagem, aciona
+  ferramenta ou muda configuração. Os botões fixos da barra são do app, não do texto.
+- **Copiar não leva o que não se vê**: com o texto cortado, o primeiro clique em "Copiar" só
+  abre o texto; caracteres invisíveis e de inversão saem da tela e da cópia. "Copiar o
+  resumo" é a exceção: copia o Markdown igual ao guardado, que é o que os agentes leem.
+- **Gráficos** (`Charts.tsx`) são SVG do app, a partir de números no formato brasileiro.
+  Dado que não é número, data inexistente ou linha solta: tabela com tudo o que foi escrito
+  e um aviso. O app não adivinha nem descarta pontos.
+- **Quebra de linha dentro de célula** é gravada como `<br>`, o único jeito que uma tabela
+  Markdown aceita; só nas células ela vira quebra. No resto, `<br>` aparece escrito.
+- **Você e a IA ao mesmo tempo** (`shared/summary.ts`): cada edição guarda as linhas antes e
+  depois. Quando a IA termina, suas mudanças entram na versão nova se o trecho estiver lá
+  igual e uma única vez. Se uma não couber, vale o seu texto inteiro e a IA refaz uma vez,
+  5 s depois da última edição. Com uma caixa aberta, a versão nova espera. A versão
+  descartada não fica como "última da IA", senão ela acharia que você apagou as novidades.
+- **50.000 caracteres**: passou disso, a gravação é recusada com aviso (antes cortava sem
+  avisar). Vale para a edição e para a IA (fica o resumo anterior). Sua edição só é dada como
+  salva depois de o arquivo ser gravado; se falhar, a caixa continua aberta com o texto.
+- Seções abertas ou fechadas: `localStorage` (`the-tree:summary-sections`), por conversa e
+  pelo nome da seção. Até 6 seções começam abertas; com mais, só a primeira, "Decisões" e as
+  que têm pendência por marcar.
+- **`--simular-resumo=<arquivo.json>`** (`agents/summary-sim.ts`), só em desenvolvimento:
+  resposta, demora, erro, limite e falha ao gravar; registra o pedido e os tokens de cada
+  chamada.
 
 ## Perguntas com opções (v1.2)
 

@@ -94,7 +94,18 @@ export async function load(projectId: string): Promise<ProjectChats> {
   return data
 }
 
-async function write(projectId: string): Promise<void> {
+/** Uma gravação por vez em cada projeto: todas passam pelo mesmo arquivo temporário. */
+const writing = new Map<string, Promise<void>>()
+
+function write(projectId: string): Promise<void> {
+  const next = (writing.get(projectId) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => writeNow(projectId))
+  writing.set(projectId, next)
+  return next
+}
+
+async function writeNow(projectId: string): Promise<void> {
   const data = cache.get(projectId)
   if (!data) return
   const file = fileOf(projectId)
@@ -251,6 +262,25 @@ export async function setSummary(
 ): Promise<void> {
   await get(projectId, conversationId)
   update(projectId, conversationId, (c) => ({ ...c, summary }))
+}
+
+/**
+ * Como `setSummary`, mas só termina com o arquivo gravado. Se não der, volta ao que era e
+ * avisa: a tela mantém aberta a caixa com o que você escreveu.
+ */
+export async function saveSummary(
+  projectId: string,
+  conversationId: string,
+  summary: NonNullable<ConversationRecord['summary']>
+): Promise<void> {
+  const before = (await get(projectId, conversationId)).summary
+  update(projectId, conversationId, (c) => ({ ...c, summary }))
+  try {
+    await write(projectId)
+  } catch (err) {
+    update(projectId, conversationId, (c) => ({ ...c, summary: before }))
+    throw err
+  }
 }
 
 export async function remove(projectId: string, conversationId: string): Promise<void> {
