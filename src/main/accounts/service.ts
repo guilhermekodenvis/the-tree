@@ -93,6 +93,14 @@ async function claudeStatusFromFiles(): Promise<AccountStatus | null> {
   }
 }
 
+/**
+ * O Claude tem login neste computador? Só pelos arquivos, sem iniciar nada; se não der
+ * para saber, supõe que sim (quem perguntou descobre ao usar).
+ */
+export async function claudeConnected(): Promise<boolean> {
+  return (await claudeStatusFromFiles())?.connected ?? true
+}
+
 async function claudeStatus(): Promise<AccountStatus> {
   const fast = await claudeStatusFromFiles()
   if (fast) return fast
@@ -120,7 +128,7 @@ async function claudeStatus(): Promise<AccountStatus> {
 // ---- ChatGPT (Codex app-server) -----------------------------------------------
 
 /** Abre um Codex temporário só para falar de conta, e fecha no fim. */
-async function withCodex<T>(
+export async function withCodex<T>(
   work: (
     request: <R>(method: string, params?: unknown) => Promise<R>,
     onNotification: (listener: (n: IncomingNotification) => void) => void

@@ -11,6 +11,7 @@ import { adapters } from '../agents/manager'
 import { setWorking } from '../agents/working'
 import { toolsFor } from '../tools/agent-tools'
 import { releaseCaller } from '../tools/server'
+import { refreshUsage } from '../usage/service'
 
 /** Tempo máximo de uma resposta antes de o passo falhar. */
 const TURN_TIMEOUT_MS = 60 * 60 * 1000
@@ -132,6 +133,7 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
     clearTimeout(timer)
     input.signal.removeEventListener('abort', onAbort)
     setWorking(sessionId, false)
+    refreshUsage(input.agent)
     releaseCaller(sessionId)
     await adapter.stop(sessionId).catch(() => undefined)
   }

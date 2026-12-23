@@ -12,6 +12,7 @@ import type {
   UpdateState
 } from '../shared/types'
 import type { AgentCatalog } from '../shared/agents'
+import type { AgentUsage } from '../shared/usage'
 
 /** Escuta um canal de avisos do processo principal; devolve a função para parar. */
 function listen<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -63,6 +64,10 @@ const api: TreeApi = {
   },
   system: {
     showInFolder: (path) => ipcRenderer.invoke('system:showInFolder', path)
+  },
+  usage: {
+    get: () => ipcRenderer.invoke('usage:get'),
+    onChange: (listener) => listen<AgentUsage[]>('usage:changed', listener)
   },
   updates: {
     state: () => ipcRenderer.invoke('updates:state'),

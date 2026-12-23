@@ -168,7 +168,12 @@ async function start(): Promise<void> {
       const note = new Notification({ title, body, icon: appIcon })
       note.on('click', () => void showWindow())
       note.show()
-    }
+    },
+    visible: () =>
+      !!mainWindow &&
+      !mainWindow.isDestroyed() &&
+      mainWindow.isVisible() &&
+      !mainWindow.isMinimized()
   })
 
   // Primeira abertura do app instalado: liga o "iniciar com o Windows" (dá para

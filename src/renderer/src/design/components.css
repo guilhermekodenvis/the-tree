@@ -2918,6 +2918,60 @@ button.group__title:hover {
   flex-basis: 100%;
 }
 
+/* Medidor de uso: rodapé do menu, uma linha por conta. Os chats rápidos rolam acima dele. */
+.usage {
+  flex-shrink: 0;
+}
+
+.usage__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.usage__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  white-space: nowrap;
+}
+
+.usage__value {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage__value--none {
+  color: var(--color-text-tertiary);
+}
+
+.usage__value--near {
+  color: var(--color-warning);
+}
+
+.usage__value--reached {
+  color: var(--color-danger);
+}
+
+/* Menu recolhido: a bolinha em cima e só o percentual embaixo. */
+.nav--collapsed .usage__list {
+  gap: var(--space-2);
+}
+
+.nav--collapsed .usage__line {
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+}
+
+.nav--collapsed .usage__value {
+  margin-left: 0;
+}
+
 /* ---- Anexos ------------------------------------------------------------------------ */
 .attachments {
   display: flex;

@@ -35,6 +35,7 @@ import type {
 import type { AgentAdapter } from './adapter'
 import { SummaryService } from './summary'
 import { setWorking } from './working'
+import { refreshUsage } from '../usage/service'
 import { claudeAdapter } from './claude'
 import { codexAdapter } from './codex'
 import * as drafts from './drafts'
@@ -356,6 +357,10 @@ export class AgentManager {
       // já ter registrado o pedido e a tela já ter o cartão para marcar.
       if (event.type === 'permission' && history.cached(projectId, conversationId)?.bypass) {
         setImmediate(() => this.autoApprove(session, event.requestId))
+      }
+      // Resposta terminou (ou o limite acabou): o medidor de uso lê de novo.
+      if (event.type === 'status' && (event.status === 'idle' || event.status === 'error')) {
+        refreshUsage(record.agent)
       }
       // Resposta terminou: o resumo em tempo real se atualiza (se estiver ligado).
       if (event.type === 'status' && event.status === 'idle') {

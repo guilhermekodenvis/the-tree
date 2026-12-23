@@ -1,5 +1,5 @@
 // Liga cada chamada da interface (window.api.*) ao serviço correspondente.
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { Automation, ConnectorInput } from '../shared/automation'
 import type {
   AccountId,
@@ -32,6 +32,8 @@ import { TOOL_CONNECTORS } from './tools/state'
 import * as mapsTools from './tools/maps'
 import * as browserTools from './tools/browser'
 import * as web from './tools/web'
+import { refreshUsage, startUsage } from './usage/service'
+import { currentUsage } from './usage/state'
 import { checkNow, installNow, updateState } from './updater'
 
 /** Envia um aviso para todas as janelas abertas. */
@@ -46,6 +48,8 @@ export function registerIpc(hooks: {
   notifyCard: RuleHooks['notify']
   /** Aviso do Windows sem destino (clicar só mostra o app). */
   notifyPlain(title: string, body: string): void
+  /** A janela está à vista (nem escondida nem minimizada). */
+  visible(): boolean
 }): {
   agents: AgentManager
   engine: AutomationEngine
@@ -55,6 +59,15 @@ export function registerIpc(hooks: {
   loadCatalog()
   startCatalog((list) => broadcast('agents:catalog', list))
   ipcMain.handle('agents:catalog', () => currentCatalog())
+
+  // Medidor de uso das duas contas, no rodapé do menu.
+  startUsage({
+    changed: (list) => broadcast('usage:changed', list),
+    visible: hooks.visible,
+    onVisible: (listener) => app.on('browser-window-focus', listener),
+    dev: !app.isPackaged
+  })
+  ipcMain.handle('usage:get', () => currentUsage())
 
   const agents = new AgentManager(
     (event) => broadcast('agents:event', event),
@@ -425,9 +438,14 @@ export function registerIpc(hooks: {
   ipcMain.handle('accounts:status', () => accounts.status())
   ipcMain.handle('accounts:login', (_e, id: unknown) => {
     const which = accountId(id)
-    return accounts.login(which, (url) => broadcast('accounts:loginLink', { id: which, url }))
+    return accounts
+      .login(which, (url) => broadcast('accounts:loginLink', { id: which, url }))
+      .finally(() => refreshUsage(which))
   })
-  ipcMain.handle('accounts:logout', (_e, id: unknown) => accounts.logout(accountId(id)))
+  ipcMain.handle('accounts:logout', (_e, id: unknown) => {
+    const which = accountId(id)
+    return accounts.logout(which).finally(() => refreshUsage(which))
+  })
   ipcMain.handle('agents:respond', (_e, sessionId: string, requestId: string, allow: boolean) =>
     agents.respond(sessionId, requestId, allow)
   )

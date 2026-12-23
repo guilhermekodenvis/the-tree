@@ -63,6 +63,8 @@ src/main/        processo principal (Node)
                    iniciar: servidor do app + MCPs liberados)
   mcp/             MCPs cadastrados: store.ts (mcp-servers.json + segredos), test.ts
                    ("Testar" com @modelcontextprotocol/sdk), command.ts (achar o comando)
+  usage/           medidor de uso das contas: service.ts (quando ler), claude.ts e codex.ts
+                   (cada consulta), state.ts (última leitura)
   accounts/        service.ts (login/status/logout de Claude e Codex pelos CLIs)
   attachments/     store.ts (cópia dos anexos, protocolo tree-attachment:// das miniaturas)
   skills/          store.ts (skills.json), prompt.ts (injeta a skill na mensagem)

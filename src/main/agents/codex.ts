@@ -16,6 +16,7 @@ import type {
 } from './rpc'
 import { clip, shortPath, treeToolLabel } from './describe'
 import { TOOL_SERVER_NAME } from '../tools/server'
+import type { CodexRequest } from '../usage/codex'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
 
 type Emit = (event: AgentEvent) => void
@@ -417,6 +418,12 @@ function waitForMcp(
       resolve()
     })
   })
+}
+
+/** Uma conversa já aberta, para consultar a conta sem iniciar outro Codex. */
+export function openCodexRequest(): CodexRequest | null {
+  const open = [...live.values()].find((s) => !s.stopped)
+  return open ? (method, params) => open.rpc.request(method, params) : null
 }
 
 export const codexAdapter: AgentAdapter = {

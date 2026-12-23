@@ -10,6 +10,7 @@ import type {
 import type { McpDraft, McpServerInfo, McpTestResult } from './mcp'
 import type { Board, ColumnRules } from './board'
 import type { AgentCatalog } from './agents'
+import type { AgentUsage } from './usage'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
 
@@ -490,6 +491,11 @@ export interface TreeApi {
     /** Reinicia o app instalando a versão baixada. */
     install(): Promise<void>
     onChange(listener: (state: UpdateState) => void): () => void
+  }
+  usage: {
+    /** Quanto do limite de cada conta já foi usado (última leitura; não gasta limite). */
+    get(): Promise<AgentUsage[]>
+    onChange(listener: (list: AgentUsage[]) => void): () => void
   }
   attachments: {
     /** Guarda uma imagem colada ou um arquivo arrastado. */

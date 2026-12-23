@@ -283,6 +283,11 @@ function sessionOf(sessionId: string): Live {
   return session
 }
 
+/** Uma conversa já aberta, para consultar a conta sem iniciar outro Claude Code. */
+export function openClaudeQuery(): Query | null {
+  return [...live.values()].find((s) => s.started && !s.stopped)?.query ?? null
+}
+
 export const claudeAdapter: AgentAdapter = {
   id: 'claude',
 

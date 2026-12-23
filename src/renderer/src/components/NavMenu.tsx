@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { Icon, type IconName } from './ui/Icon'
 import { IconButton } from './ui/Button'
+import { UsageMeter } from './UsageMeter'
 
 /** 'quick': um chat rápido aberto (a lista fica abaixo dos itens do menu). */
 export type Section = 'projects' | 'skills' | 'mcp' | 'models' | 'connectors' | 'quick'
@@ -51,6 +52,7 @@ export function NavMenu({ active, collapsed, onToggle, onNavigate, children }: P
         ))}
       </ul>
       {children}
+      <UsageMeter collapsed={collapsed} />
     </nav>
   )
 }

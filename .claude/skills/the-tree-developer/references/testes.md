@@ -83,6 +83,13 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
 - Para ver a **faixa de atualização** (só aparece no app instalado), abra a instância de
   teste com mais uma opção depois do segundo `--`: `--simular-atualizacao=0.1.7`. Vale só
   em desenvolvimento, e "Reiniciar agora" não faz nada.
+- Para ver o **medidor de uso** em outros estados sem gastar o limite:
+  `--simular-uso=claude:86:65,codex:100:42` (percentual e minutos para renovar), ou
+  `sem-dado`, `carregando` e `desconectada` no lugar dos números. Só em desenvolvimento.
+- Para ver o **limite atingido numa conversa**, suba um servidor local que responda 429 e
+  abra a instância com contas inventadas (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` e
+  `CLAUDE_CONFIG_DIR`; no Codex, `CODEX_HOME` com um `model_provider` apontando para ele).
+  Sem as pastas próprias, o login do dono iria para o servidor falso.
 - Para **sair como pelo menu "Sair do The Tree"** sem mexer na bandeja (lá também está o
   ícone do app do dono), abra com `--inspect=9233` depois do segundo `--`, ligue no
   inspetor (`http://127.0.0.1:9233/json`) e rode

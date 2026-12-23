@@ -187,6 +187,29 @@ mudar uma regra destas, confirme com ele antes.
   normal. Versões antigas são apagadas na consulta seguinte.
 - O resumo em tempo real usa o apelido `sonnet` (acompanha os lançamentos).
 
+## Medidor de uso (v1.7)
+
+- Rodapé fixo do menu lateral, uma linha por conta: percentual **usado** da janela mais
+  cheia e quanto falta para renovar (o dono quer só isso; tokens as contas não informam).
+  No empate, a janela que demora mais. No Claude entra também a semana de cada modelo:
+  sem ela, o limite de um modelo acabaria com o medidor mostrando folga. Não é botão, sem
+  barra nem gráfico. Escolha da janela, tempos e textos em `shared/usage.ts` (puro).
+- **Falha nunca mostra erro nem 0% inventado**: vira "sem dado". Leitura com mais de 1 h,
+  ou de janela que já renovou, também. Conta desconectada some.
+- **De onde vem**: Claude, a consulta do `/usage` no Agent SDK
+  (`usage_EXPERIMENTAL_...`, com `skipBehaviors`; sem isso leva mais de 10 s). É
+  experimental: tudo que depende do formato fica em `main/usage/claude.ts`. ChatGPT,
+  `account/rateLimits/read` do Codex. Sem internet o Claude Code devolve o último valor
+  guardado como se fosse novo: só vale a resposta com a lista `limits`. Nenhuma gasta limite (não vai mensagem ao modelo).
+- **Quando lê** (`main/usage/service.ts`): ao abrir, depois de cada resposta (conversa e
+  automação), ao entrar ou sair de uma conta e a cada 5 min **com a janela à vista**;
+  escondido na bandeja, não lê, e ao voltar lê na hora. Usa uma conversa já aberta; sem
+  nenhuma, inicia o agente por um instante só para perguntar.
+- **Limite atingido na conversa**: mesmo texto para as duas IAs, com a hora de renovar e
+  "mande continuar". No Claude a hora vem do `rate_limit_event`; no Codex, de uma leitura
+  na hora do erro (`usageLimitExceeded`). O resumo em tempo real, que é sempre do Claude,
+  tem o próprio aviso.
+
 ## Conversas (aba Agentes)
 
 - **Gemini removido na 1.2** (decisão do dono: trabalhar só com Claude e ChatGPT).
