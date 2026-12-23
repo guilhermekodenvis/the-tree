@@ -5,7 +5,6 @@ import type {
   AccountId,
   AgentId,
   AgentSettings,
-  Attachment,
   ToolConnectorId
 } from '../shared/types'
 import * as projects from './projects/store'
@@ -366,6 +365,15 @@ export function registerIpc(hooks: {
     agents.summaries.refresh(text(p), text(id))
   )
 
+  ipcMain.handle(
+    'conversations:addMessage',
+    (_e, p: unknown, id: unknown, messageId: unknown, message: unknown) =>
+      agents.addMessage(text(p), text(id), text(messageId), message)
+  )
+  ipcMain.handle('conversations:removeUnsent', (_e, p: unknown, id: unknown, m: unknown) =>
+    agents.removeUnsent(text(p), text(id), text(m))
+  )
+
   // O que você ainda não enviou. (O conteúdo é conferido no manager.)
   ipcMain.handle('drafts:get', (_e, p: unknown, id: unknown) => agents.getDraft(text(p), text(id)))
   ipcMain.handle('drafts:save', (_e, p: unknown, id: unknown, draft: unknown, now: unknown) =>
@@ -384,19 +392,9 @@ export function registerIpc(hooks: {
   ipcMain.handle('agents:start', (_e, projectId: string, conversationId: string) =>
     agents.start(projectId, conversationId)
   )
-  ipcMain.handle(
-    'agents:send',
-    (_e, sessionId: string, message: string, skillIds: unknown, files: unknown) =>
-      agents.send(
-        sessionId,
-        message,
-        Array.isArray(skillIds)
-          ? skillIds.filter((id): id is string => typeof id === 'string')
-          : [],
-        Array.isArray(files)
-          ? files.filter((f): f is Attachment => typeof f?.path === 'string')
-          : []
-      )
+  // A mensagem já está gravada na conversa (conversations:addMessage); aqui vai só o id.
+  ipcMain.handle('agents:send', (_e, sessionId: unknown, messageId: unknown) =>
+    agents.send(text(sessionId), text(messageId))
   )
 
   ipcMain.handle('updates:state', () => updateState())

@@ -248,6 +248,8 @@ export function QuickChatScreen({ state }: { state: ConversationsState }) {
         }
         void state.send(QUICK_PROJECT_ID, conversation.id, text, skills, attachments)
       }}
+      onRetry={(id) => void state.retry(QUICK_PROJECT_ID, conversation.id, id)}
+      onEditUnsent={(id) => void state.editUnsent(QUICK_PROJECT_ID, conversation.id, id)}
       onRespond={(requestId, allow) => void state.respond(conversation.id, requestId, allow)}
       onAnswer={(requestId, answers) => void state.answer(conversation.id, requestId, answers)}
       onInterrupt={() => void state.interrupt(conversation.id)}

@@ -1,5 +1,5 @@
 // Conversa com um agente: histórico, pedidos de autorização e caixa de mensagem.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { agentInfo, menuModels, type Choice } from '../../../shared/agents'
 import type {
   AgentId,
@@ -13,7 +13,7 @@ import type {
   Skill
 } from '../../../shared/types'
 import type { Chat } from '../hooks/useConversations'
-import type { ConversationRef } from '../lib/drafts'
+import { isEmptyDraft, useDraft, type ConversationRef } from '../lib/drafts'
 import { AttachmentList } from './AttachmentList'
 import { Composer } from './Composer'
 import { ConversationPanel } from './ConversationPanel'
@@ -50,6 +50,9 @@ interface Props {
   /** Skills que a conversa pode usar no menu "/". */
   loadSkills(): Promise<Skill[]>
   onSend(text: string, skills: PickedSkill[], attachments: Attachment[]): void
+  /** Botões de uma mensagem "Não enviada". */
+  onRetry(messageId: string): void
+  onEditUnsent(messageId: string): void
   onRespond(requestId: string, allow: boolean): void
   onAnswer(requestId: string, answers: QuestionAnswers | null): void
   onInterrupt(): void
@@ -105,6 +108,8 @@ export function ChatView(props: Props) {
     onBypassChange,
     loadSkills,
     onSend,
+    onRetry,
+    onEditUnsent,
     onRespond,
     onAnswer,
     onInterrupt
@@ -220,6 +225,19 @@ export function ChatView(props: Props) {
               key={`${item.kind}-${item.id}`}
               item={item}
               conversation={{ projectId, conversationId }}
+              unsentActions={
+                item.kind === 'user' && item.unsent?.state === 'failed' ? (
+                  <UnsentActions
+                    conversationId={conversationId}
+                    busy={busy}
+                    onRetry={() => {
+                      stickToBottom.current = true
+                      onRetry(item.id)
+                    }}
+                    onEdit={() => onEditUnsent(item.id)}
+                  />
+                ) : undefined
+              }
               onRespond={onRespond}
               onAnswer={onAnswer}
               onOpenFile={openFile}
@@ -303,10 +321,43 @@ function ChoiceSelect({
   )
 }
 
+/** Embaixo de uma mensagem que não chegou ao agente. */
+function UnsentActions({
+  conversationId,
+  busy,
+  onRetry,
+  onEdit
+}: {
+  conversationId: string
+  busy: boolean
+  onRetry(): void
+  onEdit(): void
+}) {
+  // "Editar" devolve tudo à caixa: só com ela vazia, para não passar por cima de outro texto.
+  const { draft, copying } = useDraft(conversationId)
+  const occupied = !isEmptyDraft(draft) || copying > 0
+  return (
+    <div className="unsent__actions">
+      <span className="unsent__label">Não enviada</span>
+      <Button disabled={busy} onClick={onRetry}>
+        Tentar de novo
+      </Button>
+      <Button
+        disabled={occupied}
+        title={occupied ? 'Envie ou apague o texto da caixa primeiro.' : undefined}
+        onClick={onEdit}
+      >
+        Editar
+      </Button>
+    </div>
+  )
+}
+
 /** Um item da conversa (também usado no histórico das automações). */
 export function ChatItemView({
   item,
   conversation,
+  unsentActions,
   onRespond,
   onAnswer,
   onOpenFile
@@ -314,6 +365,8 @@ export function ChatItemView({
   item: ChatItem
   /** Dona do item, para guardar respostas pela metade; ausente nas automações. */
   conversation?: ConversationRef
+  /** O que aparece embaixo de uma mensagem não enviada. */
+  unsentActions?: ReactNode
   onRespond(requestId: string, allow: boolean): void
   /** Responde a uma pergunta com opções; sem isso, o cartão só mostra. */
   onAnswer?(requestId: string, answers: QuestionAnswers | null): void
@@ -321,8 +374,8 @@ export function ChatItemView({
   onOpenFile?(path: string): void
 }) {
   switch (item.kind) {
-    case 'user':
-      return (
+    case 'user': {
+      const bubble = (
         <div className="bubble bubble--user">
           {item.skills && item.skills.length > 0 && (
             <div className="chip-row">
@@ -340,6 +393,14 @@ export function ChatItemView({
           {item.text}
         </div>
       )
+      if (!unsentActions) return bubble
+      return (
+        <div className="unsent">
+          {bubble}
+          {unsentActions}
+        </div>
+      )
+    }
     case 'assistant':
       return <Markdown text={item.text} onOpenFile={onOpenFile} />
     case 'tool':

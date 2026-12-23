@@ -4,6 +4,7 @@
 import type {
   AgentEvent,
   Attachment,
+  ChatDraft,
   ChatItem,
   PermissionState,
   QuestionAnswers,
@@ -29,6 +30,47 @@ export function addUserMessage(
       ...(attachments.length > 0 ? { attachments } : {})
     }
   ]
+}
+
+/**
+ * Põe a mensagem no fim da conversa, a caminho do agente. Se já estava lá como "Não
+ * enviada" ("Tentar de novo"), é a mesma: muda de lugar em vez de duplicar.
+ */
+export function addUnsent(items: ChatItem[], id: string, message: ChatDraft): ChatItem[] {
+  return [
+    ...removeUnsent(items, id),
+    {
+      kind: 'user',
+      id,
+      text: message.text,
+      ...(message.skills.length > 0 ? { skills: message.skills.map((s) => s.name) } : {}),
+      ...(message.attachments.length > 0 ? { attachments: message.attachments } : {}),
+      unsent: { state: 'sending', skills: message.skills }
+    }
+  ]
+}
+
+/** Tira da conversa uma mensagem que não chegou ao agente (as enviadas ficam). */
+export function removeUnsent(items: ChatItem[], id: string): ChatItem[] {
+  return items.filter((item) => !(item.kind === 'user' && item.id === id && item.unsent))
+}
+
+/** A mensagem chegou ao agente: vira uma mensagem normal. */
+export function setDelivered(items: ChatItem[], id: string): ChatItem[] {
+  return items.map((item) => {
+    if (item.kind !== 'user' || item.id !== id || !item.unsent) return item
+    const { unsent: _unsent, ...sent } = item
+    return sent
+  })
+}
+
+/** O que estava a caminho não chegou ao agente. Sem `id`, vale para todas. */
+export function setUndelivered(items: ChatItem[], id?: string): ChatItem[] {
+  return items.map((item) =>
+    item.kind === 'user' && item.unsent && (id === undefined || item.id === id)
+      ? { ...item, unsent: { ...item.unsent, state: 'failed' } }
+      : item
+  )
 }
 
 export function setPermission(
@@ -123,14 +165,15 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
 
 /**
  * Ao carregar uma conversa salva, pedidos que ficaram sem resposta já não valem:
- * o processo que os fez não existe mais. `partials` traz o que estava preenchido em cada
+ * o processo que os fez não existe mais. Mensagem que estava a caminho quando o app fechou
+ * fica "Não enviada". `partials` traz o que estava preenchido em cada
  * pergunta (por id), que passa a aparecer no cartão cancelado.
  */
 export function settleSaved(
   items: ChatItem[],
   partials: Record<string, QuestionPartial> = {}
 ): ChatItem[] {
-  return items.map((item) => {
+  return setUndelivered(items).map((item) => {
     if (item.kind === 'permission' && item.state === 'pending') {
       return { ...item, state: 'cancelled' }
     }

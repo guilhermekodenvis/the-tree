@@ -145,6 +145,10 @@ const api: TreeApi = {
   conversations: {
     list: (projectId) => ipcRenderer.invoke('conversations:list', projectId),
     items: (projectId, id) => ipcRenderer.invoke('conversations:items', projectId, id),
+    addMessage: (projectId, conversationId, messageId, message) =>
+      ipcRenderer.invoke('conversations:addMessage', projectId, conversationId, messageId, message),
+    removeUnsent: (projectId, conversationId, messageId) =>
+      ipcRenderer.invoke('conversations:removeUnsent', projectId, conversationId, messageId),
     create: (projectId, agent) => ipcRenderer.invoke('conversations:create', projectId, agent),
     rename: (projectId, id, name) => ipcRenderer.invoke('conversations:rename', projectId, id, name),
     remove: (projectId, id) => ipcRenderer.invoke('conversations:remove', projectId, id),
@@ -183,8 +187,7 @@ const api: TreeApi = {
     onCatalog: (listener) => listen<AgentCatalog[]>('agents:catalog', listener),
     start: (projectId, conversationId) =>
       ipcRenderer.invoke('agents:start', projectId, conversationId),
-    send: (sessionId, message, skills, attachments) =>
-      ipcRenderer.invoke('agents:send', sessionId, message, skills ?? [], attachments ?? []),
+    send: (sessionId, messageId) => ipcRenderer.invoke('agents:send', sessionId, messageId),
     respond: (sessionId, requestId, allow) =>
       ipcRenderer.invoke('agents:respond', sessionId, requestId, allow),
     answer: (sessionId, requestId, answers) =>

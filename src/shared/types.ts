@@ -324,7 +324,18 @@ export type PermissionState = 'pending' | 'allowed' | 'denied' | 'cancelled' | '
 /** Um item da conversa como aparece na tela (e como fica salvo no histórico). */
 export type ChatItem =
   /** `skills`: nomes das skills usadas nesta mensagem. */
-  | { kind: 'user'; id: string; text: string; skills?: string[]; attachments?: Attachment[] }
+  | {
+      kind: 'user'
+      id: string
+      text: string
+      skills?: string[]
+      attachments?: Attachment[]
+      /**
+       * Ainda não chegou ao agente: 'sending' = a caminho; 'failed' = "Não enviada", com
+       * "Tentar de novo" e "Editar". `skills` traz os ids, para enviar de novo.
+       */
+      unsent?: { state: 'sending' | 'failed'; skills: PickedSkill[] }
+    }
   | { kind: 'assistant'; id: string; text: string }
   | { kind: 'tool'; id: string; name: string; detail: string }
   | { kind: 'permission'; id: string; title: string; detail: string; state: PermissionState }
@@ -590,6 +601,19 @@ export interface TreeApi {
     list(projectId: string): Promise<Conversation[]>
     /** Itens já trocados numa conversa (histórico salvo). */
     items(projectId: string, conversationId: string): Promise<ChatItem[]>
+    /**
+     * Grava uma mensagem no fim da conversa antes de ela ir para o agente (ver
+     * agents.send). Assim ela não se perde se o agente não iniciar: fica "Não enviada".
+     * O mesmo id de uma não enviada a põe de novo a caminho, sem duplicar.
+     */
+    addMessage(
+      projectId: string,
+      conversationId: string,
+      messageId: string,
+      message: ChatDraft
+    ): Promise<void>
+    /** Tira da conversa uma mensagem que não foi enviada ("Editar"). */
+    removeUnsent(projectId: string, conversationId: string, messageId: string): Promise<void>
     /** Cria uma conversa vazia; o agente só é iniciado na primeira mensagem. */
     create(projectId: string, agent: AgentId): Promise<Conversation>
     rename(projectId: string, conversationId: string, name: string): Promise<void>
@@ -670,15 +694,10 @@ export interface TreeApi {
     /** Inicia o agente de uma conversa, retomando o que já foi dito nela. */
     start(projectId: string, conversationId: string): Promise<AgentSession>
     /**
-     * `skills`: ids das skills que o agente deve seguir nesta mensagem.
-     * `attachments`: anexos já guardados pelo app (attachments.save/pick).
+     * Manda ao agente uma mensagem já gravada com conversations.addMessage. Falha se ela
+     * não chegou ao agente (aí ela fica "Não enviada" na conversa).
      */
-    send(
-      sessionId: string,
-      message: string,
-      skills?: string[],
-      attachments?: Attachment[]
-    ): Promise<void>
+    send(sessionId: string, messageId: string): Promise<void>
     /** Responde a um pedido de autorização (evento 'permission'). */
     respond(sessionId: string, requestId: string, allow: boolean): Promise<void>
     /**

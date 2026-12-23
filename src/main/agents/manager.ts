@@ -7,7 +7,14 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isKnownAgent, resolveSettings } from '../../shared/agents'
-import { addUserMessage, applyEvent, setPermission } from '../../shared/chat'
+import {
+  addUnsent,
+  applyEvent,
+  removeUnsent,
+  setDelivered,
+  setPermission,
+  setUndelivered
+} from '../../shared/chat'
 import { DEFAULT_PRESET, QUICK_PROJECT_ID } from '../../shared/types'
 import type {
   AgentEvent,
@@ -291,7 +298,17 @@ export class AgentManager {
 
   // ---- Sessões --------------------------------------------------------------
 
+  /** Inicia o agente. Se falhar, a mensagem que esperava por ele fica "Não enviada". */
   async start(projectId: string, conversationId: string): Promise<AgentSession> {
+    try {
+      return await this.launch(projectId, conversationId)
+    } catch (err) {
+      history.update(projectId, conversationId, (c) => ({ ...c, items: setUndelivered(c.items) }))
+      throw err
+    }
+  }
+
+  private async launch(projectId: string, conversationId: string): Promise<AgentSession> {
     const cwd = await workFolder(projectId)
     const record = await history.get(projectId, conversationId)
     if (!isKnownAgent(record.agent)) {
@@ -354,64 +371,112 @@ export class AgentManager {
   }
 
   /**
-   * Envia a mensagem. Com skills, o texto delas vai junto para o agente; o
-   * histórico guarda só a sua mensagem e os nomes das skills.
+   * Grava a mensagem na conversa antes de mandar ao agente: se ele não iniciar, ela fica
+   * lá como "Não enviada".
    */
-  async send(
-    sessionId: string,
-    message: string,
-    skillIds: string[] = [],
-    attachments: Attachment[] = []
+  async addMessage(
+    projectId: string,
+    conversationId: string,
+    messageId: string,
+    message: unknown
   ): Promise<void> {
-    const session = this.sessionOf(sessionId)
-    // Só anexos guardados pelo app; um caminho qualquer vindo da tela é recusado.
-    if (attachments.some((a) => !isAttachment(a.path))) {
-      throw new Error('Um dos anexos não foi encontrado. Anexe o arquivo de novo.')
+    if (!/^[\w-]{1,64}$/.test(messageId)) throw new Error('Mensagem inválida.')
+    const { items } = await history.get(projectId, conversationId)
+    if (items.some((i) => i.id === messageId && !(i.kind === 'user' && i.unsent))) {
+      throw new Error('Esta mensagem já foi enviada.')
     }
-    // Lê as skills antes de gravar: se uma sumiu do disco, nada é enviado.
-    const skills = await skillStore.contents(session.projectId, skillIds)
-    // Skills fixas da conversa vão em toda mensagem. Uma fixa que sumiu do disco não
-    // impede o envio (você não escolheu ela agora): fica de fora, com um aviso.
-    const record = await history.get(session.projectId, session.conversationId)
-    const preset = presetOf(record)
-    const fixed = []
-    const missing: string[] = []
-    for (const id of preset.skills.filter((id) => !skillIds.includes(id))) {
-      try {
-        fixed.push(...(await skillStore.contents(session.projectId, [id])))
-      } catch {
-        missing.push(id)
-      }
-    }
-    history.update(session.projectId, session.conversationId, (c) => ({
+    const draft = cleanDraft(message)
+    history.update(projectId, conversationId, (c) => ({
       ...c,
-      items: addUserMessage(
-        c.items,
-        message,
-        skills.map((s) => s.name),
-        attachments
-      )
+      items: addUnsent(c.items, messageId, draft)
     }))
-    if (missing.length > 0) {
+  }
+
+  async removeUnsent(projectId: string, conversationId: string, messageId: string): Promise<void> {
+    await history.get(projectId, conversationId)
+    history.update(projectId, conversationId, (c) => ({
+      ...c,
+      items: removeUnsent(c.items, messageId)
+    }))
+  }
+
+  /**
+   * Manda ao agente uma mensagem já gravada (addMessage). Se algo falhar antes de ela
+   * chegar ao agente, fica "Não enviada" na conversa e o erro sobe para a tela.
+   */
+  async send(sessionId: string, messageId: string): Promise<void> {
+    const session = this.sessions.get(sessionId)
+    if (!session) {
+      // A tela ainda achava que o agente estava ativo: avisa, para ela iniciar outro.
+      this.emit({ type: 'status', sessionId, status: 'error' })
+      throw new Error('Esta conversa não está mais ativa.')
+    }
+    const { projectId, conversationId } = session
+    const setItems = (change: (items: ChatItem[]) => ChatItem[]): void =>
+      history.update(projectId, conversationId, (c) => ({ ...c, items: change(c.items) }))
+    try {
+      const missing = await this.deliver(session, messageId)
+      setItems((items) => setDelivered(items, messageId))
+      if (missing === 0) return
       const note: AgentEvent = {
         type: 'note',
         sessionId,
         message:
-          missing.length === 1
+          missing === 1
             ? 'Uma skill fixa desta conversa não foi encontrada e ficou de fora. Confira em Configurações, no painel ao lado.'
-            : `${missing.length} skills fixas desta conversa não foram encontradas e ficaram de fora. Confira em Configurações, no painel ao lado.`
+            : `${missing} skills fixas desta conversa não foram encontradas e ficaram de fora. Confira em Configurações, no painel ao lado.`
       }
-      history.update(session.projectId, session.conversationId, (c) => ({
-        ...c,
-        items: applyEvent(c.items, note)
-      }))
+      setItems((items) => applyEvent(items, note))
       this.emit(note)
+    } catch (err) {
+      setItems((items) => setUndelivered(items, messageId))
+      throw err
+    }
+  }
+
+  /**
+   * Monta a mensagem e entrega ao agente. Com skills, o texto delas vai junto; o histórico
+   * guarda só a sua mensagem e os nomes. Devolve quantas skills fixas ficaram de fora.
+   */
+  private async deliver(session: AgentSession, messageId: string): Promise<number> {
+    const { projectId, conversationId } = session
+    const record = await history.get(projectId, conversationId)
+    const item = record.items.find((i) => i.kind === 'user' && i.id === messageId)
+    if (item?.kind !== 'user' || !item.unsent) {
+      throw new Error('Esta mensagem não está mais esperando envio.')
+    }
+    // Só anexos guardados pelo app, e que ainda estão no disco.
+    const attachments = item.attachments ?? []
+    const present = await Promise.all(attachments.map(attachmentExists))
+    if (attachments.some((a, i) => !present[i] || !isAttachment(a.path))) {
+      throw new Error('Um dos anexos não foi encontrado. Anexe o arquivo de novo.')
+    }
+    const skillIds = item.unsent.skills.map((s) => s.id)
+    const skills = await skillStore.contents(projectId, skillIds)
+    // Skills fixas da conversa vão em toda mensagem. Uma fixa que sumiu do disco não
+    // impede o envio (você não escolheu ela agora): fica de fora, com um aviso.
+    const preset = presetOf(record)
+    const fixed = []
+    let missing = 0
+    for (const id of preset.skills.filter((id) => !skillIds.includes(id))) {
+      try {
+        fixed.push(...(await skillStore.contents(projectId, [id])))
+      } catch {
+        missing++
+      }
     }
     const images = attachments
       .filter((a) => a.kind === 'image')
       .map((a) => ({ path: a.path, mime: a.mime }))
-    const text = withInstructions(withSkills(message, [...skills, ...fixed]), preset.instructions)
-    await adapters[session.agent].send(sessionId, withAttachments(text, attachments), images)
+    const text = withInstructions(withSkills(item.text, [...skills, ...fixed]), preset.instructions)
+    try {
+      await adapters[session.agent].send(session.id, withAttachments(text, attachments), images)
+    } catch (err) {
+      // O agente não recebeu: a próxima mensagem inicia outro, que retoma a conversa.
+      this.emit({ type: 'status', sessionId: session.id, status: 'error' })
+      throw err
+    }
+    return missing
   }
 
   async respond(sessionId: string, requestId: string, allow: boolean): Promise<void> {

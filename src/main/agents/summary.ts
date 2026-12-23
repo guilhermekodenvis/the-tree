@@ -40,6 +40,8 @@ function transcript(items: ChatItem[]): string {
   for (const item of items) {
     switch (item.kind) {
       case 'user': {
+        // Não chegou ao agente: não faz parte da conversa.
+        if (item.unsent) break
         const skills = item.skills?.length ? ` [skills: ${item.skills.join(', ')}]` : ''
         lines.push(`### Usuário${skills}\n${item.text}`)
         break
@@ -231,7 +233,7 @@ export class SummaryService {
     await this.announce(projectId, conversationId).catch(() => undefined)
     try {
       const record = await history.get(projectId, conversationId)
-      if (!record.items.some((item) => item.kind === 'user')) return
+      if (!record.items.some((item) => item.kind === 'user' && !item.unsent)) return
       const base = record.summary?.text ?? ''
       const text = await ask(prompt(record))
       // Você editou enquanto a IA escrevia: não passa por cima, roda de novo a partir do seu.

@@ -6,10 +6,18 @@
 // fechar o app, ela fica "adormecida": ao enviar uma mensagem, o agente é iniciado
 // de novo e retoma de onde parou.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { addUserMessage, applyEvent, setPermission } from '../../../shared/chat'
+import {
+  addUnsent,
+  applyEvent,
+  removeUnsent,
+  setDelivered,
+  setPermission,
+  setUndelivered
+} from '../../../shared/chat'
 import type {
   AgentId,
   AgentSettings,
+  ChatDraft,
   ChatItem,
   Conversation,
   ConversationPreset,
@@ -18,7 +26,7 @@ import type {
   PickedSkill,
   SessionStatus
 } from '../../../shared/types'
-import { forgetDraft, forgetQuestion } from '../lib/drafts'
+import { forgetDraft, forgetQuestion, openDraft, updateDraft } from '../lib/drafts'
 import { messageOf } from '../lib/errors'
 
 export interface Chat {
@@ -68,6 +76,10 @@ export interface ConversationsState {
     skills?: PickedSkill[],
     attachments?: Attachment[]
   ): Promise<void>
+  /** "Tentar de novo" numa mensagem não enviada: a mesma, sem duplicar. */
+  retry(projectId: string, conversationId: string, messageId: string): Promise<void>
+  /** "Editar" numa mensagem não enviada: volta para a caixa e sai da conversa. */
+  editUnsent(projectId: string, conversationId: string, messageId: string): Promise<void>
   respond(conversationId: string, requestId: string, allow: boolean): Promise<void>
   /** Responde a uma pergunta com opções (null = fechar sem responder). */
   answer(conversationId: string, requestId: string, answers: QuestionAnswers | null): Promise<void>
@@ -349,51 +361,99 @@ export function useConversations(): ConversationsState {
     []
   )
 
+  /**
+   * Envia uma mensagem (nova, ou a mesma de novo com o id dela). Ela é gravada na conversa
+   * antes de o agente iniciar: se não chegar a ele, fica "Não enviada".
+   */
+  const deliver = useCallback(
+    async (projectId: string, conversationId: string, id: string, message: ChatDraft) => {
+      const chat = chatsRef.current[conversationId] ?? emptyChat()
+      setErrors((prev) => without(prev, conversationId))
+      updateChat(conversationId, (current) => ({
+        ...current,
+        loaded: true,
+        items: addUnsent(current.items, id, message)
+      }))
+      const failed = (err?: unknown): void => {
+        if (err !== undefined) {
+          setErrors((prev) => ({ ...prev, [conversationId]: messageOf(err) }))
+        }
+        updateChat(conversationId, (current) => ({
+          ...current,
+          // 'error' veio do processo principal: a próxima mensagem inicia outro agente.
+          status: current.status === 'error' ? 'error' : 'idle',
+          items: setUndelivered(current.items, id)
+        }))
+      }
+
+      try {
+        await window.api.conversations.addMessage(projectId, conversationId, id, message)
+        let sessionId = chat.sessionId
+        // Agente parado (conversa nova, adormecida ou que caiu): inicia e retoma o histórico.
+        if (!sessionId || chat.status === 'error') {
+          updateChat(conversationId, (current) => ({ ...current, status: 'running' }))
+          sessionId = await launch(projectId, conversationId)
+          if (!sessionId) return failed()
+          const started = sessionId
+          updateChat(conversationId, (current) => ({ ...current, sessionId: started }))
+        }
+        await window.api.agents.send(sessionId, id)
+        updateChat(conversationId, (current) => ({
+          ...current,
+          items: setDelivered(current.items, id)
+        }))
+      } catch (err) {
+        failed(err)
+      }
+    },
+    [updateChat, launch]
+  )
+
   const send = useCallback(
-    async (
+    (
       projectId: string,
       conversationId: string,
       text: string,
       skills: PickedSkill[] = [],
       attachments: Attachment[] = []
-    ) => {
-      const chat = chatsRef.current[conversationId] ?? emptyChat()
-      updateChat(conversationId, (current) => ({
-        ...current,
-        loaded: true,
-        items: addUserMessage(
-          current.items,
-          text,
-          skills.map((s) => s.name),
-          attachments
-        )
-      }))
+    ) => deliver(projectId, conversationId, crypto.randomUUID(), { text, skills, attachments }),
+    [deliver]
+  )
 
-      let sessionId = chat.sessionId
-      // Agente parado (conversa nova, adormecida ou que caiu): inicia e retoma o histórico.
-      if (!sessionId || chat.status === 'error') {
-        updateChat(conversationId, (current) => ({ ...current, status: 'running' }))
-        sessionId = await launch(projectId, conversationId)
-        if (!sessionId) {
-          updateChat(conversationId, (current) => ({ ...current, status: 'idle' }))
-          return
-        }
-        const id = sessionId
-        updateChat(conversationId, (current) => ({ ...current, sessionId: id }))
-      }
+  const unsentOf = (conversationId: string, messageId: string): ChatDraft | null => {
+    const item = chatsRef.current[conversationId]?.items.find((i) => i.id === messageId)
+    if (item?.kind !== 'user' || !item.unsent) return null
+    return { text: item.text, skills: item.unsent.skills, attachments: item.attachments ?? [] }
+  }
 
+  const retry = useCallback(
+    async (projectId: string, conversationId: string, messageId: string) => {
+      const message = unsentOf(conversationId, messageId)
+      if (message) await deliver(projectId, conversationId, messageId, message)
+    },
+    [deliver]
+  )
+
+  const editUnsent = useCallback(
+    async (projectId: string, conversationId: string, messageId: string) => {
+      const message = unsentOf(conversationId, messageId)
+      if (!message) return
+      setErrors((prev) => without(prev, conversationId))
       try {
-        await window.api.agents.send(
-          sessionId,
-          text,
-          skills.map((s) => s.id),
-          attachments
-        )
+        // Primeiro a caixa, depois a conversa: em nenhum momento a mensagem fica sem lugar.
+        updateDraft(projectId, conversationId, () => message)
+        await window.api.conversations.removeUnsent(projectId, conversationId, messageId)
+        updateChat(conversationId, (chat) => ({
+          ...chat,
+          items: removeUnsent(chat.items, messageId)
+        }))
+        // Skill ou anexo que sumiu sai da mensagem, com aviso.
+        await openDraft(projectId, conversationId)
       } catch (err) {
         addError(conversationId, err)
       }
     },
-    [updateChat, launch, addError]
+    [updateChat, addError]
   )
 
   const respond = useCallback(
@@ -460,6 +520,8 @@ export function useConversations(): ConversationsState {
     errorOf: (conversationId) => errors[conversationId] ?? null,
     listError,
     send,
+    retry,
+    editUnsent,
     respond,
     answer,
     interrupt

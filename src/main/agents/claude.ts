@@ -87,6 +87,14 @@ interface Live {
   /** O usuário pediu para parar: o fim do turno não deve aparecer como erro. */
   interrupted: boolean
   stopped: boolean
+  /**
+   * Termina no primeiro sinal de vida do Claude Code; falha se ele acabou antes disso. A
+   * fila aceita mensagens mesmo sem processo, então é isto que diz se elas chegaram.
+   */
+  ready: Promise<void>
+  /** O Claude Code já respondeu algo; uma falha depois disso é da conversa. */
+  started: boolean
+  setReady(error?: Error): void
   /** Nome interno → nome na tela dos MCPs desta sessão (para mostrar "Meu MCP"). */
   mcpTitles: Map<string, string>
 }
@@ -245,19 +253,27 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
 
 async function consume(sessionId: string, session: Live): Promise<void> {
   try {
-    for await (const message of session.query) translate(sessionId, session, message)
+    for await (const message of session.query) {
+      session.started = true
+      session.setReady()
+      translate(sessionId, session, message)
+    }
     // O processo terminou sem ninguém pedir: avisa, senão a conversa fica muda.
-    if (!session.stopped) {
+    if (!session.stopped && session.started) {
       session.emit({ type: 'error', sessionId, message: 'O Claude Code encerrou a sessão.' })
       session.emit({ type: 'status', sessionId, status: 'error' })
     }
   } catch (err) {
-    if (session.stopped) return
     const text = err instanceof Error ? err.message : String(err)
+    // Não chegou a iniciar: quem está enviando fica sabendo e a mensagem não se perde.
+    session.setReady(new Error(text))
+    if (session.stopped || !session.started) return
     session.emit({ type: 'error', sessionId, message: text })
     session.emit({ type: 'status', sessionId, status: 'error' })
   } finally {
-    live.delete(sessionId)
+    session.setReady(new Error('O Claude Code encerrou antes de receber a mensagem.'))
+    // Não iniciou: a sessão fica até o envio, que mostra o motivo (`ready`).
+    if (session.started || session.stopped) live.delete(sessionId)
   }
 }
 
@@ -378,7 +394,17 @@ export const claudeAdapter: AgentAdapter = {
 
     const mcp = mcpConfig(agentTools)
 
+    let setReady: Live['setReady'] = () => undefined
+    const ready = new Promise<void>((resolve, reject) => {
+      setReady = (error) => (error ? reject(error) : resolve())
+    })
+    // Sem ninguém enviando na hora, a falha não pode virar erro solto do processo.
+    ready.catch(() => undefined)
+
     const session: Live = {
+      ready,
+      started: false,
+      setReady,
       queue,
       pending,
       questions,
@@ -453,6 +479,12 @@ export const claudeAdapter: AgentAdapter = {
       parent_tool_use_id: null
     })
     session.emit({ type: 'status', sessionId, status: 'running' })
+    try {
+      await session.ready
+    } catch (err) {
+      live.delete(sessionId)
+      throw err
+    }
   },
 
   async configure(sessionId, settings: AgentSettings) {

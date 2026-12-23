@@ -49,7 +49,8 @@ export interface AgentAdapter {
 
   /**
    * Envia uma mensagem do usuário para a sessão. `images` são anexos de imagem
-   * que o agente deve "ver" (os caminhos de todos os anexos já vêm no texto).
+   * que o agente deve "ver" (os caminhos de todos os anexos já vêm no texto). Termina
+   * quando o agente recebeu; falha se ele não chegou a iniciar.
    */
   send(sessionId: string, message: string, images?: ImageInput[]): Promise<void>
 

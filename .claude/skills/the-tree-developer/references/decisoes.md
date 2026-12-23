@@ -220,6 +220,14 @@ mudar uma regra destas, confirme com ele antes.
   cancelada, como antes, e o cartão mostra "Você tinha marcado / escrito" para copiar
   (`partial` no item). Resposta de pergunta sensível (`secret`) **nunca** é guardada:
   fica só no componente, e o processo principal também a descarta.
+- **"Não enviada"** (v1.7): a mensagem é gravada na conversa **antes** de o agente iniciar
+  (`conversations.addMessage`, campo `unsent`) e só vira mensagem normal quando chega ao
+  agente (`agents.send` recebe só o id dela). Qualquer falha antes disso (agente não
+  inicia, skill ou anexo sumiu, app fechado no meio) a deixa "Não enviada", com "Tentar de
+  novo" (a mesma, sem duplicar; vai para o fim da conversa) e "Editar" (volta para a caixa;
+  desabilitado com a caixa ocupada). O motivo aparece embaixo e não fica no histórico.
+  No Claude, a fila do SDK aceita mensagem mesmo sem processo: `send` espera o primeiro
+  sinal de vida do Claude Code (`ready`). Não enviadas ficam fora do resumo.
 
 ## Chats rápidos
 
