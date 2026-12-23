@@ -374,7 +374,14 @@ async function activeTools(projectId: string): Promise<ToolDef[]> {
   return [...TOOLS, ...BOARD_TOOLS, ...PROJECT_TOOLS].filter((tool) => on.has(tool.connector))
 }
 
-const PROJECT_GROUPS: ProjectToolGroup[] = ['board', 'agents', 'automations', 'skills', 'settings']
+const PROJECT_GROUPS: ProjectToolGroup[] = [
+  'board',
+  'agents',
+  'agents-talk',
+  'automations',
+  'skills',
+  'settings'
+]
 
 interface RpcMessage {
   jsonrpc?: string
@@ -389,6 +396,7 @@ const GROUP_NAMES: Record<ToolGroup, string> = {
   web: 'Navegador com login',
   board: 'Atividades (o quadro kanban do projeto)',
   agents: 'Agentes (as conversas da aba Agentes do projeto)',
+  'agents-talk': 'Conversa entre agentes (ler o que outros agentes do projeto decidiram)',
   automations: 'Automações do projeto',
   skills: 'Skills do projeto',
   settings: 'Configurações do projeto'
@@ -471,11 +479,15 @@ async function handle(caller: Caller, scope: Scope, message: RpcMessage): Promis
         (t) => t.name === name && inScope(t, scope)
       )
       if (!tool) {
+        const known = [...TOOLS, ...BOARD_TOOLS, ...PROJECT_TOOLS].find((t) => t.name === name)
+        const blocked = known && !(await projectSettings.allows(projectId, known.connector))
         return reply({
           content: [
             {
               type: 'text',
-              text: `A ferramenta ${name} não está disponível: o conector dela está desligado no The Tree ou bloqueado nas configurações deste projeto.`
+              text: blocked
+                ? 'Esta ferramenta está bloqueada neste projeto.'
+                : `A ferramenta ${name} não está disponível: o conector dela está desligado no The Tree ou bloqueado nas configurações deste projeto.`
             }
           ],
           isError: true

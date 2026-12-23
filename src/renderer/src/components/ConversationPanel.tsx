@@ -3,7 +3,7 @@
 //   não começando do zero). Você pode editar por cima; a próxima atualização mantém as
 //   suas mudanças.
 // - "Configurações": ajustes fixos da conversa (skills que vão em toda mensagem,
-//   instruções fixas, resumo automático).
+//   instruções fixas, resumo automático) e, nos projetos, a marca de CEO.
 import { useEffect, useRef, useState } from 'react'
 import type { ConversationPreset, ConversationSummary, Skill } from '../../../shared/types'
 import { messageOf } from '../lib/errors'
@@ -13,11 +13,23 @@ import { Tabs } from './ui/Tabs'
 
 type Tab = 'summary' | 'settings'
 
+/** Marca de CEO do projeto, como a aba Configurações precisa. */
+export interface CeoChoice {
+  on: boolean
+  /** Nome de outro agente que é o CEO agora; null = ninguém (ou este mesmo). */
+  current: string | null
+  onChange(on: boolean): void
+}
+
 interface Props {
   projectId: string
   conversationId: string
   preset: ConversationPreset
   onPresetChange(change: Partial<ConversationPreset>): void
+  /** Ausente nos chats rápidos: não têm CEO. */
+  ceo?: CeoChoice
+  /** Nome da conversa. */
+  title: string
   /** Skills que a conversa pode usar (as mesmas do menu "/"). */
   loadSkills(): Promise<Skill[]>
   onClose(): void
@@ -212,7 +224,62 @@ function SummaryTab({
 
 // ---- Configurações -------------------------------------------------------------------
 
-function SettingsTab({ preset, onPresetChange, loadSkills }: Props) {
+/** "CEO deste projeto". Já havendo outro, pede confirmação antes de trocar. */
+function CeoSection({ ceo, title }: { ceo: CeoChoice; title: string }) {
+  const [confirming, setConfirming] = useState(false)
+  // O outro CEO deixou de ser (ou este já virou): não há mais o que confirmar.
+  const asking = confirming && !ceo.on && ceo.current !== null
+  return (
+    <section className="conv-settings__section">
+      <div className="settings-row">
+        <div className="card__body">
+          <span className="settings-row__name">CEO deste projeto</span>
+          <span className="text-caption">
+            Pode enviar prompts, criar agentes com bypass e mudar outros agentes sem pedir a sua
+            autorização.
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={ceo.on}
+          aria-label="CEO deste projeto"
+          className="switch switch--accent"
+          onClick={() => {
+            if (!ceo.on && ceo.current !== null) setConfirming(true)
+            else ceo.onChange(!ceo.on)
+          }}
+        >
+          {ceo.on ? 'Ligado' : 'Desligado'}
+          <span className="switch__track">
+            <span className="switch__thumb" />
+          </span>
+        </button>
+      </div>
+      {asking && (
+        <div className="settings-confirm" role="alert">
+          <p className="text-caption">
+            Hoje o CEO é {ceo.current}. Passar para {title}?
+          </p>
+          <div className="key-form__actions">
+            <Button
+              variant="accent"
+              onClick={() => {
+                setConfirming(false)
+                ceo.onChange(true)
+              }}
+            >
+              Trocar
+            </Button>
+            <Button onClick={() => setConfirming(false)}>Cancelar</Button>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function SettingsTab({ preset, onPresetChange, loadSkills, ceo, title }: Props) {
   const [skills, setSkills] = useState<Skill[] | null>(null)
   const [instructions, setInstructions] = useState(preset.instructions)
 
@@ -230,6 +297,7 @@ function SettingsTab({ preset, onPresetChange, loadSkills }: Props) {
 
   return (
     <div className="conv-settings">
+      {ceo && <CeoSection ceo={ceo} title={title} />}
       <section className="conv-settings__section">
         <h3 className="settings-section__title">Skills fixas</h3>
         <p className="text-caption">

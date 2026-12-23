@@ -6,8 +6,8 @@
 // - Só o projeto da conversa que chama (nunca outro projeto); chats rápidos não têm.
 // - Cada grupo é liberado ou bloqueado na aba Configurações, como as outras ferramentas.
 // - O agente não liga o bypass de nenhuma conversa (aprovar tudo sozinho é decisão do
-//   dono), não apaga a própria conversa e não mexe na liberação das ferramentas
-//   "Configurações" (o bloqueio do dono continua valendo).
+//   dono), não marca nem desmarca o CEO do projeto e não apaga a própria conversa.
+// - O agente bloqueia ferramentas, nunca libera; na chave "Configurações" ele não mexe.
 // - Skills removidas saem do app, nunca do disco; uma skill global não sai do app pelo
 //   agente, só do projeto.
 // - Toda mudança avisa a tela (onChanged), que se atualiza sozinha.
@@ -182,6 +182,11 @@ async function applyAgentChanges(
   if (Object.keys(preset).length > 0) await agents.setPreset(projectId, conversation.id, preset)
 }
 
+/** Marca do dono: um agente que tente mudá-la fica sabendo que não pode, em vez de nada. */
+function refuseCeo(args: Record<string, unknown>): void {
+  if ('ceo' in args) throw new Error('O CEO do projeto só o dono marca, na tela.')
+}
+
 const AGENT_FIELDS = {
   name: { type: 'string', description: 'Nome do agente na lista (ex.: "Developer").' },
   model: {
@@ -242,6 +247,7 @@ const AGENT_TOOLS: ToolDef[] = [
     },
     async run(args, caller) {
       const { agents, changed } = need()
+      refuseCeo(args)
       const agent = agentIdOf(args.agent)
       // Confere modelo, esforço e skills antes de criar, para não sobrar conversa pela metade.
       choiceOf(agent, 'models', args.model)
@@ -260,7 +266,7 @@ const AGENT_TOOLS: ToolDef[] = [
     connector: 'agents',
     name: 'agent_update',
     description:
-      'Muda um agente do projeto (pelo id ou nome): nome, modelo, esforço, instruções fixas, skills fixas e resumo automático. Só o que vier muda. O bypass só o dono liga.',
+      'Muda um agente do projeto (pelo id ou nome): nome, modelo, esforço, instruções fixas, skills fixas e resumo automático. Só o que vier muda. O bypass e o CEO do projeto só o dono muda.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -271,6 +277,10 @@ const AGENT_TOOLS: ToolDef[] = [
     },
     async run(args, caller) {
       const { agents, changed } = need()
+      refuseCeo(args)
+      if ('bypass' in args) {
+        throw new Error('Em conversas que já existem, o bypass só o dono liga.')
+      }
       const conversation = conversationOf(await agents.list(caller.projectId), args.agent_id)
       await applyAgentChanges(caller.projectId, conversation, args)
       changed(caller.projectId, 'agents')
@@ -839,6 +849,8 @@ const TOOL_NAMES: Record<string, string> = {
   web: 'Navegador com login',
   board: 'Atividades',
   agents: 'Agentes',
+  'agents-talk': 'Conversa entre agentes',
+  'agents-bypass': 'Criar agente com bypass',
   automations: 'Automações',
   skills: 'Skills',
   settings: 'Configurações'
@@ -849,7 +861,16 @@ async function toolKeys(): Promise<{ key: ProjectToolKey; name: string; connecte
   for (const id of TOOL_CONNECTORS) {
     list.push({ key: id, name: TOOL_NAMES[id], connected: await isConnected(id) })
   }
-  for (const key of ['board', 'agents', 'automations', 'skills', 'settings'] as const) {
+  const own = [
+    'board',
+    'agents',
+    'agents-talk',
+    'agents-bypass',
+    'automations',
+    'skills',
+    'settings'
+  ] as const
+  for (const key of own) {
     list.push({ key, name: TOOL_NAMES[key], connected: true })
   }
   for (const mcp of await mcpStore.list()) {
@@ -900,7 +921,7 @@ const SETTINGS_TOOLS: ToolDef[] = [
     connector: 'settings',
     name: 'settings_update',
     description:
-      'Muda as configurações do projeto: nome, grupo (nome de um grupo existente; "" = sem grupo), modelo/esforço das conversas novas e ferramentas liberadas/bloqueadas. Só o que vier muda; vale para as próximas conversas. A liberação das ferramentas "Configurações" só o dono muda.',
+      'Muda as configurações do projeto: nome, grupo (nome de um grupo existente; "" = sem grupo), modelo/esforço das conversas novas e ferramentas a bloquear. Só o que vier muda; vale para as próximas conversas. Liberar uma ferramenta bloqueada só o dono faz, e na chave "Configurações" só ele mexe.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -914,7 +935,7 @@ const SETTINGS_TOOLS: ToolDef[] = [
         tools: {
           type: 'object',
           description:
-            'Ferramentas por chave (veja settings_get): {"maps": true, "web": false, "mcp:<id>": true}. true = liberada, false = bloqueada.'
+            'Ferramentas a bloquear, por chave (veja settings_get): {"web": false, "mcp:<id>": false}. Liberar (true) só o dono faz.'
         }
       }
     },
@@ -922,6 +943,7 @@ const SETTINGS_TOOLS: ToolDef[] = [
       const { projectId } = caller
       const project = await projects.get(projectId)
       if (!project) throw new Error('Este projeto não existe mais.')
+      refuseCeo(args)
       // Confere tudo antes de gravar qualquer coisa.
       let groupId: string | null | undefined
       if (typeof args.group === 'string') {
@@ -951,16 +973,21 @@ const SETTINGS_TOOLS: ToolDef[] = [
           }
         }
       }
-      const tools = { ...current.tools }
+      const blocked: ProjectToolKey[] = []
       if (args.tools && typeof args.tools === 'object') {
         const known = new Set((await toolKeys()).map((t) => t.key as string))
         for (const [key, value] of Object.entries(args.tools as Record<string, unknown>)) {
           if (key === 'settings') {
             throw new Error('A liberação das ferramentas "Configurações" só o dono muda, na tela.')
           }
+          if (key === 'ceo') refuseCeo({ ceo: value })
           if (!known.has(key)) throw new Error(`Ferramenta desconhecida: "${key}". Veja as chaves em settings_get.`)
           if (typeof value !== 'boolean') throw new Error(`Use true ou false em "${key}".`)
-          tools[key as ProjectToolKey] = value
+          // Bloquear, o agente pode; liberar o que está bloqueado, só o dono.
+          if (!value) blocked.push(key as ProjectToolKey)
+          else if (current.tools[key as ProjectToolKey] === false) {
+            throw new Error('Só o dono libera ferramentas, na aba Configurações do projeto.')
+          }
         }
       }
       const name = str(args.name)
@@ -970,7 +997,12 @@ const SETTINGS_TOOLS: ToolDef[] = [
       if (groupId !== undefined && groupId !== project.groupId) {
         await projects.moveProject(projectId, groupId)
       }
-      await projectSettings.save(projectId, { defaults, tools })
+      // Só acrescenta bloqueios ao que vale agora: o que o dono bloqueou enquanto isto
+      // rodava continua bloqueado.
+      await projectSettings.update(projectId, (now) => ({
+        defaults: args.new_conversations ? defaults : now.defaults,
+        tools: { ...now.tools, ...Object.fromEntries(blocked.map((key) => [key, false])) }
+      }))
       need().changed(projectId, 'settings')
       need().changed(projectId, 'project')
       return json(await viewSettings(projectId))

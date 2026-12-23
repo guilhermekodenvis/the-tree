@@ -51,6 +51,8 @@ export interface ConversationsState {
   move(projectId: string, conversationId: string, toIndex: number): Promise<void>
   /** Liga ou desliga a aprovação automática dos pedidos de autorização. */
   setBypass(projectId: string, conversationId: string, on: boolean): Promise<void>
+  /** Marca ou desmarca o CEO do projeto (marcar tira a marca de quem a tinha). */
+  setCeo(projectId: string, conversationId: string, on: boolean): Promise<void>
   /** Troca o modelo e/ou o esforço da conversa. */
   setSettings(projectId: string, conversationId: string, settings: Partial<AgentSettings>): Promise<void>
   /** Troca os ajustes fixos da conversa (skills fixas, instruções, resumo automático). */
@@ -285,6 +287,27 @@ export function useConversations(): ConversationsState {
     [guarded]
   )
 
+  const setCeo = useCallback(
+    (projectId: string, conversationId: string, on: boolean) =>
+      guarded(async () => {
+        const before = listsRef.current[projectId]?.find((c) => c.ceo)?.id ?? null
+        const mark = (ceo: string | null) =>
+          setLists((prev) => ({
+            ...prev,
+            [projectId]: (prev[projectId] ?? []).map((c) => ({ ...c, ceo: c.id === ceo }))
+          }))
+        // A chave muda na hora; volta se a gravação falhar.
+        mark(on ? conversationId : null)
+        try {
+          await window.api.conversations.setCeo(projectId, conversationId, on)
+        } catch {
+          mark(before)
+          throw new Error('Não deu para salvar o CEO. Tente de novo.')
+        }
+      }),
+    [guarded]
+  )
+
   const setSettings = useCallback(
     (projectId: string, conversationId: string, change: Partial<AgentSettings>) =>
       guarded(async () => {
@@ -511,6 +534,7 @@ export function useConversations(): ConversationsState {
     remove,
     move,
     setBypass,
+    setCeo,
     setSettings,
     setPreset,
     removeAll,

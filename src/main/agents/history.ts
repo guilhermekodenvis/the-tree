@@ -201,6 +201,24 @@ export async function setBypass(
   update(projectId, conversationId, (c) => ({ ...c, bypass: on }))
 }
 
+/** No máximo um CEO por projeto: a marca passa de uma conversa para a outra de uma vez só. */
+export async function setCeo(
+  projectId: string,
+  conversationId: string,
+  on: boolean
+): Promise<void> {
+  await get(projectId, conversationId)
+  const data = cache.get(projectId)
+  if (!data) return
+  setConversations(
+    projectId,
+    data.conversations.map((c) => {
+      const ceo = c.id === conversationId ? on : on ? false : c.ceo === true
+      return ceo === (c.ceo === true) ? c : { ...c, ceo }
+    })
+  )
+}
+
 export async function setSettings(
   projectId: string,
   conversationId: string,

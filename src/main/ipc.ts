@@ -375,6 +375,9 @@ export function registerIpc(hooks: {
   ipcMain.handle('conversations:setBypass', (_e, projectId: string, id: string, on: boolean) =>
     agents.setBypass(projectId, id, on === true)
   )
+  ipcMain.handle('conversations:setCeo', (_e, projectId: string, id: string, on: boolean) =>
+    agents.setCeo(projectId, id, on === true)
+  )
   ipcMain.handle(
     'conversations:setSettings',
     (_e, projectId: string, id: string, settings: Partial<AgentSettings>) =>

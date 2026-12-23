@@ -180,7 +180,21 @@ async function loadToolOptions(): Promise<ToolOption[]> {
     {
       key: 'agents',
       name: 'Agentes',
-      description: 'Ver, criar, ajustar e apagar as conversas da aba Agentes (o bypass só você liga).',
+      description:
+        'Ver, criar, ajustar e apagar as conversas da aba Agentes. Em conversas que já existem, o bypass só você liga.',
+      connected: true
+    },
+    {
+      key: 'agents-talk',
+      name: 'Conversa entre agentes',
+      description:
+        'Ler o resumo e as mensagens de outros agentes e enviar prompts. Só o CEO envia sem pedir.',
+      connected: true
+    },
+    {
+      key: 'agents-bypass',
+      name: 'Criar agente com bypass',
+      description: 'Criar agentes que agem sem pedir autorização. Só o CEO cria sem pedir.',
       connected: true
     },
     {

@@ -16,7 +16,7 @@ import type { Chat } from '../hooks/useConversations'
 import { isEmptyDraft, useDraft, type ConversationRef } from '../lib/drafts'
 import { AttachmentList } from './AttachmentList'
 import { Composer } from './Composer'
-import { ConversationPanel } from './ConversationPanel'
+import { ConversationPanel, type CeoChoice } from './ConversationPanel'
 import { Markdown } from './Markdown'
 import { MarkdownReader } from './MarkdownReader'
 import { QuestionCard } from './QuestionCard'
@@ -30,6 +30,8 @@ interface Props {
   /** Ajustes fixos (painel ao lado, aba Configurações). */
   preset: ConversationPreset
   onPresetChange(change: Partial<ConversationPreset>): void
+  /** Marca de CEO do projeto; ausente nos chats rápidos, que não têm CEO. */
+  ceo?: CeoChoice
   chat: Chat
   title: string
   /**
@@ -95,6 +97,7 @@ export function ChatView(props: Props) {
     conversationId,
     preset,
     onPresetChange,
+    ceo,
     chat,
     title,
     visible,
@@ -284,6 +287,8 @@ export function ChatView(props: Props) {
           conversationId={conversationId}
           preset={preset}
           onPresetChange={onPresetChange}
+          ceo={ceo}
+          title={title}
           loadSkills={loadSkills}
           onClose={() => togglePanel(false)}
         />

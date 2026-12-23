@@ -112,6 +112,7 @@ function summary(projectId: string, record: ConversationRecord): Conversation {
     agent: record.agent,
     name: record.name,
     bypass: record.bypass === true,
+    ceo: record.ceo === true && projectId !== QUICK_PROJECT_ID,
     settings: resolveSettings(record.agent, record.settings),
     preset: presetOf(record)
   }
@@ -226,6 +227,12 @@ export class AgentManager {
       ?.items.filter((item) => item.kind === 'permission' && item.state === 'pending')
     if (!session || !pending) return
     for (const item of pending) this.autoApprove(session, item.id)
+  }
+
+  /** Marca o CEO do projeto. Só a tela chama (nenhuma ferramenta de agente muda isto). */
+  async setCeo(projectId: string, conversationId: string, on: boolean): Promise<void> {
+    if (projectId === QUICK_PROJECT_ID) throw new Error('Os chats rápidos não têm CEO.')
+    await history.setCeo(projectId, conversationId, on)
   }
 
   async setSettings(

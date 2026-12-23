@@ -236,6 +236,7 @@ function AgentItem(props: ItemProps) {
       >
         <AgentDot agent={conversation.agent} activity={activity} />
         <span className="truncate">{conversation.name}</span>
+        {conversation.ceo && <span className="badge">CEO</span>}
         <ActivityMark activity={activity} />
       </button>
       <span className="agent-item__actions">

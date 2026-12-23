@@ -128,13 +128,25 @@ export interface Project {
  * conector de ferramenta ('maps', 'browser'), as ferramentas do quadro de atividades
  * ('board') ou um MCP cadastrado ('mcp:<id>').
  */
-export type ProjectToolKey = ToolConnectorId | ProjectToolGroup | `mcp:${string}`
+export type ProjectToolKey =
+  | ToolConnectorId
+  | ProjectToolGroup
+  /** Um agente pode criar outro já com o bypass ligado (não é um grupo de ferramentas). */
+  | 'agents-bypass'
+  | `mcp:${string}`
 
 /**
  * Ferramentas para os agentes cuidarem do próprio projeto: o quadro (Atividades) e as
  * abas Agentes, Automações, Skills e Configurações (tools/board.ts e tools/project.ts).
+ * 'agents-talk' = "Conversa entre agentes".
  */
-export type ProjectToolGroup = 'board' | 'agents' | 'automations' | 'skills' | 'settings'
+export type ProjectToolGroup =
+  | 'board'
+  | 'agents'
+  | 'agents-talk'
+  | 'automations'
+  | 'skills'
+  | 'settings'
 
 /** Parte de um projeto que um agente mudou (a tela recarrega só ela). */
 export interface ProjectChange {
@@ -216,6 +228,8 @@ export interface Conversation {
   name: string
   /** Bypass: os pedidos de autorização são aprovados sozinhos, sem perguntar. */
   bypass: boolean
+  /** CEO do projeto (no máximo um): age sobre outros agentes sem pedir. Só o dono marca. */
+  ceo: boolean
   /** Modelo e esforço escolhidos (já com os padrões do agente aplicados). */
   settings: AgentSettings
   /** Ajustes fixos (skills fixas, instruções, resumo automático). */
@@ -366,6 +380,8 @@ export interface ConversationRecord {
   resumeId?: string
   /** Bypass ligado (ver Conversation.bypass). Ausente em conversas antigas = desligado. */
   bypass?: boolean
+  /** CEO do projeto (ver Conversation.ceo). */
+  ceo?: boolean
   /** Modelo e esforço escolhidos. Ausente em conversas antigas = padrão do agente. */
   settings?: Partial<AgentSettings>
   /** Ajustes fixos. Ausente = DEFAULT_PRESET. */
@@ -644,6 +660,11 @@ export interface TreeApi {
      * esperando resposta também são aprovados.
      */
     setBypass(projectId: string, conversationId: string, on: boolean): Promise<void>
+    /**
+     * Marca ou desmarca o CEO do projeto. Marcar tira a marca de quem a tinha. Só a tela
+     * chama: nenhuma ferramenta de agente muda isto. Não existe nos chats rápidos.
+     */
+    setCeo(projectId: string, conversationId: string, on: boolean): Promise<void>
     /**
      * Troca o modelo e/ou o esforço da conversa. Com o agente rodando, vale a
      * partir da próxima mensagem. Devolve o que ficou valendo.

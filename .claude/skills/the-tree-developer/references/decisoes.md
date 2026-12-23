@@ -97,11 +97,30 @@ mudar uma regra destas, confirme com ele antes.
   (global → projeto), `skill_remove` (do projeto: sai do app, o arquivo fica; global:
   só sai do projeto, nunca do app).
 - **Configurações**: `settings_get`, `settings_update` (nome, grupo existente,
-  padrões das conversas novas, ferramentas liberadas). A chave `settings` só o dono
-  muda: o bloqueio dele continua valendo.
+  padrões das conversas novas, ferramentas a bloquear). Regra S5 (v1.7): o agente pode
+  **bloquear** qualquer ferramenta, **nunca liberar** ("Só o dono libera ferramentas, na
+  aba Configurações do projeto."), nem o CEO. A chave `settings` só o dono muda, nos
+  dois sentidos. O bloqueio é somado ao que vale na hora de gravar
+  (`projectSettings.update`), para não desfazer o que o dono bloqueou no mesmo instante.
 - A tela acompanha: `projects:changed` (`{ projectId, area }`) recarrega a lista de
   conversas, as skills, as configurações ou a lista de projetos; as automações já
   avisavam pelo motor.
+
+## CEO do projeto e conversa entre agentes (v1.7)
+
+- **Marca de CEO** (`ConversationRecord.ceo`, no arquivo de conversas do projeto): no
+  máximo uma por projeto, garantida em `history.setCeo` (marcar um tira do outro na mesma
+  gravação). Vai embora com a conversa apagada. O app não marca ninguém sozinho e o
+  **nome** "CEO" não vale nada. Não existe nos chats rápidos (o main recusa).
+- Só o dono marca e desmarca, em "Configurações" do painel ao lado da conversa
+  (`conversations:setCeo`, chamado só pela tela). Trocar de CEO pede confirmação. A lista
+  mostra o selo "CEO". Nenhuma ferramenta de agente lê nem escreve a marca:
+  `agent_create`, `agent_update` e `settings_update` recusam o campo `ceo`.
+- **Chaves por projeto** (Configurações → Ferramentas, padrão liberado): `agents-talk`
+  ("Conversa entre agentes") e `agents-bypass` ("Criar agente com bypass"). A segunda não
+  é um grupo de ferramentas, só uma permissão.
+- Ferramenta bloqueada some da lista do agente; se ele chamar mesmo assim (conversa já
+  aberta), recebe "Esta ferramenta está bloqueada neste projeto.".
 
 ## Configurações do projeto (v1.2)
 

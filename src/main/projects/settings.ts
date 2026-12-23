@@ -26,7 +26,7 @@ function fileOf(projectId: string): string {
   return join(app.getPath('userData'), 'project-settings', `${projectId}.json`)
 }
 
-const TOOL_KEY = /^(maps|browser|web|board|agents|automations|skills|settings|mcp:[\w-]+)$/
+const TOOL_KEY = /^(maps|browser|web|board|agents|agents-talk|agents-bypass|automations|skills|settings|mcp:[\w-]+)$/
 
 /**
  * Limpa o que veio do disco ou da tela: só modelos e esforços que o agente oferece
@@ -70,11 +70,23 @@ export async function get(projectId: string): Promise<ProjectSettings> {
 let queue: Promise<unknown> = Promise.resolve()
 
 export function save(projectId: string, input: unknown): Promise<ProjectSettings> {
+  return update(projectId, () => input)
+}
+
+/**
+ * Muda a partir do que está valendo na hora de gravar. Quem lê antes e grava depois
+ * (uma ferramenta de agente) passaria por cima do que o dono bloqueou nesse meio tempo.
+ * Se `change` falhar, nada é gravado.
+ */
+export function update(
+  projectId: string,
+  change: (current: ProjectSettings) => unknown
+): Promise<ProjectSettings> {
   if (projectId === QUICK_PROJECT_ID) {
     return Promise.reject(new Error('Os chats rápidos não têm configurações.'))
   }
   const run = queue.then(async () => {
-    const settings = clean(input)
+    const settings = clean(change(await get(projectId)))
     const file = fileOf(projectId)
     await mkdir(join(file, '..'), { recursive: true })
     // Escreve num temporário e renomeia, para nunca deixar o arquivo pela metade.
