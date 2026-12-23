@@ -25,6 +25,8 @@ import { attachmentsDir } from '../attachments/store'
 import { UNANSWERED, type AgentAdapter, type AgentTools, type ImageInput } from './adapter'
 import { clip, mcpToolLabel, shortPath, treeToolLabel } from './describe'
 import { claudeExecutable } from './engines'
+import { limitText } from '../../shared/usage'
+import { knownReset, limitReached } from '../usage/state'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
 import { TOOL_SERVER_NAME } from '../tools/server'
 
@@ -95,6 +97,10 @@ interface Live {
   /** O Claude Code já respondeu algo; uma falha depois disso é da conversa. */
   started: boolean
   setReady(error?: Error): void
+  /** Quando o limite de uso renova, se o Claude Code avisou que ele acabou. */
+  limitResetsAt: number | null
+  /** O aviso de limite já apareceu nesta resposta. */
+  limitShown: boolean
   /** Nome interno → nome na tela dos MCPs desta sessão (para mostrar "Meu MCP"). */
   mcpTitles: Map<string, string>
 }
@@ -135,7 +141,6 @@ const ERROR_HELP: Record<string, string> = {
   authentication_failed:
     'O Claude Code não está autenticado nesta máquina. Rode "claude auth login" num terminal e envie a mensagem de novo.',
   billing_error: 'O Claude Code reportou um problema de cobrança na sua conta.',
-  rate_limit: 'Você atingiu o limite de uso do Claude no momento. Tente de novo mais tarde.',
   overloaded: 'O serviço do Claude está sobrecarregado. Tente de novo em instantes.'
 }
 
@@ -212,6 +217,13 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
       }
       break
     }
+    case 'rate_limit_event': {
+      // Vem um pouco antes do erro e traz a hora em que o limite renova.
+      const { status, resetsAt } = message.rate_limit_info
+      session.limitResetsAt =
+        status === 'rejected' && typeof resetsAt === 'number' ? resetsAt * 1000 : null
+      break
+    }
     case 'assistant': {
       // O texto já veio pelos pedaços acima; daqui saem os usos de ferramenta e erros.
       for (const block of message.message.content) {
@@ -228,7 +240,12 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
           })
         }
       }
-      if (message.error && !session.interrupted) {
+      if (message.error === 'rate_limit' && !session.interrupted) {
+        const resetsAt = session.limitResetsAt ?? knownReset('claude')
+        limitReached('claude', resetsAt)
+        session.limitShown = true
+        emit({ type: 'error', sessionId, message: limitText('claude', resetsAt, Date.now()) })
+      } else if (message.error && !session.interrupted) {
         emit({
           type: 'error',
           sessionId,
@@ -240,11 +257,12 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
     case 'result': {
       if (session.interrupted) {
         emit({ type: 'note', sessionId, message: 'Resposta interrompida.' })
-      } else if (message.subtype !== 'success') {
+      } else if (message.subtype !== 'success' && !session.limitShown) {
         const reason = message.errors.join('; ') || message.subtype
         emit({ type: 'error', sessionId, message: `O turno terminou com erro: ${reason}` })
       }
       session.interrupted = false
+      session.limitShown = false
       emit({ type: 'status', sessionId, status: 'idle' })
       break
     }
@@ -409,6 +427,8 @@ export const claudeAdapter: AgentAdapter = {
     const session: Live = {
       ready,
       started: false,
+      limitResetsAt: null,
+      limitShown: false,
       setReady,
       queue,
       pending,

@@ -16,7 +16,9 @@ import type {
 } from './rpc'
 import { clip, shortPath, treeToolLabel } from './describe'
 import { TOOL_SERVER_NAME } from '../tools/server'
-import type { CodexRequest } from '../usage/codex'
+import { limitText } from '../../shared/usage'
+import { readCodexUsage, type CodexRequest } from '../usage/codex'
+import { knownReset, limitReached, setUsage } from '../usage/state'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
 
 type Emit = (event: AgentEvent) => void
@@ -262,6 +264,31 @@ function handleRequest(sessionId: string, session: Live, request: ServerRequest)
   }
 }
 
+interface TurnFailure {
+  message?: string
+  codexErrorInfo?: unknown
+}
+
+/**
+ * Limite de uso da conta: o aviso diz quando ele renova, em português, no lugar do texto
+ * original do Codex. O erro não traz a hora; ela vem de uma leitura da conta.
+ */
+async function showLimit(sessionId: string, session: Live): Promise<void> {
+  try {
+    const windows = await readCodexUsage((method, params) => session.rpc.request(method, params))
+    if (windows) setUsage('codex', windows)
+  } catch {
+    // Sem a leitura, o aviso sai sem a hora (ou com a que já se sabia).
+  }
+  const resetsAt = knownReset('codex')
+  limitReached('codex', resetsAt)
+  session.emit({
+    type: 'error',
+    sessionId,
+    message: limitText('codex', resetsAt, Date.now())
+  })
+}
+
 function handleNotification(sessionId: string, session: Live, note: ServerNotification): void {
   const { emit, cwd } = session
   const params = note.params
@@ -306,21 +333,29 @@ function handleNotification(sessionId: string, session: Live, note: ServerNotifi
     }
     case 'error': {
       if (params.willRetry) return
-      const error = params.error as { message?: string } | undefined
+      const error = params.error as TurnFailure | undefined
       session.turnFailedShown = true
+      if (error?.codexErrorInfo === 'usageLimitExceeded') {
+        void showLimit(sessionId, session)
+        return
+      }
       emit({ type: 'error', sessionId, message: error?.message ?? 'O Codex reportou um erro.' })
       return
     }
     case 'turn/completed': {
-      const turn = params.turn as { status: string; error: { message?: string } | null }
+      const turn = params.turn as { status: string; error: TurnFailure | null }
       if (turn.status === 'interrupted') {
         emit({ type: 'note', sessionId, message: 'Resposta interrompida.' })
       } else if (turn.status === 'failed' && !session.turnFailedShown) {
-        emit({
-          type: 'error',
-          sessionId,
-          message: `O turno terminou com erro: ${turn.error?.message ?? 'motivo desconhecido'}`
-        })
+        if (turn.error?.codexErrorInfo === 'usageLimitExceeded') {
+          void showLimit(sessionId, session)
+        } else {
+          emit({
+            type: 'error',
+            sessionId,
+            message: `O turno terminou com erro: ${turn.error?.message ?? 'motivo desconhecido'}`
+          })
+        }
       }
       session.turnId = null
       emit({ type: 'status', sessionId, status: 'idle' })

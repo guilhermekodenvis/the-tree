@@ -15,6 +15,8 @@ import { tmpdir } from 'node:os'
 import type { ChatItem, ConversationRecord, ConversationSummary } from '../../shared/types'
 import { clip } from './describe'
 import { claudeExecutable } from './engines'
+import { summaryLimitText } from '../../shared/usage'
+import { knownReset, limitReached } from '../usage/state'
 import * as history from './history'
 
 /**
@@ -130,10 +132,20 @@ async function ask(text: string): Promise<string> {
   })
   const timer = setTimeout(() => run.close(), TIMEOUT_MS)
   let out = ''
+  let limitResetsAt: number | null = null
   try {
     for await (const message of run) {
+      if (message.type === 'rate_limit_event') {
+        const { status, resetsAt } = message.rate_limit_info
+        limitResetsAt = status === 'rejected' && resetsAt ? resetsAt * 1000 : null
+      }
       if (message.type === 'assistant') {
         for (const block of message.message.content) if (block.type === 'text') out += block.text
+        if (message.error === 'rate_limit') {
+          const resetsAt = limitResetsAt ?? knownReset('claude')
+          limitReached('claude', resetsAt)
+          throw new Error(summaryLimitText(resetsAt, Date.now()))
+        }
         if (message.error) throw new Error(`O Claude reportou: ${message.error}`)
       }
       if (message.type === 'result') {
