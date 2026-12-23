@@ -1,6 +1,6 @@
 // O que você escreveu e ainda não enviou, por conversa (projetos e chats rápidos):
-// texto da caixa, skills escolhidas e anexos já copiados. Um arquivo por projeto em
-// <dados do app>/drafts.
+// texto da caixa, skills escolhidas, anexos já copiados e cartões de pergunta preenchidos
+// pela metade. Um arquivo por projeto em <dados do app>/drafts.
 //
 // Fica fora do arquivo da conversa de propósito: aquele leva o histórico inteiro e seria
 // regravado a cada pausa na digitação. E fica no processo principal, não na tela: a tela
@@ -9,12 +9,16 @@
 import { app } from 'electron'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ChatDraft } from '../../shared/types'
+import type { ChatDraft, QuestionPartial } from '../../shared/types'
 
 /** Pausa na digitação antes de gravar. */
 const SAVE_DELAY_MS = 500
 
-type Drafts = Record<string, ChatDraft>
+/** Rascunho da caixa e, por id, as perguntas ainda sem resposta. */
+type Stored = ChatDraft & { questions?: Record<string, QuestionPartial> }
+type Drafts = Record<string, Stored>
+
+const EMPTY: Stored = { text: '', skills: [], attachments: [] }
 
 interface Waiter {
   resolve(): void
@@ -31,6 +35,8 @@ interface ProjectDrafts {
 }
 
 const cache = new Map<string, Promise<ProjectDrafts>>()
+/** Os já lidos, para quem não pode esperar (evento de agente no meio da sessão). */
+const ready = new Map<string, ProjectDrafts>()
 
 function fileOf(projectId: string): string {
   // O id é um UUID gerado pelo app; a checagem impede um caminho estranho de escapar da pasta.
@@ -57,7 +63,10 @@ function load(projectId: string): Promise<ProjectDrafts> {
     found = read(projectId)
     cache.set(projectId, found)
     // Leitura que falhou não fica na memória: a próxima tenta de novo.
-    found.catch(() => cache.delete(projectId))
+    found.then(
+      (project) => ready.set(projectId, project),
+      () => cache.delete(projectId)
+    )
   }
   return found
 }
@@ -87,11 +96,15 @@ function change(
   projectId: string,
   project: ProjectDrafts,
   conversationId: string,
-  draft: ChatDraft | null,
+  draft: Stored,
   now: boolean
 ): Promise<void> {
-  if (draft) project.drafts[conversationId] = draft
-  else delete project.drafts[conversationId]
+  const questions = Object.keys(draft.questions ?? {}).length
+  if (draft.text || draft.skills.length || draft.attachments.length || questions) {
+    project.drafts[conversationId] = draft
+  } else {
+    delete project.drafts[conversationId]
+  }
   const saved = new Promise<void>((resolve, reject) => project.waiters.push({ resolve, reject }))
   if (project.timer) clearTimeout(project.timer)
   if (now) void write(projectId, project)
@@ -111,21 +124,53 @@ export async function save(
   now: boolean
 ): Promise<void> {
   const project = await load(projectId)
-  const empty = draft.text === '' && draft.skills.length === 0 && draft.attachments.length === 0
-  if (empty && !project.drafts[conversationId]) return
-  await change(projectId, project, conversationId, empty ? null : draft, now)
+  const { questions } = project.drafts[conversationId] ?? EMPTY
+  await change(projectId, project, conversationId, { ...draft, questions }, now)
+}
+
+/** Preenchimento de uma pergunta (null = respondida ou fechada: não guarda mais). */
+export async function saveQuestion(
+  projectId: string,
+  conversationId: string,
+  requestId: string,
+  partial: QuestionPartial | null
+): Promise<void> {
+  const project = await load(projectId)
+  const current = project.drafts[conversationId] ?? EMPTY
+  if (!partial && !current.questions?.[requestId]) return
+  const { [requestId]: _old, ...rest } = current.questions ?? {}
+  const questions = partial ? { ...rest, [requestId]: partial } : rest
+  await change(projectId, project, conversationId, { ...current, questions }, !partial)
+}
+
+/** Preenchimento de uma pergunta, sem esperar o disco (só o que já está na memória). */
+export function questionNow(
+  projectId: string,
+  conversationId: string,
+  requestId: string
+): QuestionPartial | undefined {
+  return ready.get(projectId)?.drafts[conversationId]?.questions?.[requestId]
+}
+
+/** Perguntas preenchidas pela metade, por conversa. */
+export async function questions(
+  projectId: string
+): Promise<Record<string, Record<string, QuestionPartial>>> {
+  const { drafts } = await load(projectId)
+  return Object.fromEntries(Object.entries(drafts).map(([id, d]) => [id, d.questions ?? {}]))
 }
 
 /** Conversa excluída: o que não foi enviado nela vai junto. */
 export async function remove(projectId: string, conversationId: string): Promise<void> {
   const project = await load(projectId)
-  if (project.drafts[conversationId]) await change(projectId, project, conversationId, null, true)
+  if (project.drafts[conversationId]) await change(projectId, project, conversationId, EMPTY, true)
 }
 
 /** Projeto removido: apaga o arquivo inteiro. */
 export async function removeProject(projectId: string): Promise<void> {
   const project = await cache.get(projectId)?.catch(() => null)
   cache.delete(projectId)
+  ready.delete(projectId)
   if (project) {
     if (project.timer) clearTimeout(project.timer)
     await project.writing

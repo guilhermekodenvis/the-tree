@@ -13,6 +13,7 @@ import type {
   Skill
 } from '../../../shared/types'
 import type { Chat } from '../hooks/useConversations'
+import type { ConversationRef } from '../lib/drafts'
 import { AttachmentList } from './AttachmentList'
 import { Composer } from './Composer'
 import { ConversationPanel } from './ConversationPanel'
@@ -218,6 +219,7 @@ export function ChatView(props: Props) {
             <ChatItemView
               key={`${item.kind}-${item.id}`}
               item={item}
+              conversation={{ projectId, conversationId }}
               onRespond={onRespond}
               onAnswer={onAnswer}
               onOpenFile={openFile}
@@ -304,11 +306,14 @@ function ChoiceSelect({
 /** Um item da conversa (também usado no histórico das automações). */
 export function ChatItemView({
   item,
+  conversation,
   onRespond,
   onAnswer,
   onOpenFile
 }: {
   item: ChatItem
+  /** Dona do item, para guardar respostas pela metade; ausente nas automações. */
+  conversation?: ConversationRef
   onRespond(requestId: string, allow: boolean): void
   /** Responde a uma pergunta com opções; sem isso, o cartão só mostra. */
   onAnswer?(requestId: string, answers: QuestionAnswers | null): void
@@ -356,6 +361,7 @@ export function ChatItemView({
       return (
         <QuestionCard
           item={item}
+          conversation={conversation}
           onAnswer={onAnswer ? (answers) => onAnswer(item.id, answers) : undefined}
         />
       )

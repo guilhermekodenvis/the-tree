@@ -172,6 +172,10 @@ const api: TreeApi = {
     get: (projectId, conversationId) => ipcRenderer.invoke('drafts:get', projectId, conversationId),
     save: (projectId, conversationId, draft, now) =>
       ipcRenderer.invoke('drafts:save', projectId, conversationId, draft, now),
+    getQuestion: (projectId, conversationId, requestId) =>
+      ipcRenderer.invoke('drafts:getQuestion', projectId, conversationId, requestId),
+    saveQuestion: (projectId, conversationId, requestId, partial) =>
+      ipcRenderer.invoke('drafts:saveQuestion', projectId, conversationId, requestId, partial),
     flush: (projectId) => ipcRenderer.invoke('drafts:flush', projectId)
   },
   agents: {

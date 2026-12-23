@@ -273,6 +273,12 @@ export interface AgentQuestion {
 /** Respostas por pergunta (id → opções marcadas e/ou o texto escrito). */
 export type QuestionAnswers = Record<string, string[]>
 
+/**
+ * O que você marcou e escreveu num cartão de pergunta antes de responder, por pergunta.
+ * Perguntas sensíveis (`secret`) nunca entram aqui.
+ */
+export type QuestionPartial = Record<string, { picked: string[]; other: string }>
+
 export type QuestionState = 'pending' | 'answered' | 'dismissed' | 'cancelled'
 
 /** O que um agente emite enquanto trabalha. */
@@ -285,9 +291,14 @@ export type AgentEvent =
   | { type: 'permission'; sessionId: string; requestId: string; title: string; detail: string }
   /**
    * Um pedido de autorização (ou uma pergunta) deixou de valer sem resposta (ex.: o
-   * turno foi cancelado).
+   * turno foi cancelado). `partial`: o que já estava preenchido na pergunta.
    */
-  | { type: 'permission-cancelled'; sessionId: string; requestId: string }
+  | {
+      type: 'permission-cancelled'
+      sessionId: string
+      requestId: string
+      partial?: QuestionPartial
+    }
   /** O agente fez uma pergunta com opções; responda com agents.answer. */
   | { type: 'question'; sessionId: string; requestId: string; questions: AgentQuestion[] }
   /** A pergunta foi respondida ou fechada sem resposta. */
@@ -324,6 +335,8 @@ export type ChatItem =
       questions: AgentQuestion[]
       state: QuestionState
       answers?: QuestionAnswers
+      /** Cancelada antes da resposta: o que estava preenchido, para você poder copiar. */
+      partial?: QuestionPartial
     }
   | { kind: 'note'; id: string; text: string }
   | { kind: 'error'; id: string; text: string }
@@ -630,6 +643,19 @@ export interface TreeApi {
      * mudanças. Termina quando chega ao disco e falha se não deu para guardar.
      */
     save(projectId: string, conversationId: string, draft: ChatDraft, now: boolean): Promise<void>
+    /** O que já estava preenchido num cartão de pergunta ainda sem resposta. */
+    getQuestion(
+      projectId: string,
+      conversationId: string,
+      requestId: string
+    ): Promise<QuestionPartial | null>
+    /** Guarda o preenchimento de um cartão de pergunta, até responder ou fechar. */
+    saveQuestion(
+      projectId: string,
+      conversationId: string,
+      requestId: string,
+      partial: QuestionPartial
+    ): Promise<void>
     /** Grava já o que estiver esperando (ao sair da conversa). */
     flush(projectId: string): Promise<void>
   }

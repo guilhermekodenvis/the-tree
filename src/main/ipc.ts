@@ -371,6 +371,14 @@ export function registerIpc(hooks: {
   ipcMain.handle('drafts:save', (_e, p: unknown, id: unknown, draft: unknown, now: unknown) =>
     agents.saveDraft(text(p), text(id), draft, now === true)
   )
+  ipcMain.handle('drafts:getQuestion', (_e, p: unknown, id: unknown, request: unknown) =>
+    agents.getQuestionDraft(text(p), text(id), text(request))
+  )
+  ipcMain.handle(
+    'drafts:saveQuestion',
+    (_e, p: unknown, id: unknown, request: unknown, partial: unknown) =>
+      agents.saveQuestionDraft(text(p), text(id), text(request), partial)
+  )
   ipcMain.handle('drafts:flush', (_e, p: unknown) => agents.flushDrafts(text(p)))
 
   ipcMain.handle('agents:start', (_e, projectId: string, conversationId: string) =>

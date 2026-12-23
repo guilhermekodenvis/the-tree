@@ -7,6 +7,7 @@ import type {
   ChatItem,
   PermissionState,
   QuestionAnswers,
+  QuestionPartial,
   QuestionState
 } from './types'
 
@@ -48,11 +49,12 @@ export function setQuestion(
   items: ChatItem[],
   requestId: string,
   state: QuestionState,
-  answers: QuestionAnswers | null
+  answers: QuestionAnswers | null,
+  partial?: QuestionPartial
 ): ChatItem[] {
   return items.map((item) => {
     if (item.kind !== 'question' || item.id !== requestId || item.state !== 'pending') return item
-    if (!answers) return { ...item, state }
+    if (!answers) return { ...item, state, ...(partial ? { partial } : {}) }
     const safe: QuestionAnswers = {}
     for (const q of item.questions) {
       const given = answers[q.id]
@@ -97,7 +99,8 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
         setPermission(items, event.requestId, 'cancelled'),
         event.requestId,
         'cancelled',
-        null
+        null,
+        event.partial
       )
     case 'question':
       return [
@@ -120,12 +123,21 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
 
 /**
  * Ao carregar uma conversa salva, pedidos que ficaram sem resposta já não valem:
- * o processo que os fez não existe mais.
+ * o processo que os fez não existe mais. `partials` traz o que estava preenchido em cada
+ * pergunta (por id), que passa a aparecer no cartão cancelado.
  */
-export function settleSaved(items: ChatItem[]): ChatItem[] {
-  return items.map((item) =>
-    (item.kind === 'permission' || item.kind === 'question') && item.state === 'pending'
-      ? { ...item, state: 'cancelled' }
-      : item
-  )
+export function settleSaved(
+  items: ChatItem[],
+  partials: Record<string, QuestionPartial> = {}
+): ChatItem[] {
+  return items.map((item) => {
+    if (item.kind === 'permission' && item.state === 'pending') {
+      return { ...item, state: 'cancelled' }
+    }
+    if (item.kind === 'question' && item.state === 'pending') {
+      const partial = partials[item.id]
+      return { ...item, state: 'cancelled', ...(partial ? { partial } : {}) }
+    }
+    return item
+  })
 }

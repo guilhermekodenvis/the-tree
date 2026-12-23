@@ -22,6 +22,7 @@ import type {
   ConversationRecord,
   PickedSkill,
   QuestionAnswers,
+  QuestionPartial,
   StoredDraft
 } from '../../shared/types'
 import type { AgentAdapter } from './adapter'
@@ -248,6 +249,42 @@ export class AgentManager {
     await drafts.save(projectId, conversationId, cleanDraft(draft), now)
   }
 
+  async getQuestionDraft(
+    projectId: string,
+    conversationId: string,
+    requestId: string
+  ): Promise<QuestionPartial | null> {
+    return (await drafts.questions(projectId))[conversationId]?.[requestId] ?? null
+  }
+
+  /** Guarda o que já foi preenchido no cartão. Resposta sensível nunca é guardada. */
+  async saveQuestionDraft(
+    projectId: string,
+    conversationId: string,
+    requestId: string,
+    value: unknown
+  ): Promise<void> {
+    const { items } = await history.get(projectId, conversationId)
+    const item = items.find((i) => i.kind === 'question' && i.id === requestId)
+    if (item?.kind !== 'question' || item.state !== 'pending') return
+    const raw = (value && typeof value === 'object' ? value : {}) as Record<
+      string,
+      { picked?: unknown; other?: unknown } | undefined
+    >
+    const partial: QuestionPartial = {}
+    for (const q of item.questions) {
+      if (q.secret) continue
+      const given = raw[q.id]
+      const picked = Array.isArray(given?.picked)
+        ? q.options.map((o) => o.label).filter((l) => (given.picked as unknown[]).includes(l))
+        : []
+      const other = typeof given?.other === 'string' ? given.other : ''
+      if (picked.length > 0 || other) partial[q.id] = { picked, other }
+    }
+    const filled = Object.keys(partial).length > 0
+    await drafts.saveQuestion(projectId, conversationId, requestId, filled ? partial : null)
+  }
+
   flushDrafts(projectId: string): Promise<void> {
     return drafts.flush(projectId)
   }
@@ -273,7 +310,13 @@ export class AgentManager {
     }
     this.sessions.set(session.id, session)
 
-    const emit = (event: AgentEvent): void => {
+    const emit = (raw: AgentEvent): void => {
+      // Pergunta cancelada: o cartão mostra o que você já tinha preenchido.
+      const partial =
+        raw.type === 'permission-cancelled'
+          ? drafts.questionNow(projectId, conversationId, raw.requestId)
+          : undefined
+      const event = partial ? { ...raw, partial } : raw
       history.update(projectId, conversationId, (current) =>
         event.type === 'resume-id'
           ? { ...current, resumeId: event.resumeId }
@@ -403,6 +446,9 @@ export class AgentManager {
       items: applyEvent(c.items, resolved)
     }))
     this.emit(resolved)
+    await drafts
+      .saveQuestion(session.projectId, session.conversationId, requestId, null)
+      .catch((err) => console.error('Falha ao apagar o rascunho da resposta:', err))
   }
 
   async interrupt(sessionId: string): Promise<void> {

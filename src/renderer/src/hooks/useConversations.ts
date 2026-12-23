@@ -18,7 +18,7 @@ import type {
   PickedSkill,
   SessionStatus
 } from '../../../shared/types'
-import { forgetDraft } from '../lib/drafts'
+import { forgetDraft, forgetQuestion } from '../lib/drafts'
 import { messageOf } from '../lib/errors'
 
 export interface Chat {
@@ -116,6 +116,11 @@ export function useConversations(): ConversationsState {
   // Eventos dos agentes chegam pelo id da sessão; acha a conversa dona dela.
   useEffect(() => {
     return window.api.agents.onEvent((event) => {
+      if (event.type === 'question' || event.type === 'question-resolved') {
+        const chats = Object.entries(chatsRef.current)
+        const owner = chats.find(([, chat]) => chat.sessionId === event.sessionId)?.[0]
+        if (owner) forgetQuestion(owner, event.requestId)
+      }
       setChats((prev) => {
         const id = Object.keys(prev).find((key) => prev[key].sessionId === event.sessionId)
         if (!id) return prev

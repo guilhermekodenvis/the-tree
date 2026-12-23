@@ -3604,6 +3604,14 @@ button.group__title:hover {
   border: 0;
 }
 
+/* O que estava preenchido num cartão cancelado: dá para copiar. */
+.question__partial {
+  user-select: text;
+  cursor: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .question__legend {
   display: flex;
   flex-wrap: wrap;

@@ -7,6 +7,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { agentName } from '../../shared/agents'
 import { settleSaved } from '../../shared/chat'
+import * as drafts from './drafts'
 import type {
   AgentId,
   AgentSettings,
@@ -66,7 +67,24 @@ export async function load(projectId: string): Promise<ProjectChats> {
     migrated = !Array.isArray((parsed as Partial<ProjectChats>).conversations)
     data = migrate(parsed)
     // Pedidos de autorização que ficaram sem resposta já não valem: o processo acabou.
-    data.conversations = data.conversations.map((c) => ({ ...c, items: settleSaved(c.items) }))
+    // Uma pergunta preenchida pela metade mostra o que você tinha posto nela (se o arquivo
+    // dos rascunhos falhar, a conversa abre do mesmo jeito).
+    const partials = await drafts.questions(projectId).catch(() => ({}) as Record<string, never>)
+    const settled: [string, string][] = []
+    data.conversations = data.conversations.map((c) => {
+      for (const id of Object.keys(partials[c.id] ?? {})) {
+        if (c.items.some((i) => i.kind === 'question' && i.id === id && i.state === 'pending')) {
+          settled.push([c.id, id])
+        } else {
+          // Já resolvida: o preenchimento não serve mais.
+          drafts.saveQuestion(projectId, c.id, id, null).catch(() => undefined)
+        }
+      }
+      return { ...c, items: settleSaved(c.items, partials[c.id]) }
+    })
+    // O preenchimento passou para o cartão: grava a conversa. O rascunho dele só some na
+    // próxima abertura, quando o cartão já estiver no disco.
+    if (settled.length > 0) migrated = true
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
   }

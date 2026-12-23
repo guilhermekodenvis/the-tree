@@ -215,6 +215,11 @@ mudar uma regra destas, confirme com ele antes.
   manda cada mudança na hora e só a gravação espera meio segundo (skill e anexo não
   esperam), então sair do app grava tudo sem depender da janela. Ao voltar, skill ou
   anexo que sumiu do disco sai com um aviso e o texto fica.
+- **Cartão de pergunta preenchido pela metade** (v1.7): opções marcadas e "Outra
+  resposta" ficam no mesmo arquivo até responder ou fechar. Ao sair do app a pergunta é
+  cancelada, como antes, e o cartão mostra "Você tinha marcado / escrito" para copiar
+  (`partial` no item). Resposta de pergunta sensível (`secret`) **nunca** é guardada:
+  fica só no componente, e o processo principal também a descarta.
 
 ## Chats rápidos
 

@@ -4,8 +4,8 @@
 //
 // Cada mudança vai na hora para o processo principal, que guarda no disco
 // (main/agents/drafts.ts).
-import { useSyncExternalStore } from 'react'
-import type { Attachment, ChatDraft } from '../../../shared/types'
+import { useEffect, useSyncExternalStore } from 'react'
+import type { Attachment, ChatDraft, QuestionPartial } from '../../../shared/types'
 import { messageOf } from './errors'
 
 export interface DraftState {
@@ -125,6 +125,66 @@ export function clearDraft(projectId: string, conversationId: string): void {
 export function forgetDraft(conversationId: string): void {
   states.delete(conversationId)
 }
+
+// ---- Cartões de pergunta ---------------------------------------------------------------
+
+/** Conversa dona do cartão; sem ela (histórico de automação), nada é guardado. */
+export interface ConversationRef {
+  projectId: string
+  conversationId: string
+}
+
+const NOTHING: QuestionPartial = {}
+const partials = new Map<string, QuestionPartial>()
+const partialKey = (ref: ConversationRef, requestId: string): string =>
+  `${ref.conversationId}|${requestId}`
+
+function setPartial(key: string, partial: QuestionPartial): void {
+  partials.set(key, partial)
+  for (const listener of listeners) listener()
+}
+
+/**
+ * O que já foi marcado e escrito num cartão de pergunta, lembrado até responder ou fechar.
+ * Resposta sensível não passa por aqui: fica só no cartão, enquanto ele está na tela.
+ */
+export function useQuestionDraft(
+  ref: ConversationRef,
+  requestId: string
+): [QuestionPartial, (change: (current: QuestionPartial) => QuestionPartial) => void] {
+  const { projectId, conversationId } = ref
+  const key = partialKey(ref, requestId)
+  const partial = useSyncExternalStore(subscribe, () => partials.get(key) ?? NOTHING)
+
+  useEffect(() => {
+    if (partials.has(key)) return
+    window.api.drafts
+      .getQuestion(projectId, conversationId, requestId)
+      .then((stored) => {
+        if (stored && !partials.has(key)) setPartial(key, stored)
+      })
+      .catch(() => undefined)
+  }, [key, projectId, conversationId, requestId])
+
+  return [
+    partial,
+    (change) => {
+      const next = change(partials.get(key) ?? NOTHING)
+      setPartial(key, next)
+      // Falhar aqui só custa o que está no cartão se o app fechar; a resposta segue normal.
+      window.api.drafts
+        .saveQuestion(projectId, conversationId, requestId, next)
+        .catch(() => undefined)
+    }
+  ]
+}
+
+/** Pergunta nova ou já resolvida: o preenchimento anterior não vale mais. */
+export function forgetQuestion(conversationId: string, requestId: string): void {
+  partials.delete(`${conversationId}|${requestId}`)
+}
+
+// ---- Anexos ----------------------------------------------------------------------------
 
 const addAttachments = (projectId: string, conversationId: string, added: Attachment[]): void =>
   updateDraft(projectId, conversationId, (draft) => ({
