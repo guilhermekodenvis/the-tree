@@ -13,6 +13,7 @@ import type { AgentCatalog } from './agents'
 import type { AgentUsage } from './usage'
 import type { ConversationActivity } from './activity'
 import type { SummaryEdit } from './summary'
+import type { ConversationTiming } from './timing'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
 
@@ -548,6 +549,11 @@ export interface TreeApi {
     viewing(conversationId: string | null): Promise<void>
     /** Você clicou num aviso do Windows sobre uma conversa. */
     onOpen(listener: (target: { projectId: string; conversationId: string }) => void): () => void
+  }
+  timing: {
+    // Tempo da resposta em andamento (ou da última, desde que o app abriu) de cada conversa.
+    list(): Promise<ConversationTiming[]>
+    onChange(listener: (list: ConversationTiming[]) => void): () => void
   }
   usage: {
     /** Quanto do limite de cada conta já foi usado (última leitura; não gasta limite). */

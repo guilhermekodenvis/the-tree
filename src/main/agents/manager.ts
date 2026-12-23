@@ -44,6 +44,15 @@ import {
   setLive,
   tell
 } from './activity'
+import {
+  flushTiming,
+  timingDelivering,
+  timingDropped,
+  timingEnded,
+  timingForgotten,
+  timingSent,
+  timingWaiting
+} from './timing'
 import { refreshUsage } from '../usage/service'
 import { claudeAdapter } from './claude'
 import { codexAdapter } from './codex'
@@ -208,6 +217,7 @@ export class AgentManager {
   async remove(projectId: string, conversationId: string): Promise<void> {
     await this.stopWhere((s) => s.conversationId === conversationId)
     this.summaries.forget(conversationId)
+    timingForgotten(conversationId)
     await history.remove(projectId, conversationId)
     await drafts.remove(projectId, conversationId)
     forgetActivity(conversationId)
@@ -412,6 +422,7 @@ export class AgentManager {
       return await this.launch(projectId, conversationId)
     } catch (err) {
       history.update(projectId, conversationId, (c) => ({ ...c, items: setUndelivered(c.items) }))
+      timingDropped({ conversationId })
       void this.tell({ projectId, conversationId }, 'error', 'parou', (err as Error).message)
       throw err
     }
@@ -583,7 +594,10 @@ export class AgentManager {
   }
 
   private syncLive(session: AgentSession): void {
-    setLive(session, this.liveOf(session))
+    const live = this.liveOf(session)
+    setLive(session, live)
+    // Sem resposta em andamento (null), quem fecha a conta do tempo é o fim da resposta.
+    if (live) timingWaiting(session.conversationId, live === 'waiting')
   }
 
   /** Avisa do que pede a sua atenção, se a conversa estiver fora da vista. */
@@ -599,14 +613,17 @@ export class AgentManager {
     }
     if (event.type !== 'status' || !wasBusy) return
     if (event.status !== 'idle' && event.status !== 'error') return
+    const { conversationId, id } = session
     // Você clicou em Parar: já sabe que parou.
-    if (this.interrupted.delete(session.id)) return
+    if (this.interrupted.delete(id)) return timingEnded(conversationId, id, 'stopped')
     const last = record.items.findLast((item) => item.kind === 'assistant' || item.kind === 'error')
     const sent = record.items.findLastIndex((item) => item.kind === 'user')
     const answered = last && record.items.indexOf(last) > sent ? last : undefined
     if (event.status === 'error' || answered?.kind === 'error') {
+      timingEnded(conversationId, id, 'failed')
       void this.tell(session, 'error', 'parou', answered?.kind === 'error' ? answered.text : '')
     } else {
+      timingEnded(conversationId, id, 'answered')
       const text = answered?.kind === 'assistant' ? answered.text : ''
       void this.tell(session, 'new', 'terminou', text)
     }
@@ -638,7 +655,7 @@ export class AgentManager {
     message: unknown
   ): Promise<void> {
     if (!/^[\w-]{1,64}$/.test(messageId)) throw new Error('Mensagem inválida.')
-    const { items } = await history.get(projectId, conversationId)
+    const { items, agent, settings } = await history.get(projectId, conversationId)
     if (items.some((i) => i.id === messageId && !(i.kind === 'user' && i.unsent))) {
       throw new Error('Esta mensagem já foi enviada.')
     }
@@ -647,6 +664,13 @@ export class AgentManager {
       ...c,
       items: addUnsent(c.items, messageId, draft)
     }))
+    // O relógio começa já: iniciar o agente também é tempo de espera.
+    timingSent(conversationId, {
+      messageId,
+      agent,
+      settings: resolveSettings(agent, settings),
+      chars: draft.text.length
+    })
   }
 
   async removeUnsent(projectId: string, conversationId: string, messageId: string): Promise<void> {
@@ -666,6 +690,7 @@ export class AgentManager {
     if (!session) {
       // A tela ainda achava que o agente estava ativo: avisa, para ela iniciar outro.
       this.emit({ type: 'status', sessionId, status: 'error' })
+      timingDropped({ messageId })
       throw new Error('Esta conversa não está mais ativa.')
     }
     const { projectId, conversationId } = session
@@ -690,6 +715,7 @@ export class AgentManager {
       setWorking(sessionId, false)
       if (session.status !== 'error') session.status = 'idle'
       setItems((items) => setUndelivered(items, messageId))
+      timingDropped({ messageId })
       this.syncLive(session)
       void this.tell(session, 'error', 'parou', (err as Error).message)
       throw err
@@ -731,6 +757,7 @@ export class AgentManager {
       .filter((a) => a.kind === 'image')
       .map((a) => ({ path: a.path, mime: a.mime }))
     const text = withInstructions(withSkills(item.text, [...skills, ...fixed]), preset.instructions)
+    timingDelivering(conversationId, session.id)
     try {
       await adapters[session.agent].send(session.id, withAttachments(text, attachments), images)
     } catch (err) {
@@ -801,6 +828,7 @@ export class AgentManager {
     this.interrupted.delete(sessionId)
     setWorking(sessionId, false)
     setLive(session, null)
+    timingDropped({ sessionId })
     releaseCaller(sessionId)
     await adapters[session.agent].stop(sessionId)
   }
@@ -810,6 +838,7 @@ export class AgentManager {
     await history.flush()
     await drafts.flush()
     await flushActivity()
+    await flushTiming()
   }
 
   private async stopWhere(match: (session: AgentSession) => boolean): Promise<void> {

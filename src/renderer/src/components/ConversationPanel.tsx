@@ -31,11 +31,18 @@ interface Props {
   title: string
   /** Skills que a conversa pode usar (as mesmas do menu "/"). */
   loadSkills(): Promise<Skill[]>
+  /** O resumo (e a linha do tempo, que fica nele) entrou ou saiu da vista. */
+  onSummaryShown(shown: boolean): void
   onClose(): void
 }
 
 export function ConversationPanel(props: Props) {
   const [tab, setTab] = useState<Tab>('summary')
+  const { onSummaryShown } = props
+  useEffect(() => {
+    onSummaryShown(tab === 'summary')
+    return () => onSummaryShown(false)
+  }, [tab, onSummaryShown])
   return (
     <aside className="conv-panel" aria-label="Painel da conversa">
       <header className="conv-panel__header">

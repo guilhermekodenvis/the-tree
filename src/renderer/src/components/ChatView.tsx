@@ -15,6 +15,7 @@ import type {
 } from '../../../shared/types'
 import type { Chat } from '../hooks/useConversations'
 import { isEmptyDraft, useDraft, type ConversationRef } from '../lib/drafts'
+import { useTiming } from '../lib/timing'
 import { AttachmentList } from './AttachmentList'
 import { Composer } from './Composer'
 import { ConversationPanel, type CeoChoice } from './ConversationPanel'
@@ -156,6 +157,11 @@ export function ChatView(props: Props) {
   const info = agentInfo(agent)
   const busy = starting || chat.status === 'running' || chat.status === 'waiting'
   const status = statusText(chat, starting)
+  // O tempo da resposta fica na linha do painel; sem ela à vista, vem para o cabeçalho.
+  const timing = useTiming(conversationId)
+  const [summaryShown, setSummaryShown] = useState(false)
+  const time =
+    !summaryShown && !starting && chat.status === 'running' ? (timing?.short ?? null) : null
 
   // Leitor de .md/.mdx à direita. Pilha: seguir um link dentro do arquivo empilha,
   // "voltar" desempilha; abrir pela conversa começa de novo.
@@ -179,8 +185,12 @@ export function ChatView(props: Props) {
           <span className={`dot dot--${agent}`} />
           <div className="card__body">
             <div className="chat__title truncate">{title}</div>
-            <div className="text-caption truncate" role="status" title={status}>
-              {agentName} · {status}
+            <div className="text-caption truncate" title={time ? `${status} · ${time}` : status}>
+              {/* O minuto que vira não é estado novo: fica fora do que o leitor de tela anuncia. */}
+              <span role="status">
+                {agentName} · {status}
+              </span>
+              {time && ` · ${time}`}
             </div>
           </div>
           <ChoiceSelect
@@ -291,6 +301,7 @@ export function ChatView(props: Props) {
           ceo={ceo}
           title={title}
           loadSkills={loadSkills}
+          onSummaryShown={setSummaryShown}
           onClose={() => togglePanel(false)}
         />
       )}

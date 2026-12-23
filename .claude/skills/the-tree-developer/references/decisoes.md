@@ -235,6 +235,33 @@ mudar uma regra destas, confirme com ele antes.
   resposta, demora, erro, limite e falha ao gravar; registra o pedido e os tokens de cada
   chamada.
 
+## Quanto tempo a resposta vai levar (v1.7)
+
+- Uma linha do app abaixo da barra do painel: a faixa prevista e quanto já passou; no fim,
+  quanto levou contra o previsto. Com a linha fora da vista, a versão curta vai para o
+  cabeçalho, só durante o trabalho. Nada na lista de agentes, nas abas ou nos avisos.
+- **É só conta**, sem IA: olha as últimas respostas parecidas (a conversa com o mesmo modelo
+  e esforço → a conversa → o computador com a mesma IA, modelo e esforço → o computador). Com
+  menos de 5, não há previsão: "Ainda estou aprendendo". De 5 a 9, vai do menor ao maior
+  tempo; com 10 ou mais, de 15% a 85%, com as novas pesando mais; no máximo 30. Todos os
+  números ficam com nome no começo de `shared/timing.ts`.
+- **Sempre uma faixa**, arredondada para fora; a arredondada vale para tudo (tela, "passou do
+  previsto" e acerto), em minutos inteiros. A previsão é feita ao enviar e não muda no meio.
+- **O relógio** (`main/agents/timing.ts`) começa no envio, conta o "Iniciando…", e para
+  enquanto houver pedido ou pergunta sem resposta e com o computador suspenso.
+- **Só a resposta que chegou ao fim ensina.** Parar, erro e limite de uso mostram o tempo sem
+  comparar e não são guardados. "Não enviada", agente trocado ou app fechado: nada.
+- **O que é guardado** (`response-times.json`): código da conversa, IA, modelo, esforço,
+  quantidade de caracteres, hora do fim, segundos, faixa prevista e se acertou. **Nunca**
+  texto, nome de projeto ou de agente. O arquivo não sai do computador, nenhuma ferramenta de
+  agente o lê e a linha não entra no resumo.
+- **Só informa**: passar do previsto não avisa, não para o agente e não usa cor de alerta.
+- Arquivo que não abriu não é sobrescrito: a tela fica "aprendendo", sem erro. Excluir uma
+  conversa mantém os números dela, que servem ao computador inteiro.
+- `--simular-tempos`, `--simular-relogio` e `--simular-falha-tempos` (`agents/timing-sim.ts`):
+  só em desenvolvimento e nunca na pasta de dados de verdade; gravam em
+  `response-times-simulado.json`.
+
 ## Perguntas com opções (v1.2)
 
 - O AskUserQuestion do Claude chegava como pedido de autorização e o **bypass o

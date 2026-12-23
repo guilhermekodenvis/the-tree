@@ -90,6 +90,14 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   formato está em `agents/summary-sim.ts`: texto, espera, erro, limite, falha ao gravar). O
   arquivo é lido a cada chamada, e cada uma vai para `sim.json.log` com o pedido enviado e
   os tokens. Só em desenvolvimento.
+- Para ver a **estimativa de tempo** sem esperar: `--simular-tempos=C:/pasta/tempos.json` (o
+  histórico; formato em `agents/timing-sim.ts`), `--simular-relogio=60` (cada segundo conta
+  como um minuto) e `--simular-falha-tempos=ler` ou `gravar`. Só em desenvolvimento e com
+  `--user-data-dir` próprio.
+- Para **respostas do Claude na hora e do jeito que o teste precisa** (demora exata, erro, dois
+  pedidos de autorização juntos), um servidor local que fale o formato de streaming da API
+  serve, aberto como no item do limite atingido. Apague o `resumeId` das conversas da pasta
+  de teste antes: a sessão antiga não existe na pasta de login inventada.
 - Ao colar pela automação da tela, o texto copiado volta do Windows com `\r\n`: compare
   sem o `\r`.
 - Para ver o **limite atingido numa conversa**, suba um servidor local que responda 429 e

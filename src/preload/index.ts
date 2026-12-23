@@ -15,6 +15,7 @@ import type {
 import type { AgentCatalog } from '../shared/agents'
 import type { AgentUsage } from '../shared/usage'
 import type { ConversationActivity } from '../shared/activity'
+import type { ConversationTiming } from '../shared/timing'
 
 /** Escuta um canal de avisos do processo principal; devolve a função para parar. */
 function listen<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -73,6 +74,10 @@ const api: TreeApi = {
     viewing: (conversationId) => ipcRenderer.invoke('activity:viewing', conversationId),
     onOpen: (listener) =>
       listen<{ projectId: string; conversationId: string }>('conversations:open', listener)
+  },
+  timing: {
+    list: () => ipcRenderer.invoke('timing:list'),
+    onChange: (listener) => listen<ConversationTiming[]>('timing:changed', listener)
   },
   usage: {
     get: () => ipcRenderer.invoke('usage:get'),

@@ -39,6 +39,8 @@ src/shared/      contrato entre processos (os dois lados importam daqui)
   automation.ts    tipos de automação/passo/execução/conector + regras usadas pelos dois lados
                    (nextOccurrence, scopeAt, stepProblems, describeTrigger, limites)
   chat.ts          applyEvent(): como AgentEvent vira ChatItem (usado no main e na tela)
+  timing.ts        quanto tempo a resposta vai levar: a conta (percentuais e limites, só aqui)
+                   e os textos
   summary.ts       limite do resumo e como as suas edições entram na versão nova da IA
   theme.ts         cores da moldura da janela (espelham tokens.css; o main não lê CSS)
 src/main/        processo principal (Node)
@@ -51,7 +53,8 @@ src/main/        processo principal (Node)
                    manager.ts (sessões, bypass, histórico, ajustes fixos), history.ts
                    (chats/<projeto>.json), drafts.ts (texto não enviado), summary.ts (resumo em tempo real;
                    summary-sim.ts simula a IA em desenvolvimento), activity.ts
-                   (sinais e avisos de cada conversa), catalog.ts
+                   (sinais e avisos de cada conversa), timing.ts (relógio das respostas e o
+                   arquivo de tempos; timing-sim.ts simula), catalog.ts
                    (modelos de cada IA, lidos dos agentes), engines.ts (Claude Code
                    atualizado sozinho pelo npm)
   automations/     engine.ts (fila, execução, aprovação, agendador), js.ts (vm), store.ts,
@@ -115,6 +118,7 @@ app instalado e o `npm run dev` compartilharem os mesmos dados):
 | `chats/<projectId>.json` | conversas do projeto, ordem, histórico, resumeId, bypass, modelo/esforço |
 | `drafts/<projectId>.json` | o que ainda não foi enviado em cada conversa: texto, skills e anexos da caixa |
 | `unseen.json` | conversas com resposta ou erro que o dono ainda não viu |
+| `response-times.json` | tempo das 1.000 respostas mais novas: só números e categorias, nunca texto |
 | `skills.json` | skills (só o caminho) e importações de globais por projeto |
 | `automations.json` | todas as automações |
 | `automation-runs/<automationId>/<runId>.json` | uma execução por arquivo (até 100 por automação) |

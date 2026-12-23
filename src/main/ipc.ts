@@ -37,6 +37,7 @@ import { refreshUsage, startUsage } from './usage/service'
 import { currentUsage } from './usage/state'
 import { activityList, setViewing, startActivity, windowFocused } from './agents/activity'
 import type { ConversationTarget } from './agents/activity'
+import { startTiming, timingList } from './agents/timing'
 import { checkNow, installNow, updateState } from './updater'
 
 /** Envia um aviso para todas as janelas abertas. */
@@ -91,6 +92,10 @@ export function registerIpc(hooks: {
   ipcMain.handle('activity:viewing', (_e, id: unknown) =>
     setViewing(typeof id === 'string' ? id : null)
   )
+
+  // Quanto tempo cada resposta está levando e a previsão dela.
+  void startTiming((list) => broadcast('timing:changed', list))
+  ipcMain.handle('timing:list', () => timingList())
 
   const agents = new AgentManager(
     (event) => broadcast('agents:event', event),

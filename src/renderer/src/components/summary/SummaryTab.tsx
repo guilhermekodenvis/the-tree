@@ -12,6 +12,7 @@ import { Inline } from './Inline'
 import { Actions, Editable, PanelContext, usePanel } from './parts'
 import { countItems, cut, parsePanel, type Panel, type Section } from './parse'
 import { isDecisions, SummaryStore } from './store'
+import { TimingLine } from './TimingLine'
 
 interface Props {
   projectId: string
@@ -38,9 +39,21 @@ export function SummaryTab({ projectId, conversationId, title, auto }: Props) {
   }
   return (
     <>
-      <SummaryPanel store={store} auto={auto} readOnly={large} onEnlarge={() => setLarge(true)} />
+      <SummaryPanel
+        store={store}
+        conversationId={conversationId}
+        auto={auto}
+        readOnly={large}
+        onEnlarge={() => setLarge(true)}
+      />
       {large && (
-        <LargePanel store={store} title={title} auto={auto} onClose={() => setLarge(false)} />
+        <LargePanel
+          store={store}
+          conversationId={conversationId}
+          title={title}
+          auto={auto}
+          onClose={() => setLarge(false)}
+        />
       )}
     </>
   )
@@ -49,11 +62,13 @@ export function SummaryTab({ projectId, conversationId, title, auto }: Props) {
 /** "Abrir maior": o mesmo painel numa janela por cima. */
 function LargePanel({
   store,
+  conversationId,
   title,
   auto,
   onClose
 }: {
   store: SummaryStore
+  conversationId: string
   title: string
   auto: boolean
   onClose(): void
@@ -98,7 +113,12 @@ function LargePanel({
           <IconButton icon="dismiss" label="Fechar" onClick={onClose} />
         </header>
         <div className="modal__body">
-          <SummaryPanel store={store} auto={auto} readOnly={false} />
+          <SummaryPanel
+            store={store}
+            conversationId={conversationId}
+            auto={auto}
+            readOnly={false}
+          />
         </div>
       </div>
     </div>,
@@ -115,11 +135,13 @@ function timeOf(ms: number): string {
 
 function SummaryPanel({
   store,
+  conversationId,
   auto,
   readOnly,
   onEnlarge
 }: {
   store: SummaryStore
+  conversationId: string
   auto: boolean
   readOnly: boolean
   /** Ausente dentro da própria janela maior. */
@@ -177,6 +199,7 @@ function SummaryPanel({
             )}
             <MoreMenu names={names.filter(Boolean)} />
           </div>
+          <TimingLine conversationId={conversationId} />
           {store.waiting && (
             <p className="text-caption" role="status">
               Há uma versão nova. Ela entra quando você terminar.

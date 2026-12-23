@@ -25,6 +25,16 @@
   font-family: var(--font-mono);
 }
 
+/* Só para o leitor de tela. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .truncate {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3679,6 +3689,41 @@ button.group__title:hover {
 .conv-summary__editor {
   flex: 1;
   min-height: calc(var(--size-control) * 10);
+}
+
+/* ---- Tempo da resposta (linha do painel) ------------------------------------------- */
+.timing {
+  position: relative;
+}
+
+.timing__line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.timing__line--late {
+  color: var(--color-text-primary);
+}
+
+.timing__hint {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  z-index: 3;
+  display: none;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-flyout);
+  box-shadow: var(--shadow-flyout);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
+.timing__line:focus-visible + .timing__hint {
+  display: block;
 }
 
 /* ---- Resumo desenhado em blocos ---------------------------------------------------- */
