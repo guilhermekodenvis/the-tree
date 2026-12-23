@@ -5,13 +5,41 @@ temas claro e escuro, antes do commit.
 
 ## Antes de abrir
 
-1. Peça ao dono para **sair** do The Tree dele e espere a confirmação (trava de
-   instância única). O X só esconde; o certo é "Sair do The Tree" no ícone da bandeja.
-   Se ainda houver processo `The Tree.exe`/`electron.exe` dele, pergunte antes de
-   encerrar.
-2. Rode sem as variáveis de ambiente de chave (ANTHROPIC_*, CLAUDE*, OPENAI*, CODEX*,
-   GOOGLE*), para os agentes usarem o login normal da máquina.
-3. Abra com depuração: `npm run dev -- --remoteDebuggingPort 9222` em segundo plano.
+**Os agentes rodam dentro do The Tree do dono: nunca encerre nem peça para fechar o app
+dele** (`The Tree.exe`), porque isso derruba você junto. Teste numa **segunda instância,
+com pasta de dados própria**, ao lado da dele. A trava de instância única é por pasta de
+dados, então as duas convivem.
+
+1. Confira que a porta 9222 está livre: `netstat -ano | grep 9222`. Se estiver ocupada,
+   use outra no comando.
+2. Abra pelo **Git Bash**, na raiz do projeto, em segundo plano:
+
+   ```bash
+   unset $(env | cut -d= -f1 | grep -E '^(ANTHROPIC|CLAUDE|OPENAI|CODEX|GOOGLE)'); npm run dev -- --remoteDebuggingPort 9222 -- --user-data-dir="$(cygpath -m "$TEMP")/the-tree-teste"
+   ```
+
+   O `unset` tira as variáveis de chave, para os agentes usarem o login normal da
+   máquina. Os dois `--` são necessários: o primeiro é do npm, o segundo separa as opções
+   do electron-vite das do Electron.
+3. A porta leva até uns 30 s para responder. Antes de mexer em algo, confirme que é a
+   instância de teste: na primeira vez, `window.api.projects.list()` vem sem projetos. Se
+   aparecerem projetos do dono, pare.
+
+Os dados de teste ficam em `%TEMP%\the-tree-teste` e continuam lá entre uma abertura e
+outra (e quando o modo watch reinicia o app). **Sem o `--user-data-dir`, o app usa a pasta
+do dono** (`%APPDATA%\the-tree`): nunca abra sem ele.
+
+A pasta separada isola só os dados do The Tree. Continuam sendo os de verdade: o login e os
+registros dos agentes (`~/.claude`, `~/.codex`), o limite de uso das assinaturas e qualquer
+pasta que você cadastrar como projeto. Use pastas de teste e poucas mensagens.
+
+Para encerrar **só** a instância de teste (PowerShell):
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.CommandLine -match 'the-tree-teste' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+```
+
+Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron abertos.
 
 ## Dirigindo o app
 
@@ -39,15 +67,19 @@ temas claro e escuro, antes do commit.
   fica presa e a nova instância sobe sem depuração: encerre e abra de novo.
 - `window.close()` pela página destrói a janela sem passar pelo X. Para testar o X,
   use `Process.CloseMainWindow()` no PowerShell (manda WM_CLOSE) e confira que o
-  processo continua vivo e `MainWindowHandle` virou 0. Abrir uma segunda instância
-  (`electron.exe .` na raiz) traz a janela de volta.
+  processo continua vivo e `MainWindowHandle` virou 0. Abrir de novo com a **mesma** pasta
+  de dados (`node_modules/electron/dist/electron.exe . --user-data-dir=<pasta de teste>` na
+  raiz) traz a janela de volta; sem a opção, quem aparece é a janela do dono.
 - A janela de teste costuma ficar coberta (`document.visibilityState === 'hidden'`):
   o Chromium não desenha quadros, então `ResizeObserver` e `requestAnimationFrame` não
   disparam. Não conclua que um efeito visual falhou só por isso.
-- O AppData dos seus processos é virtualizado; o registro HKCU não. Rodar o app
-  empacotado (`dist/win-unpacked`) liga o "iniciar com o Windows" apontando para a
-  pasta de build: **remova a entrada `com.thetree.app`** de
-  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` depois do teste.
+- O AppData só é virtualizado quando o agente roda no Claude Desktop. Rodando dentro do The
+  Tree, `%APPDATA%\the-tree` é a pasta **de verdade** do dono: não escreva nela. O registro
+  HKCU é sempre o de verdade.
+- Rodar o app empacotado (`dist/win-unpacked`), também só com `--user-data-dir`, liga o
+  "iniciar com o Windows" apontando para a pasta de build, por cima da entrada do app do
+  dono (`com.thetree.app` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+  Anote o valor antes e **devolva o mesmo valor** depois do teste; não apague a entrada.
 - Para testar horário perdido: agende para daqui a 2 min, encerre o app, espere passar
   2 min do horário e abra de novo; a execução deve aparecer como "missed".
 - O typecheck às vezes leva minutos; rode em segundo plano se precisar.
@@ -64,9 +96,10 @@ temas claro e escuro, antes do commit.
 
 ## Depois de testar
 
-- Remova projetos, automações, conectores e conversas de teste pela API, apague
-  `the-tree:open-projects` do `localStorage`, encerre os processos do app (e o servidor
-  SMTP de teste) e apague arquivos de teste.
+- Encerre a instância de teste (comando acima) e o servidor SMTP de teste, se houver.
+- Para limpar tudo, com ela fechada, apague a pasta de dados inteira no Git Bash:
+  `rm -rf "$TEMP/the-tree-teste"`. Vão junto projetos, conversas, automações, conectores e
+  as preferências da tela. Apague também as pastas de projeto de teste que você criou.
 - Rode `npm run typecheck` **e confira que passou antes** de commitar.
 - Um commit por funcionalidade testada. Se a mudança precisa chegar ao app
   instalado, rode `npm run dist` (vários minutos) e oriente instalar por cima.

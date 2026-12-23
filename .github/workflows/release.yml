@@ -1,12 +1,12 @@
-# Gera o instalador do The Tree a cada push na main e publica numa Release do
-# GitHub. O app instalado confere essas Releases (electron-updater) e se atualiza.
+# Gera o instalador do The Tree e publica numa Release do GitHub. Só roda quando
+# alguém manda (Actions > Release > Run workflow): push na main não publica, porque
+# cada versão sai uma vez só, com tudo junto, quando o dono decide.
+# O app instalado confere essas Releases (electron-updater) e se atualiza.
 # A versão de cada build é a da última Release + 1 (scripts/release.mjs), igual à
 # publicação feita do PC com `npm run release`.
 name: Release
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

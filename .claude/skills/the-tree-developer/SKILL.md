@@ -197,10 +197,14 @@ conseguimos ler).
   Tree"; o X só esconde) e espere ele confirmar. Não encerre o app dele sem pedir.
 - Seus processos rodam com o AppData virtualizado: os dados que você vê não são os
   dele. Teste com projetos de teste criados por você e limpe tudo no fim.
-- **Publicar = push na `main`.** A Action `.github/workflows/release.yml` gera o
-  instalador (versão `0.1.<execução>`) e publica uma Release em
-  `guilhermekodenvis/the-tree` (público). O app instalado confere ao abrir e a cada
-  hora, baixa sozinho e pergunta se pode reiniciar (ou instala ao fechar). Então só
-  faça push do que foi testado. `npm run dist` gera um instalador local e nunca publica.
+- **Quem desenvolve não publica** (decisão do dono, 23/12/2026). O trabalho de cada
+  versão fica no ramo `v0.1.N` (ex.: `v0.1.7`): commits nele, nunca na `main`, e nunca
+  `npm run release`. Card pronto vai para a coluna "Testes", não para "Concluído".
+- **Publicar é só do agente DevOps, uma vez por versão**, com tudo junto: junta o ramo
+  na `main` e roda `npm run release` (build, instalador e Release em
+  `guilhermekodenvis/the-tree`, público). Cuidado: um push na `main` também dispara a
+  Action `.github/workflows/release.yml`, que publica sozinha (hoje parada por cobrança
+  da conta). O app instalado confere ao abrir e a cada hora, baixa sozinho e pergunta se
+  pode reiniciar. `npm run dist` gera um instalador local e nunca publica.
 - Quando ele pedir só para planejar ou conversar, não altere código; respeite limites
   de tamanho de resposta que ele pedir.
