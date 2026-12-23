@@ -467,6 +467,10 @@ export const claudeAdapter: AgentAdapter = {
             MCP_TIMEOUT: String(LOCAL_START_TIMEOUT_MS)
           },
           mcpServers: mcp.servers,
+          // Pela entrada do processo, não pela linha de comando: `env` e `headers` levam as
+          // chaves que o dono cadastrou, e a linha de comando outros programas podem ler.
+          // Um Claude Code antigo demais para isso falha ao iniciar, sem voltar atrás calado.
+          mcpServersDelivery: 'initialize',
           ...(mcp.allowed.length > 0 ? { allowedTools: mcp.allowed } : {}),
           // Modelo e esforço escolhidos na conversa (ver shared/agents.ts).
           ...(settings.model ? { model: settings.model } : {}),

@@ -447,6 +447,12 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   e conectores claude.ai; conferido) + `ENABLE_CLAUDEAI_MCP_SERVERS=false` +
   `MCP_TIMEOUT=90000`. "Liberar sem perguntar" = `mcp__<nome>` em `allowedTools`;
   senão passa pelo `canUseTool` (e o bypass vale).
+- **Chave de MCP nunca vai na linha de comando** (v1.7, regra S11): `env` e `headers`
+  levam as chaves do dono, e a linha de comando outros programas do computador podem ler.
+  No Claude, `mcpServersDelivery: 'initialize'` manda tudo pela entrada do processo
+  (conversas, automações e resumo). Exige Claude Code 2.1.261 ou mais novo; o que vem com o
+  app já é mais novo e a atualização só sobe. Com um antigo, o SDK encerra a sessão com
+  erro: nunca volta sozinho à linha de comando. O Codex já recebe pela entrada (JSON-RPC).
 - **Codex**: o `config` do `thread/start` **se soma** ao `~/.codex` (sobrescrever
   `mcp_servers` inteiro não apaga nada; conferido). Então: `features.apps=false`,
   `features.plugins=false` e cada MCP do computador (lido por `config/read` com o cwd)

@@ -122,6 +122,7 @@ async function ask(text: string): Promise<string> {
       // ler e escrever texto.
       tools: [],
       mcpServers: {},
+      mcpServersDelivery: 'initialize',
       strictMcpConfig: true,
       settingSources: [],
       persistSession: false,
