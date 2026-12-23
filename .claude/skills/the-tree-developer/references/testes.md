@@ -80,6 +80,14 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   "iniciar com o Windows" apontando para a pasta de build, por cima da entrada do app do
   dono (`com.thetree.app` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
   Anote o valor antes e **devolva o mesmo valor** depois do teste; não apague a entrada.
+- Para ver a **faixa de atualização** (só aparece no app instalado), abra a instância de
+  teste com mais uma opção depois do segundo `--`: `--simular-atualizacao=0.1.7`. Vale só
+  em desenvolvimento, e "Reiniciar agora" não faz nada.
+- Para **sair como pelo menu "Sair do The Tree"** sem mexer na bandeja (lá também está o
+  ícone do app do dono), abra com `--inspect=9233` depois do segundo `--`, ligue no
+  inspetor (`http://127.0.0.1:9233/json`) e rode
+  `process.mainModule.require('electron').app.quit()`, que é o que o item do menu chama.
+  Confira antes em `app.getPath('userData')` que é a instância de teste.
 - Para testar horário perdido: agende para daqui a 2 min, encerre o app, espere passar
   2 min do horário e abra de novo; a execução deve aparecer como "missed".
 - O typecheck às vezes leva minutos; rode em segundo plano se precisar.

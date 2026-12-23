@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { addUserMessage, applyEvent } from '../../shared/chat'
 import type { AgentEvent, AgentId, AgentSettings, ChatItem } from '../../shared/types'
 import { adapters } from '../agents/manager'
+import { setWorking } from '../agents/working'
 import { toolsFor } from '../tools/agent-tools'
 import { releaseCaller } from '../tools/server'
 
@@ -103,6 +104,7 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
     finish(false)
   }, TURN_TIMEOUT_MS)
 
+  setWorking(sessionId, true)
   try {
     await adapter.start(
       sessionId,
@@ -129,6 +131,7 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
   } finally {
     clearTimeout(timer)
     input.signal.removeEventListener('abort', onAbort)
+    setWorking(sessionId, false)
     releaseCaller(sessionId)
     await adapter.stop(sessionId).catch(() => undefined)
   }

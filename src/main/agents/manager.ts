@@ -34,6 +34,7 @@ import type {
 } from '../../shared/types'
 import type { AgentAdapter } from './adapter'
 import { SummaryService } from './summary'
+import { setWorking } from './working'
 import { claudeAdapter } from './claude'
 import { codexAdapter } from './codex'
 import * as drafts from './drafts'
@@ -120,10 +121,19 @@ export class AgentManager {
   /** Resumo em tempo real de cada conversa. */
   readonly summaries: SummaryService
 
+  private readonly emit: (event: AgentEvent) => void
+
   constructor(
-    private emit: (event: AgentEvent) => void,
+    emit: (event: AgentEvent) => void,
     onSummary: ConstructorParameters<typeof SummaryService>[0]
   ) {
+    this.emit = (event) => {
+      if (event.type === 'status') {
+        const busy = event.status === 'running' || event.status === 'waiting'
+        setWorking(event.sessionId, busy && this.sessions.has(event.sessionId))
+      }
+      emit(event)
+    }
     this.summaries = new SummaryService(onSummary)
   }
 
@@ -326,6 +336,8 @@ export class AgentManager {
       status: 'idle'
     }
     this.sessions.set(session.id, session)
+    // Iniciando já conta: a mensagem que o chamou está esperando por ele.
+    setWorking(session.id, true)
 
     const emit = (raw: AgentEvent): void => {
       // Pergunta cancelada: o cartão mostra o que você já tinha preenchido.
@@ -365,6 +377,7 @@ export class AgentManager {
       )
     } catch (err) {
       this.sessions.delete(session.id)
+      setWorking(session.id, false)
       throw err
     }
     return session
@@ -429,6 +442,7 @@ export class AgentManager {
       setItems((items) => applyEvent(items, note))
       this.emit(note)
     } catch (err) {
+      setWorking(sessionId, false)
       setItems((items) => setUndelivered(items, messageId))
       throw err
     }
@@ -525,6 +539,7 @@ export class AgentManager {
     const session = this.sessions.get(sessionId)
     if (!session) return
     this.sessions.delete(sessionId)
+    setWorking(sessionId, false)
     releaseCaller(sessionId)
     await adapters[session.agent].stop(sessionId)
   }

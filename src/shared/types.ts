@@ -67,6 +67,8 @@ export interface UpdateState {
   status: 'dev' | 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error'
   version: string | null
   error: string | null
+  /** Agentes com resposta em andamento: param se o app reiniciar. */
+  working: number
 }
 
 /** Conta de um agente, mostrada como conector. */

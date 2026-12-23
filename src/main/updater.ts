@@ -6,14 +6,25 @@
 // bandeja), baixa em segundo plano e pergunta se pode reiniciar. Se você não
 // reiniciar, a versão nova é instalada sozinha quando o app fechar.
 //
-// No modo de desenvolvimento (npm run dev) nada disso roda.
+// No modo de desenvolvimento (npm run dev) nada disso roda. Para conferir a faixa, abra a
+// instância de teste com --simular-atualizacao=<versão>: ela aparece como se a versão já
+// estivesse baixada, e "Reiniciar agora" não faz nada.
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { UpdateState } from '../shared/types'
+import { onWorking } from './agents/working'
 
 const CHECK_EVERY_MS = 60 * 60 * 1000
 
-let state: UpdateState = { current: app.getVersion(), status: 'idle', version: null, error: null }
+const SIMULATE_ARG = '--simular-atualizacao='
+
+let state: UpdateState = {
+  current: app.getVersion(),
+  status: 'idle',
+  version: null,
+  error: null,
+  working: 0
+}
 let notify: (state: UpdateState) => void = () => undefined
 
 function set(change: Partial<UpdateState>): void {
@@ -31,8 +42,14 @@ export function startUpdater(hooks: {
   onReady(version: string): void
 }): void {
   notify = hooks.onChange
+  onWorking((working) => set({ working }))
   if (!app.isPackaged) {
-    set({ status: 'dev' })
+    const simulated = process.argv.find((arg) => arg.startsWith(SIMULATE_ARG))
+    set(
+      simulated
+        ? { status: 'ready', version: simulated.slice(SIMULATE_ARG.length) }
+        : { status: 'dev' }
+    )
     return
   }
 
@@ -68,6 +85,7 @@ export async function checkNow(): Promise<void> {
 
 /** Fecha e instala a versão baixada; o app abre de novo sozinho. */
 export function installNow(): void {
-  if (state.status !== 'ready') return
+  // (Fora do app instalado, a versão pronta é só simulada.)
+  if (state.status !== 'ready' || !app.isPackaged) return
   autoUpdater.quitAndInstall(true, true)
 }

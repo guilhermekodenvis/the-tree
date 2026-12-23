@@ -476,6 +476,9 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   baixa em segundo plano, avisa (faixa no topo + aviso do Windows) e instala com
   "Reiniciar agora" ou ao fechar. O menu do ícone mostra a versão e "Procurar
   atualizações" / "Reiniciar e atualizar".
+- A faixa diz o que acontece ao reiniciar (v1.7): sem agente trabalhando, tudo continua;
+  com um ou mais, quantos vão parar. A conta (`agents/working.ts`) inclui agente
+  iniciando, esperando você e em passo de automação.
 - Escolhido em vez de "`git pull` + build local" (o app instalado não tem código nem
   Node) e de um listener permanente (o GitHub não avisa o PC sem um servidor no meio).
 

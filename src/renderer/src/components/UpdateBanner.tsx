@@ -1,9 +1,18 @@
 // Faixa no topo quando uma versão nova do The Tree já foi baixada: pergunta se pode
-// reiniciar agora. "Depois" esconde a faixa; a versão nova entra quando o app fechar.
+// reiniciar agora, e avisa quantos agentes param se você reiniciar. "Depois" esconde a faixa; a versão nova entra quando o app fechar.
 import { useEffect, useState } from 'react'
 import type { UpdateState } from '../../../shared/types'
 import { Button } from './ui/Button'
 import { Icon } from './ui/Icon'
+
+function consequence(working: number): string {
+  if (working === 0) {
+    return 'Reinicie para usar. Suas conversas, abas e textos não enviados continuam.'
+  }
+  return working === 1
+    ? 'Um agente está trabalhando e vai parar se você reiniciar agora.'
+    : `${working} agentes estão trabalhando e vão parar se você reiniciar agora.`
+}
 
 export function UpdateBanner() {
   const [state, setState] = useState<UpdateState | null>(null)
@@ -20,8 +29,7 @@ export function UpdateBanner() {
     <div className="update-banner" role="status">
       <Icon name="refresh" />
       <span className="update-banner__text">
-        A versão {state.version} do The Tree está pronta. Reinicie para usar (a conversa e as
-        abas continuam).
+        A versão {state.version} do The Tree está pronta. {consequence(state.working)}
       </span>
       <Button variant="accent" onClick={() => void window.api.updates.install()}>
         Reiniciar agora
