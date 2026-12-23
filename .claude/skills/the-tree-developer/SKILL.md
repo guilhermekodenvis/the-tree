@@ -192,11 +192,13 @@ conseguimos ler).
 
 - Implemente, **teste no app de verdade** e só então faça commit, um por
   funcionalidade testada, com o trailer de coautoria pedido pelo ambiente.
-- O app tem trava de instância única. Antes de abrir o app para testar, peça para o
-  dono **sair** do The Tree dele (botão direito no ícone da bandeja → "Sair do The
-  Tree"; o X só esconde) e espere ele confirmar. Não encerre o app dele sem pedir.
-- Seus processos rodam com o AppData virtualizado: os dados que você vê não são os
-  dele. Teste com projetos de teste criados por você e limpe tudo no fim.
+- **Você roda dentro do The Tree do dono: nunca feche, reinicie nem peça para fechar o
+  app dele** (isso derruba você junto). Teste numa **segunda instância, com pasta de
+  dados própria** (`--user-data-dir`), ao lado da dele: a trava de instância única é por
+  pasta de dados. O comando está em `references/testes.md`.
+- `%APPDATA%\the-tree` é a pasta **de verdade** do dono: não escreva nela. (O AppData só é
+  virtualizado quando o agente roda no Claude Desktop.) Teste com projetos de teste
+  criados por você e limpe tudo no fim.
 - **Quem desenvolve não publica** (decisão do dono, 23/12/2026). O trabalho de cada
   versão fica no ramo `v0.1.N` (ex.: `v0.1.7`): commits nele, nunca na `main`, e nunca
   `npm run release`. Card pronto vai para a coluna "Testes", não para "Concluído".
