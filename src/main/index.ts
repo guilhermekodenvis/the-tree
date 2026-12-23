@@ -169,6 +169,7 @@ async function start(): Promise<void> {
       note.on('click', () => void showWindow())
       note.show()
     },
+    inUse: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
     visible: () =>
       !!mainWindow &&
       !mainWindow.isDestroyed() &&

@@ -65,6 +65,12 @@ button {
   * {
     transition-duration: 0ms !important;
   }
+
+  /* "Trabalhando" não pulsa; a dica do ponto continua dizendo. */
+  .dot--busy,
+  .badge-dot--working {
+    animation: none !important;
+  }
 }
 
 /* "hidden" vence o display das classes (ex.: abas de projeto escondidas). */

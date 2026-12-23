@@ -1,7 +1,10 @@
 // Barra de abas dos projetos abertos, no estilo das abas de um navegador.
 // Clique para trocar de projeto, × (ou clique com o botão do meio) para fechar,
 // e + para abrir outro projeto.
+import { projectSignal } from '../../../shared/activity'
 import type { Project } from '../../../shared/types'
+import { useActivity } from '../lib/activity'
+import { SignalDot } from './ActivityMark'
 import { IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 
@@ -17,16 +20,18 @@ interface Props {
 }
 
 export function ProjectTabs({ projects, active, picking, onSelect, onClose, onAdd }: Props) {
+  const activity = useActivity()
   return (
     <div className="project-tabs">
       <div className="project-tabs__list" role="tablist" aria-label="Projetos abertos">
         {projects.map((project) => {
           const selected = !picking && project.id === active
+          const signal = projectSignal(activity.filter((a) => a.projectId === project.id))
           return (
             <div
               key={project.id}
               className={`project-tab ${selected ? 'project-tab--active' : ''}`}
-              title={`${project.name}\n${project.path}`}
+              title={[project.name, project.path, signal?.hint].filter(Boolean).join('\n')}
             >
               <button
                 type="button"
@@ -40,6 +45,7 @@ export function ProjectTabs({ projects, active, picking, onSelect, onClose, onAd
               >
                 <Icon name="folder" />
                 <span className="truncate">{project.name}</span>
+                {signal && <SignalDot signal={signal.signal} hint={signal.hint} />}
               </button>
               <button
                 type="button"

@@ -1,7 +1,10 @@
 // Lista de agentes (conversas) do projeto, na lateral da aba "Agentes".
 // Cada item pode ser renomeado, excluído e arrastado para outra posição.
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import type { ConversationActivity } from '../../../shared/activity'
 import type { AgentId, Conversation } from '../../../shared/types'
+import { useActivity } from '../lib/activity'
+import { ActivityMark, AgentDot } from './ActivityMark'
 import { NewAgentMenu } from './NewAgentMenu'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
@@ -9,7 +12,6 @@ import { Icon } from './ui/Icon'
 interface Props {
   conversations: Conversation[]
   selected: string | null
-  busy: (conversationId: string) => boolean
   error: string | null
   onSelect(id: string): void
   onCreate(agent: AgentId): void
@@ -20,6 +22,7 @@ interface Props {
 
 export function AgentList(props: Props) {
   const { conversations, selected, error, onCreate, onMove } = props
+  const activity = useActivity()
   const [menuOpen, setMenuOpen] = useState(false)
   const anchor = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<string | null>(null)
@@ -85,7 +88,7 @@ export function AgentList(props: Props) {
               key={conversation.id}
               conversation={conversation}
               selected={conversation.id === selected}
-              busy={props.busy(conversation.id)}
+              activity={activity.find((a) => a.conversationId === conversation.id)}
               dragging={dragging === conversation.id}
               dropBefore={dropIndex === index}
               dropAfter={dropIndex === conversations.length && index === conversations.length - 1}
@@ -113,7 +116,7 @@ export function AgentList(props: Props) {
 interface ItemProps {
   conversation: Conversation
   selected: boolean
-  busy: boolean
+  activity: ConversationActivity | undefined
   dragging: boolean
   dropBefore: boolean
   dropAfter: boolean
@@ -129,7 +132,7 @@ interface ItemProps {
 }
 
 function AgentItem(props: ItemProps) {
-  const { conversation, selected, busy } = props
+  const { conversation, selected, activity } = props
   const [mode, setMode] = useState<'view' | 'rename' | 'confirm'>('view')
   const [name, setName] = useState(conversation.name)
   const input = useRef<HTMLInputElement>(null)
@@ -231,8 +234,9 @@ function AgentItem(props: ItemProps) {
           if (event.key === 'F2') setMode('rename')
         }}
       >
-        <span className={`dot dot--${conversation.agent} ${busy ? 'dot--busy' : ''}`} />
+        <AgentDot agent={conversation.agent} activity={activity} />
         <span className="truncate">{conversation.name}</span>
+        <ActivityMark activity={activity} />
       </button>
       <span className="agent-item__actions">
         <IconButton icon="rename" label={`Renomear ${conversation.name}`} onClick={() => setMode('rename')} />

@@ -11,6 +11,7 @@ import type { McpDraft, McpServerInfo, McpTestResult } from './mcp'
 import type { Board, ColumnRules } from './board'
 import type { AgentCatalog } from './agents'
 import type { AgentUsage } from './usage'
+import type { ConversationActivity } from './activity'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
 
@@ -491,6 +492,13 @@ export interface TreeApi {
     /** Reinicia o app instalando a versão baixada. */
     install(): Promise<void>
     onChange(listener: (state: UpdateState) => void): () => void
+  }
+  activity: {
+    // Sinais das conversas: trabalhando, aguardando você, resposta nova, parou com erro.
+    list(): Promise<ConversationActivity[]>
+    onChange(listener: (list: ConversationActivity[]) => void): () => void
+    /** A conversa que está na tela agora (null = outra tela): o que ela tinha de novo some. */
+    viewing(conversationId: string | null): Promise<void>
   }
   usage: {
     /** Quanto do limite de cada conta já foi usado (última leitura; não gasta limite). */

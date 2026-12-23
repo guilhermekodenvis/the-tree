@@ -13,6 +13,7 @@ import type {
 } from '../shared/types'
 import type { AgentCatalog } from '../shared/agents'
 import type { AgentUsage } from '../shared/usage'
+import type { ConversationActivity } from '../shared/activity'
 
 /** Escuta um canal de avisos do processo principal; devolve a função para parar. */
 function listen<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -64,6 +65,11 @@ const api: TreeApi = {
   },
   system: {
     showInFolder: (path) => ipcRenderer.invoke('system:showInFolder', path)
+  },
+  activity: {
+    list: () => ipcRenderer.invoke('activity:list'),
+    onChange: (listener) => listen<ConversationActivity[]>('activity:changed', listener),
+    viewing: (conversationId) => ipcRenderer.invoke('activity:viewing', conversationId)
   },
   usage: {
     get: () => ipcRenderer.invoke('usage:get'),

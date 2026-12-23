@@ -48,7 +48,8 @@ src/main/        processo principal (Node)
   secrets.ts       segredos criptografados (safeStorage/DPAPI)
   agents/          adapter.ts (interface comum), claude.ts, codex.ts,
                    manager.ts (sessões, bypass, histórico, ajustes fixos), history.ts
-                   (chats/<projeto>.json), drafts.ts (texto não enviado), summary.ts (resumo em tempo real), catalog.ts
+                   (chats/<projeto>.json), drafts.ts (texto não enviado), summary.ts (resumo em tempo real), activity.ts
+                   (sinais e avisos de cada conversa), catalog.ts
                    (modelos de cada IA, lidos dos agentes), engines.ts (Claude Code
                    atualizado sozinho pelo npm)
   automations/     engine.ts (fila, execução, aprovação, agendador), js.ts (vm), store.ts,
@@ -110,6 +111,7 @@ app instalado e o `npm run dev` compartilharem os mesmos dados):
 | `projects.json` | `{ projects, groups }` (formato antigo era só a lista; há migração) |
 | `chats/<projectId>.json` | conversas do projeto, ordem, histórico, resumeId, bypass, modelo/esforço |
 | `drafts/<projectId>.json` | o que ainda não foi enviado em cada conversa: texto, skills e anexos da caixa |
+| `unseen.json` | conversas com resposta ou erro que o dono ainda não viu |
 | `skills.json` | skills (só o caminho) e importações de globais por projeto |
 | `automations.json` | todas as automações |
 | `automation-runs/<automationId>/<runId>.json` | uma execução por arquivo (até 100 por automação) |

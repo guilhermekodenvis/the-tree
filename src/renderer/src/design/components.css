@@ -1135,7 +1135,29 @@ button.group__title:hover {
   margin-top: var(--space-1);
 }
 
+/* Ponto do agente numa lista. Com o menu recolhido, o sinal fica no canto dele. */
+.dot-anchor {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.dot-anchor .badge-dot {
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  right: calc(-1 * var(--space-2));
+}
+
+/* O agente está parado até você responder. */
+.waiting-mark {
+  flex-shrink: 0;
+  color: var(--color-warning);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
 /* Ponto pulsando: o agente está trabalhando. */
+.badge-dot--working,
 .dot--busy {
   animation: dot-pulse 1.2s ease-in-out infinite;
 }
@@ -1523,6 +1545,18 @@ button.group__title:hover {
   height: 8px;
   border-radius: var(--radius-pill);
   background: var(--color-danger);
+}
+
+.badge-dot--new {
+  background: var(--color-accent);
+}
+
+.badge-dot--waiting {
+  background: var(--color-warning);
+}
+
+.badge-dot--working {
+  background: var(--color-text-tertiary);
 }
 
 .switch--accent[aria-checked='true'] .switch__track {

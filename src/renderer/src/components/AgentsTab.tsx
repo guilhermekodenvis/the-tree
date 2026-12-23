@@ -25,17 +25,11 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
     if (conversation) state.loadChat(project.id, conversation.id)
   }, [project.id, conversation?.id, state.loadChat])
 
-  const busy = (id: string): boolean => {
-    const chat = state.chatOf(id)
-    return state.isStarting(id) || chat?.status === 'running' || chat?.status === 'waiting'
-  }
-
   return (
     <div className="split">
       <AgentList
         conversations={list ?? []}
         selected={selectedId}
-        busy={busy}
         error={state.listError}
         onSelect={(id) => state.select(project.id, id)}
         onCreate={(agent) => void state.create(project.id, agent)}

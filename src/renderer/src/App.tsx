@@ -5,7 +5,7 @@
 // projeto aberto continua montado mesmo fora da frente, para a árvore de
 // arquivos, o arquivo aberto e a conversa estarem como você deixou ao voltar.
 import { useCallback, useEffect, useState } from 'react'
-import type { Project } from '../../shared/types'
+import { QUICK_PROJECT_ID, type Project } from '../../shared/types'
 import { setCatalog } from '../../shared/agents'
 import { useConversations } from './hooks/useConversations'
 import { useOpenProjects } from './hooks/useOpenProjects'
@@ -87,6 +87,17 @@ export function App() {
       }),
     [openTab, setTab]
   )
+
+  const { selectedOf } = conversations
+
+  // Conversa que está na tela: o que ela tinha de novo passa a visto, e ela não gera
+  // avisos do Windows enquanto você estiver nela.
+  let viewing: string | null = null
+  if (section === 'quick') viewing = selectedOf(QUICK_PROJECT_ID)
+  else if (section === 'projects' && !picking && tabs.active) {
+    if (tabs.tabOf(tabs.active) === 'agents') viewing = selectedOf(tabs.active)
+  }
+  useEffect(() => void window.api.activity.viewing(viewing), [viewing])
 
   // Projeto removido (ou que sumiu da lista): a aba dele fecha.
   const { keepOnly } = tabs

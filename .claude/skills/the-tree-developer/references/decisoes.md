@@ -251,6 +251,17 @@ mudar uma regra destas, confirme com ele antes.
   desabilitado com a caixa ocupada). O motivo aparece embaixo e não fica no histórico.
   No Claude, a fila do SDK aceita mensagem mesmo sem processo: `send` espera o primeiro
   sinal de vida do Claude Code (`ready`). Não enviadas ficam fora do resumo.
+- **Sinais de cada conversa** (v1.7, `agents/activity.ts` no main, `shared/activity.ts`):
+  lista de agentes e chats rápidos mostram "trabalhando" (o ponto pulsa; iniciar já
+  conta), "Espera você" (texto, ponto parado), resposta nova (ponto de destaque) e parou
+  com erro (ponto vermelho; limite e falha ao enviar contam). São duas informações
+  separadas: o que acontece **agora** (`live`) e o que **não foi visto** (`unseen`).
+  "Espera você" vem dos cartões sem resposta: só some ao responder. O que não foi visto
+  some ao abrir a conversa com a janela em uso. A aba do projeto mostra um sinal só, o mais
+  urgente (esperando, erro, resposta nova, trabalhando), e a dica conta os agentes.
+- **Visto ou não visto** fica em `unseen.json`, à parte: no arquivo das conversas, a aba de
+  um projeto teria de carregar o histórico inteiro dele ao abrir o app para mostrar um ponto;
+  no `localStorage`, o processo principal (que decide e avisa) não o veria.
 
 ## Chats rápidos
 

@@ -4,9 +4,12 @@
 // têm o mesmo chat das conversas de projeto (modelo, bypass, skills globais, anexos).
 import { useEffect, useRef, useState } from 'react'
 import { agentName } from '../../../shared/agents'
+import { ACTIVITY_LABEL, type ConversationActivity } from '../../../shared/activity'
 import { QUICK_PROJECT_ID, type AgentId, type Conversation } from '../../../shared/types'
 import type { ConversationsState } from '../hooks/useConversations'
 import { refreshAgentStatus, useReadyAgents } from '../hooks/useReadyAgents'
+import { useActivity } from '../lib/activity'
+import { ActivityMark, AgentDot, attentionOf } from './ActivityMark'
 import { ChatView } from './ChatView'
 import { NewAgentMenu } from './NewAgentMenu'
 import { Button, IconButton } from './ui/Button'
@@ -25,6 +28,7 @@ interface ListProps {
 
 /** Seção "Chats rápidos" do menu lateral. */
 export function QuickChatList({ state, active, collapsed, onOpen }: ListProps) {
+  const activity = useActivity()
   const [menu, setMenu] = useState(false)
   const anchor = useRef<HTMLDivElement>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -73,6 +77,7 @@ export function QuickChatList({ state, active, collapsed, onOpen }: ListProps) {
           <QuickItem
             key={conversation.id}
             conversation={conversation}
+            activity={activity.find((a) => a.conversationId === conversation.id)}
             selected={active && conversation.id === selected}
             collapsed={collapsed}
             renaming={renaming === conversation.id}
@@ -102,6 +107,7 @@ export function QuickChatList({ state, active, collapsed, onOpen }: ListProps) {
 
 function QuickItem(props: {
   conversation: Conversation
+  activity: ConversationActivity | undefined
   selected: boolean
   collapsed: boolean
   renaming: boolean
@@ -112,7 +118,9 @@ function QuickItem(props: {
   onAskRemove(): void
   onRemove(remove: boolean): void
 }) {
-  const { conversation, selected, collapsed, renaming, confirming } = props
+  const { conversation, activity, selected, collapsed, renaming, confirming } = props
+  // Recolhido, a bolinha é pequena para acertar com o mouse: a dica do botão também diz.
+  const signal = attentionOf(activity) ?? activity?.live
 
   if (confirming) {
     return (
@@ -150,14 +158,15 @@ function QuickItem(props: {
             aria-current={selected ? 'page' : undefined}
             title={
               collapsed
-                ? conversation.name
+                ? `${conversation.name}${signal ? `\n${ACTIVITY_LABEL[signal]}` : ''}`
                 : `${conversation.name} · ${agentName(conversation.agent)}`
             }
             onClick={props.onOpen}
             onDoubleClick={props.onRename}
           >
-            <span className={`dot dot--${conversation.agent}`} />
+            <AgentDot agent={conversation.agent} activity={activity} corner={collapsed} />
             <span className="nav-link__label truncate">{conversation.name}</span>
+            {!collapsed && <ActivityMark activity={activity} />}
           </button>
           {!collapsed && (
             <span className="quick-item__tools">

@@ -35,6 +35,13 @@ import type {
 import type { AgentAdapter } from './adapter'
 import { SummaryService } from './summary'
 import { setWorking } from './working'
+import {
+  flushActivity,
+  forgetActivity,
+  forgetProjectActivity,
+  setLive,
+  tell
+} from './activity'
 import { refreshUsage } from '../usage/service'
 import { claudeAdapter } from './claude'
 import { codexAdapter } from './codex'
@@ -119,6 +126,8 @@ function withInstructions(message: string, instructions: string): string {
 
 export class AgentManager {
   private sessions = new Map<string, AgentSession>()
+  /** Sessões em que você clicou em Parar: o fim delas não é novidade. */
+  private interrupted = new Set<string>()
   /** Resumo em tempo real de cada conversa. */
   readonly summaries: SummaryService
 
@@ -129,11 +138,15 @@ export class AgentManager {
     onSummary: ConstructorParameters<typeof SummaryService>[0]
   ) {
     this.emit = (event) => {
+      const session = this.sessions.get(event.sessionId)
       if (event.type === 'status') {
         const busy = event.status === 'running' || event.status === 'waiting'
-        setWorking(event.sessionId, busy && this.sessions.has(event.sessionId))
+        setWorking(event.sessionId, busy && session !== undefined)
+        if (session) session.status = event.status
       }
       emit(event)
+      // (Pedaço de texto não muda o sinal, e chega às dezenas por segundo.)
+      if (session && event.type !== 'text') this.syncLive(session)
     }
     this.summaries = new SummaryService(onSummary)
   }
@@ -168,6 +181,7 @@ export class AgentManager {
     this.summaries.forget(conversationId)
     await history.remove(projectId, conversationId)
     await drafts.remove(projectId, conversationId)
+    forgetActivity(conversationId)
   }
 
   /** Troca os ajustes fixos; o que não vier continua como estava. */
@@ -236,6 +250,7 @@ export class AgentManager {
     await this.stopWhere((s) => s.projectId === projectId)
     await history.removeProject(projectId)
     await drafts.removeProject(projectId)
+    forgetProjectActivity(projectId)
   }
 
   // ---- Rascunhos ------------------------------------------------------------
@@ -315,6 +330,7 @@ export class AgentManager {
       return await this.launch(projectId, conversationId)
     } catch (err) {
       history.update(projectId, conversationId, (c) => ({ ...c, items: setUndelivered(c.items) }))
+      void this.tell({ projectId, conversationId }, 'error', 'parou', (err as Error).message)
       throw err
     }
   }
@@ -334,9 +350,10 @@ export class AgentManager {
       projectId,
       conversationId,
       agent: record.agent,
-      status: 'idle'
+      status: 'running'
     }
     this.sessions.set(session.id, session)
+    this.syncLive(session)
     // Iniciando já conta: a mensagem que o chamou está esperando por ele.
     setWorking(session.id, true)
 
@@ -347,12 +364,14 @@ export class AgentManager {
           ? drafts.questionNow(projectId, conversationId, raw.requestId)
           : undefined
       const event = partial ? { ...raw, partial } : raw
+      const wasBusy = session.status === 'running' || session.status === 'waiting'
       history.update(projectId, conversationId, (current) =>
         event.type === 'resume-id'
           ? { ...current, resumeId: event.resumeId }
           : { ...current, items: applyEvent(current.items, event) }
       )
       this.emit(event)
+      this.announce(session, event, wasBusy)
       // Bypass ligado: aprova na hora. Fica para depois do evento para o adaptador
       // já ter registrado o pedido e a tela já ter o cartão para marcar.
       if (event.type === 'permission' && history.cached(projectId, conversationId)?.bypass) {
@@ -383,9 +402,70 @@ export class AgentManager {
     } catch (err) {
       this.sessions.delete(session.id)
       setWorking(session.id, false)
+      setLive(session, null)
       throw err
     }
     return session
+  }
+
+  // ---- Sinais e avisos --------------------------------------------------------
+
+  /**
+   * Sinal da conversa agora. "Aguardando você" vem dos cartões sem resposta: com dois
+   * pedidos abertos, responder um não basta para ele sumir.
+   */
+  private syncLive(session: AgentSession): void {
+    const record = history.cached(session.projectId, session.conversationId)
+    const busy = session.status === 'running' || session.status === 'waiting'
+    if (!record || !busy || !this.sessions.has(session.id)) return setLive(session, null)
+    const waiting = record.items.some(
+      (item) =>
+        (item.kind === 'question' && item.state === 'pending') ||
+        // Com bypass, o pedido é aprovado sozinho logo em seguida.
+        (item.kind === 'permission' && item.state === 'pending' && !record.bypass)
+    )
+    setLive(session, waiting ? 'waiting' : 'working')
+  }
+
+  /** Avisa do que pede a sua atenção, se a conversa estiver fora da vista. */
+  private announce(session: AgentSession, event: AgentEvent, wasBusy: boolean): void {
+    if (!this.sessions.has(session.id)) return
+    const record = history.cached(session.projectId, session.conversationId)
+    if (!record) return
+    if (event.type === 'permission' && !record.bypass) {
+      void this.tell(session, null, 'espera a sua autorização', event.title)
+    }
+    if (event.type === 'question') {
+      void this.tell(session, null, 'fez uma pergunta', event.questions[0]?.question ?? '')
+    }
+    if (event.type !== 'status' || !wasBusy) return
+    if (event.status !== 'idle' && event.status !== 'error') return
+    // Você clicou em Parar: já sabe que parou.
+    if (this.interrupted.delete(session.id)) return
+    const last = record.items.findLast((item) => item.kind === 'assistant' || item.kind === 'error')
+    const sent = record.items.findLastIndex((item) => item.kind === 'user')
+    const answered = last && record.items.indexOf(last) > sent ? last : undefined
+    if (event.status === 'error' || answered?.kind === 'error') {
+      void this.tell(session, 'error', 'parou', answered?.kind === 'error' ? answered.text : '')
+    } else {
+      const text = answered?.kind === 'assistant' ? answered.text : ''
+      void this.tell(session, 'new', 'terminou', text)
+    }
+  }
+
+  private async tell(
+    target: { projectId: string; conversationId: string },
+    mark: 'new' | 'error' | null,
+    what: string,
+    detail: string
+  ): Promise<void> {
+    const name = history.cached(target.projectId, target.conversationId)?.name
+    if (!name) return
+    const project =
+      target.projectId === QUICK_PROJECT_ID
+        ? 'Chat rápido'
+        : ((await projects.get(target.projectId).catch(() => undefined))?.name ?? '')
+    tell(target, mark, { title: `${name} ${what}`, project, detail })
   }
 
   /**
@@ -430,6 +510,7 @@ export class AgentManager {
       throw new Error('Esta conversa não está mais ativa.')
     }
     const { projectId, conversationId } = session
+    this.interrupted.delete(sessionId)
     const setItems = (change: (items: ChatItem[]) => ChatItem[]): void =>
       history.update(projectId, conversationId, (c) => ({ ...c, items: change(c.items) }))
     try {
@@ -448,7 +529,10 @@ export class AgentManager {
       this.emit(note)
     } catch (err) {
       setWorking(sessionId, false)
+      if (session.status !== 'error') session.status = 'idle'
       setItems((items) => setUndelivered(items, messageId))
+      this.syncLive(session)
+      void this.tell(session, 'error', 'parou', (err as Error).message)
       throw err
     }
   }
@@ -505,6 +589,7 @@ export class AgentManager {
       ...c,
       items: setPermission(c.items, requestId, allow ? 'allowed' : 'denied')
     }))
+    this.syncLive(session)
   }
 
   /**
@@ -537,6 +622,9 @@ export class AgentManager {
 
   async interrupt(sessionId: string): Promise<void> {
     const session = this.sessionOf(sessionId)
+    if (session.status === 'running' || session.status === 'waiting') {
+      this.interrupted.add(sessionId)
+    }
     await adapters[session.agent].interrupt(sessionId)
   }
 
@@ -544,7 +632,9 @@ export class AgentManager {
     const session = this.sessions.get(sessionId)
     if (!session) return
     this.sessions.delete(sessionId)
+    this.interrupted.delete(sessionId)
     setWorking(sessionId, false)
+    setLive(session, null)
     releaseCaller(sessionId)
     await adapters[session.agent].stop(sessionId)
   }
@@ -553,6 +643,7 @@ export class AgentManager {
     await this.stopWhere(() => true)
     await history.flush()
     await drafts.flush()
+    await flushActivity()
   }
 
   private async stopWhere(match: (session: AgentSession) => boolean): Promise<void> {

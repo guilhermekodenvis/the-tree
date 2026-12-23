@@ -34,6 +34,7 @@ import * as browserTools from './tools/browser'
 import * as web from './tools/web'
 import { refreshUsage, startUsage } from './usage/service'
 import { currentUsage } from './usage/state'
+import { activityList, setViewing, startActivity, windowFocused } from './agents/activity'
 import { checkNow, installNow, updateState } from './updater'
 
 /** Envia um aviso para todas as janelas abertas. */
@@ -50,6 +51,8 @@ export function registerIpc(hooks: {
   notifyPlain(title: string, body: string): void
   /** A janela está à vista (nem escondida nem minimizada). */
   visible(): boolean
+  /** A janela está em uso: na frente e com o foco. */
+  inUse(): boolean
 }): {
   agents: AgentManager
   engine: AutomationEngine
@@ -68,6 +71,18 @@ export function registerIpc(hooks: {
     dev: !app.isPackaged
   })
   ipcMain.handle('usage:get', () => currentUsage())
+
+  // Sinais das conversas e avisos do Windows quando elas terminam ou esperam você.
+  void startActivity({
+    changed: (list) => broadcast('activity:changed', list),
+    inUse: hooks.inUse,
+    notify: () => null
+  })
+  app.on('browser-window-focus', windowFocused)
+  ipcMain.handle('activity:list', () => activityList())
+  ipcMain.handle('activity:viewing', (_e, id: unknown) =>
+    setViewing(typeof id === 'string' ? id : null)
+  )
 
   const agents = new AgentManager(
     (event) => broadcast('agents:event', event),
