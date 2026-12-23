@@ -47,10 +47,15 @@ interface Live {
   changes: Map<string, string>
   /** Um erro deste turno já foi mostrado; evita mostrar o mesmo erro duas vezes. */
   turnFailedShown: boolean
+  /** Aviso de limite a caminho (lê a conta antes): o fim da resposta espera por ele. */
+  limitNotice: Promise<void> | null
   stopped: boolean
   /** Modelo e esforço, enviados em cada turno (o Codex aceita trocar a cada mensagem). */
   settings: AgentSettings
 }
+
+/** Quanto o aviso de limite espera pela leitura da conta. */
+const LIMIT_READ_MS = 10_000
 
 const live = new Map<string, Live>()
 
@@ -275,7 +280,11 @@ interface TurnFailure {
  */
 async function showLimit(sessionId: string, session: Live): Promise<void> {
   try {
-    const windows = await readCodexUsage((method, params) => session.rpc.request(method, params))
+    // Com prazo: o fim da resposta espera por este aviso e não pode ficar preso nele.
+    const windows = await Promise.race([
+      readCodexUsage((method, params) => session.rpc.request(method, params)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), LIMIT_READ_MS))
+    ])
     if (windows) setUsage('codex', windows)
   } catch {
     // Sem a leitura, o aviso sai sem a hora (ou com a que já se sabia).
@@ -291,6 +300,7 @@ async function showLimit(sessionId: string, session: Live): Promise<void> {
 
 function handleNotification(sessionId: string, session: Live, note: ServerNotification): void {
   const { emit, cwd } = session
+  const idle = (): void => emit({ type: 'status', sessionId, status: 'idle' })
   const params = note.params
 
   switch (note.method) {
@@ -336,7 +346,7 @@ function handleNotification(sessionId: string, session: Live, note: ServerNotifi
       const error = params.error as TurnFailure | undefined
       session.turnFailedShown = true
       if (error?.codexErrorInfo === 'usageLimitExceeded') {
-        void showLimit(sessionId, session)
+        session.limitNotice = showLimit(sessionId, session)
         return
       }
       emit({ type: 'error', sessionId, message: error?.message ?? 'O Codex reportou um erro.' })
@@ -348,7 +358,7 @@ function handleNotification(sessionId: string, session: Live, note: ServerNotifi
         emit({ type: 'note', sessionId, message: 'Resposta interrompida.' })
       } else if (turn.status === 'failed' && !session.turnFailedShown) {
         if (turn.error?.codexErrorInfo === 'usageLimitExceeded') {
-          void showLimit(sessionId, session)
+          session.limitNotice = showLimit(sessionId, session)
         } else {
           emit({
             type: 'error',
@@ -358,7 +368,11 @@ function handleNotification(sessionId: string, session: Live, note: ServerNotifi
         }
       }
       session.turnId = null
-      emit({ type: 'status', sessionId, status: 'idle' })
+      // O aviso de limite espera uma leitura da conta: o fim da resposta vem depois dele.
+      const notice = session.limitNotice
+      session.limitNotice = null
+      if (notice) void notice.then(idle)
+      else idle()
       return
     }
   }
@@ -534,6 +548,7 @@ export const codexAdapter: AgentAdapter = {
         streamed: new Set(),
         changes: new Map(),
         turnFailedShown: false,
+        limitNotice: null,
         stopped: false,
         settings,
         mcpTitles: new Map(agentTools.mcp.map((m) => [m.name, m.title]))
