@@ -206,6 +206,15 @@ mudar uma regra destas, confirme com ele antes.
   em MDX somem imports, exports e tags de componentes; links entre arquivos navegam
   no leitor com "voltar"; âncoras rolam até o título. O `urlTransform` do
   react-markdown precisa manter caminhos `C:\...`, senão o link fica vazio.
+- **Texto não enviado não se perde** (v1.7, projetos e chats rápidos): texto da caixa,
+  skills escolhidas e anexos já copiados ficam por conversa em `drafts/<projeto>.json`
+  (`agents/drafts.ts`). Some ao enviar, ao apagar o texto, ao excluir a conversa e ao
+  remover o projeto; fechar a aba do projeto não apaga. Fora do arquivo da conversa
+  para não regravar o histórico inteiro a cada pausa na digitação; fora do
+  `localStorage` porque só o processo principal confere skill e anexo no disco. A tela
+  manda cada mudança na hora e só a gravação espera meio segundo (skill e anexo não
+  esperam), então sair do app grava tudo sem depender da janela. Ao voltar, skill ou
+  anexo que sumiu do disco sai com um aviso e o texto fica.
 
 ## Chats rápidos
 

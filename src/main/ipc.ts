@@ -366,6 +366,13 @@ export function registerIpc(hooks: {
     agents.summaries.refresh(text(p), text(id))
   )
 
+  // O que você ainda não enviou. (O conteúdo é conferido no manager.)
+  ipcMain.handle('drafts:get', (_e, p: unknown, id: unknown) => agents.getDraft(text(p), text(id)))
+  ipcMain.handle('drafts:save', (_e, p: unknown, id: unknown, draft: unknown, now: unknown) =>
+    agents.saveDraft(text(p), text(id), draft, now === true)
+  )
+  ipcMain.handle('drafts:flush', (_e, p: unknown) => agents.flushDrafts(text(p)))
+
   ipcMain.handle('agents:start', (_e, projectId: string, conversationId: string) =>
     agents.start(projectId, conversationId)
   )

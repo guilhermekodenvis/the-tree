@@ -168,6 +168,12 @@ const api: TreeApi = {
         listener
       )
   },
+  drafts: {
+    get: (projectId, conversationId) => ipcRenderer.invoke('drafts:get', projectId, conversationId),
+    save: (projectId, conversationId, draft, now) =>
+      ipcRenderer.invoke('drafts:save', projectId, conversationId, draft, now),
+    flush: (projectId) => ipcRenderer.invoke('drafts:flush', projectId)
+  },
   agents: {
     catalog: () => ipcRenderer.invoke('agents:catalog'),
     onCatalog: (listener) => listen<AgentCatalog[]>('agents:catalog', listener),

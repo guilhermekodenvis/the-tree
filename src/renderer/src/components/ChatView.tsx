@@ -7,6 +7,7 @@ import type {
   Attachment,
   ChatItem,
   ConversationPreset,
+  PickedSkill,
   QuestionAnswers,
   SessionStatus,
   Skill
@@ -47,7 +48,7 @@ interface Props {
   onBypassChange(on: boolean): void
   /** Skills que a conversa pode usar no menu "/". */
   loadSkills(): Promise<Skill[]>
-  onSend(text: string, skills: Skill[], attachments: Attachment[]): void
+  onSend(text: string, skills: PickedSkill[], attachments: Attachment[]): void
   onRespond(requestId: string, allow: boolean): void
   onAnswer(requestId: string, answers: QuestionAnswers | null): void
   onInterrupt(): void
@@ -230,6 +231,8 @@ export function ChatView(props: Props) {
         </div>
 
         <Composer
+          projectId={projectId}
+          conversationId={conversationId}
           agentName={agentName}
           busy={busy}
           canInterrupt={busy && !starting}

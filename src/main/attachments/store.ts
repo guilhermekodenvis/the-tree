@@ -5,7 +5,7 @@
 // arquivos desta pasta.
 import { app, net, protocol } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Attachment } from '../../shared/types'
@@ -89,6 +89,27 @@ export async function copyFiles(paths: string[]): Promise<Attachment[]> {
 export function isAttachment(path: string): boolean {
   const rel = relative(attachmentsDir(), resolve(path))
   return rel !== '' && !rel.startsWith(`..${sep}`) && rel !== '..' && !rel.includes(`:`)
+}
+
+/**
+ * Anexos que voltam da tela (rascunho, mensagem): só os guardados pelo app, com os dados
+ * montados de novo a partir do caminho. Qualquer outra coisa é descartada.
+ */
+export function cleanAttachments(value: unknown): Attachment[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((a: Partial<Attachment> | null) =>
+    typeof a?.path === 'string' && isAttachment(a.path)
+      ? [describe(a.path, String(a.name ?? basename(a.path)), Number(a.size) || 0)]
+      : []
+  )
+}
+
+/** A cópia do anexo ainda está no disco? */
+export function attachmentExists(attachment: Attachment): Promise<boolean> {
+  return access(attachment.path).then(
+    () => true,
+    () => false
+  )
 }
 
 /** Antes do app ficar pronto: o endereço tree-attachment:// é tratado como seguro. */

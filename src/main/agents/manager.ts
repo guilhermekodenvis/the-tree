@@ -15,16 +15,20 @@ import type {
   AgentId,
   AgentSession,
   AgentSettings,
+  ChatDraft,
   ChatItem,
   Conversation,
   ConversationPreset,
   ConversationRecord,
-  QuestionAnswers
+  PickedSkill,
+  QuestionAnswers,
+  StoredDraft
 } from '../../shared/types'
 import type { AgentAdapter } from './adapter'
 import { SummaryService } from './summary'
 import { claudeAdapter } from './claude'
 import { codexAdapter } from './codex'
+import * as drafts from './drafts'
 import * as history from './history'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
@@ -32,7 +36,7 @@ import { toolsFor } from '../tools/agent-tools'
 import { releaseCaller } from '../tools/server'
 import { withSkills } from '../skills/prompt'
 import * as skillStore from '../skills/store'
-import { isAttachment } from '../attachments/store'
+import { attachmentExists, cleanAttachments, isAttachment } from '../attachments/store'
 
 /** Pasta onde os agentes dos chats rápidos trabalham (não há projeto). */
 async function quickFolder(): Promise<string> {
@@ -62,6 +66,21 @@ function withAttachments(message: string, attachments: Attachment[]): string {
 export const adapters: Record<AgentId, AgentAdapter> = {
   claude: claudeAdapter,
   codex: codexAdapter
+}
+
+/** Rascunho vindo da tela: só os campos conhecidos, e anexos só da pasta do app. */
+function cleanDraft(value: unknown): ChatDraft {
+  const raw = (value && typeof value === 'object' ? value : {}) as Partial<ChatDraft>
+  return {
+    text: typeof raw.text === 'string' ? raw.text : '',
+    skills: (Array.isArray(raw.skills) ? raw.skills : []).flatMap(
+      (s: Partial<PickedSkill> | null) =>
+        typeof s?.id === 'string'
+          ? [{ id: s.id, name: String(s.name ?? ''), description: String(s.description ?? '') }]
+          : []
+    ),
+    attachments: cleanAttachments(raw.attachments)
+  }
 }
 
 /** Ajustes fixos com os padrões aplicados (conversas antigas não têm). */
@@ -129,6 +148,7 @@ export class AgentManager {
     await this.stopWhere((s) => s.conversationId === conversationId)
     this.summaries.forget(conversationId)
     await history.remove(projectId, conversationId)
+    await drafts.remove(projectId, conversationId)
   }
 
   /** Troca os ajustes fixos; o que não vier continua como estava. */
@@ -196,6 +216,40 @@ export class AgentManager {
   async removeAll(projectId: string): Promise<void> {
     await this.stopWhere((s) => s.projectId === projectId)
     await history.removeProject(projectId)
+    await drafts.removeProject(projectId)
+  }
+
+  // ---- Rascunhos ------------------------------------------------------------
+
+  /** O que ficou na caixa da conversa, conferindo se as skills e os anexos ainda existem. */
+  async getDraft(projectId: string, conversationId: string): Promise<StoredDraft> {
+    await history.get(projectId, conversationId)
+    const draft = cleanDraft(await drafts.get(projectId, conversationId))
+    const usable =
+      draft.skills.length > 0
+        ? new Set((await skillStore.available(projectId)).map((s) => s.id))
+        : new Set<string>()
+    const present = await Promise.all(draft.attachments.map(attachmentExists))
+    return {
+      draft,
+      missingSkills: draft.skills.filter((s) => !usable.has(s.id)),
+      missingAttachments: draft.attachments.filter((_, i) => !present[i])
+    }
+  }
+
+  async saveDraft(
+    projectId: string,
+    conversationId: string,
+    draft: unknown,
+    now: boolean
+  ): Promise<void> {
+    // Conversa excluída nesse meio tempo: nada fica guardado para ela.
+    await history.get(projectId, conversationId)
+    await drafts.save(projectId, conversationId, cleanDraft(draft), now)
+  }
+
+  flushDrafts(projectId: string): Promise<void> {
+    return drafts.flush(projectId)
   }
 
   // ---- Sessões --------------------------------------------------------------
@@ -367,6 +421,7 @@ export class AgentManager {
   async stopAll(): Promise<void> {
     await this.stopWhere(() => true)
     await history.flush()
+    await drafts.flush()
   }
 
   private async stopWhere(match: (session: AgentSession) => boolean): Promise<void> {

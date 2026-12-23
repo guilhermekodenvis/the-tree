@@ -1,14 +1,26 @@
 // Caixa de mensagem da conversa. Digitar "/" abre o menu de skills: a escolhida
 // vira uma etiqueta acima do texto e vai junto com a próxima mensagem.
 // Anexos: colar uma imagem (Ctrl+V), arrastar arquivos para a caixa ou usar o clipe.
+// O que não foi enviado fica guardado por conversa (lib/drafts.ts).
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { Attachment, Skill } from '../../../shared/types'
-import { messageOf } from '../lib/errors'
+import type { Attachment, PickedSkill, Skill } from '../../../shared/types'
+import {
+  attachFiles,
+  clearDraft,
+  isEmptyDraft,
+  leaveDraft,
+  openDraft,
+  pickFiles,
+  updateDraft,
+  useDraft
+} from '../lib/drafts'
 import { AttachmentList } from './AttachmentList'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 
 interface Props {
+  projectId: string
+  conversationId: string
   agentName: string
   /** Agente trabalhando ou iniciando: não dá para enviar agora. */
   busy: boolean
@@ -16,7 +28,7 @@ interface Props {
   canInterrupt: boolean
   /** Skills que esta conversa pode usar (globais e as deste projeto). */
   loadSkills(): Promise<Skill[]>
-  onSend(text: string, skills: Skill[], attachments: Attachment[]): void
+  onSend(text: string, skills: PickedSkill[], attachments: Attachment[]): void
   onInterrupt(): void
 }
 
@@ -35,6 +47,8 @@ function matches(skill: Skill, query: string): boolean {
 }
 
 export function Composer({
+  projectId,
+  conversationId,
   agentName,
   busy,
   canInterrupt,
@@ -42,53 +56,27 @@ export function Composer({
   onSend,
   onInterrupt
 }: Props) {
-  const [draft, setDraft] = useState('')
-  const [picked, setPicked] = useState<Skill[]>([])
+  const state = useDraft(conversationId)
+  const { text, skills: picked, attachments: files } = state.draft
+  const setText = (value: string): void =>
+    updateDraft(projectId, conversationId, (d) => ({ ...d, text: value }))
+  const setPicked = (change: (list: PickedSkill[]) => PickedSkill[]): void =>
+    updateDraft(projectId, conversationId, (d) => ({ ...d, skills: change(d.skills) }))
   const [menu, setMenu] = useState<SlashMenu | null>(null)
   const [options, setOptions] = useState<Skill[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [active, setActive] = useState(0)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   const caretRef = useRef<number | null>(null)
-  const [files, setFiles] = useState<Attachment[]>([])
-  const [saving, setSaving] = useState(0)
-  const [fileError, setFileError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
 
-  const canSend =
-    (draft.trim() !== '' || picked.length > 0 || files.length > 0) && !busy && saving === 0
+  useEffect(() => {
+    void openDraft(projectId, conversationId)
+    return () => leaveDraft(projectId)
+  }, [projectId, conversationId])
 
-  /** Guarda arquivos vindos da área de transferência ou arrastados. */
-  const addFiles = async (list: File[]): Promise<void> => {
-    if (list.length === 0) return
-    setFileError(null)
-    setSaving((n) => n + list.length)
-    for (const file of list) {
-      try {
-        // Print colado vem sem nome: ganha um com data e hora.
-        const name = file.name || `print-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
-        const saved = await window.api.attachments.save(
-          name,
-          new Uint8Array(await file.arrayBuffer())
-        )
-        setFiles((current) => [...current, saved])
-      } catch (err) {
-        setFileError(messageOf(err))
-      } finally {
-        setSaving((n) => n - 1)
-      }
-    }
-  }
+  const canSend = !isEmptyDraft(state.draft) && !busy && state.copying === 0
 
-  const pickFiles = async (): Promise<void> => {
-    setFileError(null)
-    try {
-      const chosen = await window.api.attachments.pick()
-      setFiles((current) => [...current, ...chosen])
-    } catch (err) {
-      setFileError(messageOf(err))
-    }
-  }
   const pickedIds = new Set(picked.map((s) => s.id))
   const filtered = menu
     ? (options ?? []).filter((s) => !pickedIds.has(s.id) && matches(s, menu.query))
@@ -102,7 +90,7 @@ export function Composer({
       field.setSelectionRange(caretRef.current, caretRef.current)
       caretRef.current = null
     }
-  }, [draft])
+  }, [text])
 
   // Item ativo sempre visível ao navegar com as setas.
   useEffect(() => {
@@ -136,18 +124,19 @@ export function Composer({
     if (!menu) return
     const end = menu.start + 1 + menu.query.length
     caretRef.current = menu.start
-    setDraft(draft.slice(0, menu.start) + draft.slice(end))
-    setPicked((list) => [...list, skill])
+    // Texto e skill mudam juntos, numa gravação só.
+    updateDraft(projectId, conversationId, (d) => ({
+      ...d,
+      text: d.text.slice(0, menu.start) + d.text.slice(end),
+      skills: [...d.skills, { id: skill.id, name: skill.name, description: skill.description }]
+    }))
     setMenu(null)
   }
 
   const submit = (): void => {
     if (!canSend) return
-    onSend(draft.trim(), picked, files)
-    setDraft('')
-    setPicked([])
-    setFiles([])
-    setFileError(null)
+    onSend(text.trim(), picked, files)
+    clearDraft(projectId, conversationId)
     setMenu(null)
   }
 
@@ -173,7 +162,7 @@ export function Composer({
       }
     }
     // Backspace com o campo vazio tira a última skill escolhida.
-    if (event.key === 'Backspace' && draft === '' && picked.length > 0) {
+    if (event.key === 'Backspace' && text === '' && picked.length > 0) {
       setPicked((list) => list.slice(0, -1))
       return
     }
@@ -183,6 +172,14 @@ export function Composer({
       submit()
     }
   }
+
+  const alerts = [
+    ...state.notices,
+    ...(state.fileError ? [state.fileError] : []),
+    ...(state.unsaved
+      ? ['Não deu para guardar este texto. Copie antes de sair desta conversa.']
+      : [])
+  ]
 
   return (
     <div
@@ -199,7 +196,7 @@ export function Composer({
         if (event.dataTransfer.files.length === 0) return
         event.preventDefault()
         setDragging(false)
-        void addFiles([...event.dataTransfer.files])
+        void attachFiles(projectId, conversationId, [...event.dataTransfer.files])
       }}
     >
       {menu && (
@@ -261,32 +258,39 @@ export function Composer({
         </div>
       )}
 
-      {(files.length > 0 || saving > 0) && (
+      {(files.length > 0 || state.copying > 0) && (
         <div className="composer__files">
           <AttachmentList
             attachments={files}
-            onRemove={(file) => setFiles((current) => current.filter((f) => f.path !== file.path))}
+            onRemove={(file) =>
+              updateDraft(projectId, conversationId, (d) => ({
+                ...d,
+                attachments: d.attachments.filter((f) => f.path !== file.path)
+              }))
+            }
           />
-          {saving > 0 && <span className="text-caption">Anexando…</span>}
+          {state.copying > 0 && <span className="text-caption">Anexando…</span>}
         </div>
       )}
-      {fileError && (
-        <p className="notice composer__error" role="alert">
-          {fileError}
+      {alerts.map((alert) => (
+        <p key={alert} className="notice composer__error" role="alert">
+          {alert}
         </p>
-      )}
+      ))}
 
       <textarea
         ref={fieldRef}
         className="field"
         rows={3}
-        value={draft}
+        value={text}
+        // Por um instante ao abrir, até o rascunho guardado chegar.
+        readOnly={!state.loaded}
         placeholder={`Mensagem para o ${agentName} (digite / para usar uma skill; cole ou arraste arquivos)`}
         aria-label={`Mensagem para o ${agentName}`}
         aria-expanded={menu !== null}
         aria-autocomplete="list"
         onChange={(event) => {
-          setDraft(event.target.value)
+          setText(event.target.value)
           updateMenu(event.target.value, event.target.selectionStart)
         }}
         onKeyDown={onKeyDown}
@@ -295,13 +299,17 @@ export function Composer({
           const pasted = [...event.clipboardData.files]
           if (pasted.length === 0) return
           event.preventDefault()
-          void addFiles(pasted)
+          void attachFiles(projectId, conversationId, pasted)
         }}
-        onClick={(event) => updateMenu(draft, event.currentTarget.selectionStart)}
+        onClick={(event) => updateMenu(text, event.currentTarget.selectionStart)}
         onBlur={() => setMenu(null)}
       />
       <div className="composer__actions">
-        <IconButton icon="attach" label="Anexar arquivos" onClick={() => void pickFiles()} />
+        <IconButton
+          icon="attach"
+          label="Anexar arquivos"
+          onClick={() => void pickFiles(projectId, conversationId)}
+        />
         <span className="step-panel__spacer" />
         {canInterrupt ? (
           <Button icon="stop" onClick={onInterrupt}>

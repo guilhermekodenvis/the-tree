@@ -39,6 +39,23 @@ export interface Attachment {
   url: string
 }
 
+/** Skill escolhida com "/" para uma mensagem (o nome serve para avisar se ela sumir). */
+export type PickedSkill = Pick<Skill, 'id' | 'name' | 'description'>
+
+/** O que está na caixa de mensagem de uma conversa e ainda não foi enviado. */
+export interface ChatDraft {
+  text: string
+  skills: PickedSkill[]
+  attachments: Attachment[]
+}
+
+/** Rascunho guardado, já sem o que sumiu do disco desde que você saiu da conversa. */
+export interface StoredDraft {
+  draft: ChatDraft
+  missingSkills: PickedSkill[]
+  missingAttachments: Attachment[]
+}
+
 /** Situação da atualização automática do app. */
 export interface UpdateState {
   /** Versão instalada agora. */
@@ -603,6 +620,18 @@ export interface TreeApi {
     ): () => void
     /** Encerra e apaga todas as conversas do projeto (usado ao remover o projeto). */
     removeAll(projectId: string): Promise<void>
+  }
+  drafts: {
+    // O que você escreveu e ainda não enviou, por conversa. Some ao enviar, ao apagar o
+    // texto, ao excluir a conversa e ao remover o projeto.
+    get(projectId: string, conversationId: string): Promise<StoredDraft>
+    /**
+     * Guarda o rascunho (vazio = apaga). `now` grava já; senão, espera meio segundo sem
+     * mudanças. Termina quando chega ao disco e falha se não deu para guardar.
+     */
+    save(projectId: string, conversationId: string, draft: ChatDraft, now: boolean): Promise<void>
+    /** Grava já o que estiver esperando (ao sair da conversa). */
+    flush(projectId: string): Promise<void>
   }
   agents: {
     /**

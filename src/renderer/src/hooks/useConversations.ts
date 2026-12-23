@@ -15,9 +15,10 @@ import type {
   ConversationPreset,
   Attachment,
   QuestionAnswers,
-  SessionStatus,
-  Skill
+  PickedSkill,
+  SessionStatus
 } from '../../../shared/types'
+import { forgetDraft } from '../lib/drafts'
 import { messageOf } from '../lib/errors'
 
 export interface Chat {
@@ -64,7 +65,7 @@ export interface ConversationsState {
     projectId: string,
     conversationId: string,
     text: string,
-    skills?: Skill[],
+    skills?: PickedSkill[],
     attachments?: Attachment[]
   ): Promise<void>
   respond(conversationId: string, requestId: string, allow: boolean): Promise<void>
@@ -215,6 +216,7 @@ export function useConversations(): ConversationsState {
     (projectId: string, conversationId: string) =>
       guarded(async () => {
         await window.api.conversations.remove(projectId, conversationId)
+        forgetDraft(conversationId)
         const list = await refreshList(projectId)
         setChats((prev) => without(prev, conversationId))
         setSelected((prev) =>
@@ -317,6 +319,7 @@ export function useConversations(): ConversationsState {
   const removeAll = useCallback(async (projectId: string) => {
     const ids = (listsRef.current[projectId] ?? []).map((c) => c.id)
     await window.api.conversations.removeAll(projectId).catch(() => undefined)
+    ids.forEach(forgetDraft)
     setLists((prev) => without(prev, projectId))
     setSelected((prev) => without(prev, projectId))
     setChats((prev) => ids.reduce((acc, id) => without(acc, id), prev))
@@ -346,7 +349,7 @@ export function useConversations(): ConversationsState {
       projectId: string,
       conversationId: string,
       text: string,
-      skills: Skill[] = [],
+      skills: PickedSkill[] = [],
       attachments: Attachment[] = []
     ) => {
       const chat = chatsRef.current[conversationId] ?? emptyChat()
