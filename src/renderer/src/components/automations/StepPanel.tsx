@@ -1,6 +1,6 @@
 // Painel lateral que configura o passo escolhido no quadro (ou o gatilho).
 import { useEffect, useState, type ReactNode } from 'react'
-import { AGENTS, agentInfo, resolveSettings } from '../../../../shared/agents'
+import { AGENTS, agentInfo, menuModels, resolveSettings } from '../../../../shared/agents'
 import {
   RESULT_TYPES,
   STEP_LABELS,
@@ -571,7 +571,7 @@ function AgentFields({
         {info && info.models.length > 0 && (
           <Field label="Modelo">
             <select className="field" value={step.model ?? ''} onChange={(e) => onChange({ ...step, model: e.target.value })}>
-              {info.models.map((c) => (
+              {menuModels(step.agent, step.model).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
                 </option>

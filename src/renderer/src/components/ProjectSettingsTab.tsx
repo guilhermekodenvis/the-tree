@@ -2,7 +2,7 @@
 // conversas novas; quais ferramentas os agentes podem usar aqui; e remover o projeto.
 // Tudo é gravado na hora, sem botão de salvar.
 import { useEffect, useState, type ReactNode } from 'react'
-import { AGENTS, resolveSettings } from '../../../shared/agents'
+import { AGENTS, menuModels, resolveSettings } from '../../../shared/agents'
 import type { McpServerInfo } from '../../../shared/mcp'
 import type {
   AgentId,
@@ -348,7 +348,7 @@ function AgentDefaults({
             value={current.model ?? ''}
             onChange={(event) => onChange({ model: event.target.value })}
           >
-            {info.models.map((choice) => (
+            {menuModels(agent, current.model).map((choice) => (
               <option key={choice.id} value={choice.id}>
                 {choice.label}
               </option>

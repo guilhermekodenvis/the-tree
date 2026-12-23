@@ -187,11 +187,11 @@ const AGENT_FIELDS = {
   model: {
     type: 'string',
     description:
-      'Modelo, pelo nome da tela. Claude: Opus 5.5, Fable 5.2, Sonnet 5.5. ChatGPT: 6.2 Sol, 6.2 Astra.'
+      'Modelo, pelo nome da tela (ex.: "Opus 5.6"). As opções atuais de cada IA vêm em agents_list.'
   },
   effort: {
     type: 'string',
-    description: 'Esforço. Claude: Baixo, Médio, Alto, Extra. ChatGPT: Baixo, Médio, Elevado, Muito elevado.'
+    description: 'Esforço, pelo nome da tela (ex.: "Alto"). As opções vêm em agents_list.'
   },
   instructions: {
     type: 'string',
@@ -220,7 +220,8 @@ const AGENT_TOOLS: ToolDef[] = [
         agentes: await viewAgents(caller.projectId, caller),
         opcoes: AGENTS.map((a) => ({
           agente: a.name,
-          modelos: a.models.map((c) => c.label),
+          // Só os atuais; os antigos continuam aceitos para quem já usa.
+          modelos: a.models.filter((c) => c.recent !== false).map((c) => c.label),
           esforcos: a.efforts.map((c) => c.label)
         }))
       })

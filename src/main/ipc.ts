@@ -22,6 +22,8 @@ import * as watcher from './files/watcher'
 import { readMarkdown } from './files/markdown'
 import * as skills from './skills/store'
 import { AgentManager } from './agents/manager'
+import { loadCatalog, startCatalog } from './agents/catalog'
+import { currentCatalog } from '../shared/agents'
 import { AutomationEngine, type EngineHooks } from './automations/engine'
 import * as connectors from './connectors/store'
 import * as accounts from './accounts/service'
@@ -49,6 +51,12 @@ export function registerIpc(hooks: {
   agents: AgentManager
   engine: AutomationEngine
 } {
+  // Modelos de cada IA: o guardado vale desde já (antes de qualquer conversa); depois o
+  // app consulta o Claude Code e o Codex e avisa a tela se a lista mudou.
+  loadCatalog()
+  startCatalog((list) => broadcast('agents:catalog', list))
+  ipcMain.handle('agents:catalog', () => currentCatalog())
+
   const agents = new AgentManager(
     (event) => broadcast('agents:event', event),
     (change) => broadcast('conversations:summary', change)

@@ -48,7 +48,9 @@ src/main/        processo principal (Node)
   secrets.ts       segredos criptografados (safeStorage/DPAPI)
   agents/          adapter.ts (interface comum), claude.ts, codex.ts,
                    manager.ts (sessões, bypass, histórico, ajustes fixos), history.ts
-                   (chats/<projeto>.json), summary.ts (resumo em tempo real)
+                   (chats/<projeto>.json), summary.ts (resumo em tempo real), catalog.ts
+                   (modelos de cada IA, lidos dos agentes), engines.ts (Claude Code
+                   atualizado sozinho pelo npm)
   automations/     engine.ts (fila, execução, aprovação, agendador), js.ts (vm), store.ts,
                    agent-run.ts (conversa temporária de um passo)
   connectors/      store.ts (SMTP com nodemailer)
@@ -143,9 +145,12 @@ conseguimos ler).
 - **Gemini: removido na 1.2** (decisão do dono: só Claude e ChatGPT). Dados antigos
   com o Gemini ficam guardados mas não aparecem nem rodam (`isKnownAgent`); veja
   `references/decisoes.md`.
-- Modelos oferecidos (em `shared/agents.ts`): Claude Opus 5.5 / Fable 5.2 /
-  Sonnet 5.5 com esforço Baixo/Médio/Alto/Extra; ChatGPT 6.2 Sol / 6.2 Astra com
-  Baixo/Médio/Elevado/Muito elevado. Padrões: Opus 5.5 + Alto; 6.2 Sol + Médio.
+- **Modelos e esforços não são fixos** (v1.6): vêm do próprio Claude Code
+  (`supportedModels`) e do Codex (`model/list`) em `agents/catalog.ts`, guardados em
+  `models.json` e aplicados com `setCatalog` (`shared/agents.ts`) nos dois processos.
+  O Claude Code se atualiza sozinho (`agents/engines.ts`, pelo npm), porque a lista do
+  Claude vem embutida nele. Não edite a lista de `AGENTS` a cada lançamento: ela é só o
+  ponto de partida. Modelo antigo (`recent: false`) continua valendo para quem usa.
   Valor salvo fora da lista volta para o padrão (`resolveSettings`).
 - Uma conversa só inicia o processo do agente na primeira mensagem; depois de
   reabrir o app ela retoma pelo `resumeId`.

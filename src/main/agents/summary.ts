@@ -14,10 +14,14 @@
 import { tmpdir } from 'node:os'
 import type { ChatItem, ConversationRecord, ConversationSummary } from '../../shared/types'
 import { clip } from './describe'
+import { claudeExecutable } from './engines'
 import * as history from './history'
 
-/** Modelo do resumo: rápido e bom de texto. */
-const SUMMARY_MODEL = 'claude-sonnet-5-5'
+/**
+ * Modelo do resumo: rápido e bom de texto. O apelido "sonnet" é o Sonnet mais novo que
+ * o Claude Code conhece, então acompanha os lançamentos sozinho.
+ */
+const SUMMARY_MODEL = 'sonnet'
 /** Quanto da conversa vai para a IA (o começo antigo já está no resumo atual). */
 const MAX_TRANSCRIPT = 60_000
 const TIMEOUT_MS = 3 * 60 * 1000
@@ -107,6 +111,7 @@ async function ask(text: string): Promise<string> {
     prompt: text,
     options: {
       cwd: tmpdir(),
+      pathToClaudeCodeExecutable: claudeExecutable(),
       model: SUMMARY_MODEL,
       effort: 'low',
       // Nada de ferramentas, MCPs, configurações do usuário nem sessão gravada: é só

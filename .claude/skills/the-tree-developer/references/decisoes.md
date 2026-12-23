@@ -154,6 +154,39 @@ mudar uma regra destas, confirme com ele antes.
   testado de ponta a ponta.
 - Em automações, perguntas são fechadas sem resposta na hora (ninguém para responder).
 
+## Modelos sempre atualizados (v1.6)
+
+- Pedido do dono: os menus mostram sozinhos os modelos mais novos do Claude e do
+  ChatGPT, sem uma versão nova do app a cada lançamento.
+- **Catálogo** (`agents/catalog.ts`): Claude = `supportedModels()` do Agent SDK (sessão
+  sem mensagem, fechada logo); ChatGPT = `model/list` do Codex (paginado). Guardado em
+  `models.json`, lido de forma síncrona ao abrir (antes de qualquer conversa, para um
+  modelo escolhido não cair no padrão) e consultado 15 s depois de abrir e a cada 6 h.
+  Mudou: grava e avisa a tela (`agents:catalog`); a tela aplica com `setCatalog` e
+  redesenha (`App`). A tela também lê o catálogo antes de desenhar (`main.tsx`).
+- **Atuais × antigos**: no Claude, os apelidos (`opus`, `sonnet`, `fable`, `haiku`)
+  apontam para o mais novo de cada família = atuais; versões anteriores ficam com
+  `recent: false` (aceitas, mas só aparecem no menu de quem já usa: `menuModels`). No
+  ChatGPT, os não ocultos são os atuais. Rótulos: o nome do Claude Code ("Opus 5.6");
+  no Codex, "GPT-6.3-Astra" vira "6.3 Astra".
+- **Padrões**: Claude = o mais novo da família que o Claude Code recomenda (ele pode
+  recomendar o Opus 5.5 com o 5.6 já lançado; o dono quer o novo) + Alto; ChatGPT = o
+  `isDefault` do Codex + Médio. Esforços = os que os modelos atuais aceitam (entraram
+  Máximo, e Ultra no ChatGPT).
+- **Por que atualizar o Claude Code**: a lista do Claude vem embutida no executável (o
+  SDK 0.3.331 não conhecia o Opus 5.6; o 0.3.356 sim). O Codex busca a lista na
+  internet, então não precisa. O Claude Code instalado no PC do dono (`~/.local/bin`)
+  estava ainda mais velho: não serve de fonte.
+- **Atualizador** (`agents/engines.ts`): confere no npm
+  `@anthropic-ai/claude-agent-sdk-<plataforma>/latest`; mais novo que o em uso: baixa o
+  .tgz, confere o `integrity` (sha512), extrai só `package/claude.exe` (leitor de tar
+  próprio) para `<dados>/engines/claude/<versão>`, testa (`--version` e lista de
+  modelos) e só então grava `engines/claude.json`. Falha = continua o de antes. O SDK
+  (JS) do app fica o mesmo e usa o executável novo por `pathToClaudeCodeExecutable`
+  (conversas, resumo, contas); conferido: SDK 0.3.331 + Claude Code 2.1.356 conversa
+  normal. Versões antigas são apagadas na consulta seguinte.
+- O resumo em tempo real usa o apelido `sonnet` (acompanha os lançamentos).
+
 ## Conversas (aba Agentes)
 
 - **Gemini removido na 1.2** (decisão do dono: trabalhar só com Claude e ChatGPT).

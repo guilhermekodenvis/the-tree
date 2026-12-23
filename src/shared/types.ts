@@ -9,6 +9,7 @@ import type {
 } from './automation'
 import type { McpDraft, McpServerInfo, McpTestResult } from './mcp'
 import type { Board, ColumnRules } from './board'
+import type { AgentCatalog } from './agents'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
 
@@ -604,6 +605,13 @@ export interface TreeApi {
     removeAll(projectId: string): Promise<void>
   }
   agents: {
+    /**
+     * Modelos e esforços de cada IA, como o Claude Code e o Codex informam (a tela
+     * aplica com setCatalog antes de desenhar os menus).
+     */
+    catalog(): Promise<AgentCatalog[]>
+    /** A lista de modelos mudou (lançamento novo, Claude Code atualizado). */
+    onCatalog(listener: (list: AgentCatalog[]) => void): () => void
     /** Inicia o agente de uma conversa, retomando o que já foi dito nela. */
     start(projectId: string, conversationId: string): Promise<AgentSession>
     /**

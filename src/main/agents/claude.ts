@@ -24,6 +24,7 @@ import type {
 import { attachmentsDir } from '../attachments/store'
 import { UNANSWERED, type AgentAdapter, type AgentTools, type ImageInput } from './adapter'
 import { clip, mcpToolLabel, shortPath, treeToolLabel } from './describe'
+import { claudeExecutable } from './engines'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
 import { TOOL_SERVER_NAME } from '../tools/server'
 
@@ -393,6 +394,8 @@ export const claudeAdapter: AgentAdapter = {
         options: {
           cwd,
           canUseTool,
+          // O Claude Code atualizado sozinho pelo app (engines.ts), ou o que veio com ele.
+          pathToClaudeCodeExecutable: claudeExecutable(),
           // Retoma a conversa anterior (o Claude Code guarda o histórico em ~/.claude).
           resume: resumeId,
           // 'default' mantém as aprovações manuais: nada que altere o projeto roda

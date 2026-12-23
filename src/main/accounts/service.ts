@@ -4,36 +4,20 @@
 // ou sair por aqui vale também fora do app.
 import { shell } from 'electron'
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import type { AccountId, AccountStatus } from '../../shared/types'
 import { connectCodex } from '../agents/codex-rpc'
+import { claudeExecutable } from '../agents/engines'
 import type { IncomingNotification } from '../agents/rpc'
 
 /** Tempo máximo esperando você terminar o login no navegador. */
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000
 
-// ---- Claude (CLI do Claude Code que vem com o Agent SDK) ------------------------
+// ---- Claude (CLI do Claude Code em uso: o atualizado pelo app ou o que veio com ele) --
 
-/**
- * Acha o executável do Claude que vem com o Agent SDK (pacote da plataforma, ao lado
- * do SDK). O SDK não expõe o package.json, então parte do arquivo principal dele.
- */
-function claudeExe(): string {
-  const sdkDir = dirname(createRequire(__filename).resolve('@anthropic-ai/claude-agent-sdk'))
-  const pkg = `claude-agent-sdk-${process.platform}-${process.arch}`
-  const file = process.platform === 'win32' ? 'claude.exe' : 'claude'
-  const candidates = [
-    join(dirname(sdkDir), pkg, file),
-    join(sdkDir, 'node_modules', '@anthropic-ai', pkg, file)
-  ]
-  const found = candidates.find((path) => existsSync(path))
-  if (!found) throw new Error('Não encontrei o Claude Code que vem com o app.')
-  return found
-}
+const claudeExe = claudeExecutable
 
 /** Roda o CLI do Claude e devolve a saída; `onOutput` recebe cada pedaço (para achar links). */
 function runClaude(

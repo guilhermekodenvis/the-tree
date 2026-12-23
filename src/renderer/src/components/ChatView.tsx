@@ -1,6 +1,6 @@
 // Conversa com um agente: histórico, pedidos de autorização e caixa de mensagem.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { agentInfo, type Choice } from '../../../shared/agents'
+import { agentInfo, menuModels, type Choice } from '../../../shared/agents'
 import type {
   AgentId,
   AgentSettings,
@@ -161,7 +161,7 @@ export function ChatView(props: Props) {
           </div>
           <ChoiceSelect
             label="Modelo"
-            choices={info?.models ?? []}
+            choices={menuModels(agent, settings.model)}
             value={settings.model}
             onChange={(model) => onSettingsChange({ model })}
           />

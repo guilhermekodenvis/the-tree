@@ -11,6 +11,7 @@ import type {
   WebBrowserInfo,
   UpdateState
 } from '../shared/types'
+import type { AgentCatalog } from '../shared/agents'
 
 /** Escuta um canal de avisos do processo principal; devolve a função para parar. */
 function listen<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -168,6 +169,8 @@ const api: TreeApi = {
       )
   },
   agents: {
+    catalog: () => ipcRenderer.invoke('agents:catalog'),
+    onCatalog: (listener) => listen<AgentCatalog[]>('agents:catalog', listener),
     start: (projectId, conversationId) =>
       ipcRenderer.invoke('agents:start', projectId, conversationId),
     send: (sessionId, message, skills, attachments) =>

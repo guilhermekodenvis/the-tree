@@ -6,6 +6,7 @@
 // arquivos, o arquivo aberto e a conversa estarem como você deixou ao voltar.
 import { useCallback, useEffect, useState } from 'react'
 import type { Project } from '../../shared/types'
+import { setCatalog } from '../../shared/agents'
 import { useConversations } from './hooks/useConversations'
 import { useOpenProjects } from './hooks/useOpenProjects'
 import { useProjects } from './hooks/useProjects'
@@ -35,6 +36,17 @@ function readCollapsed(): boolean {
 }
 
 export function App() {
+  // Lista de modelos nova (lançamento, Claude Code atualizado): aplica e redesenha,
+  // para os menus de modelo mostrarem os novos sem reiniciar o app.
+  const [, setCatalogVersion] = useState(0)
+  useEffect(
+    () =>
+      window.api.agents.onCatalog((list) => {
+        setCatalog(list)
+        setCatalogVersion((n) => n + 1)
+      }),
+    []
+  )
   const projects = useProjects()
   const conversations = useConversations()
   const tabs = useOpenProjects()

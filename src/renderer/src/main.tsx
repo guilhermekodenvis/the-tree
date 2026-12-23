@@ -1,10 +1,19 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { setCatalog } from '../../shared/agents'
 import { App } from './App'
 import './design/index.css'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-)
+// Os menus de modelo usam a lista que o processo principal leu do Claude Code e do
+// Codex; sem ela (erro), fica a lista que veio com o app.
+window.api.agents
+  .catalog()
+  .then(setCatalog)
+  .catch(() => undefined)
+  .finally(() => {
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    )
+  })
