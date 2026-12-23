@@ -205,6 +205,8 @@ mudar uma regra destas, confirme com ele antes.
   automação), ao entrar ou sair de uma conta e a cada 5 min **com a janela à vista**;
   escondido na bandeja, não lê, e ao voltar lê na hora. Usa uma conversa já aberta; sem
   nenhuma, inicia o agente por um instante só para perguntar.
+- Limite atingido **sem hora de renovar** também leva o medidor a 100% na hora, sem hora ao
+  lado (não se sabe qual limite foi), até a próxima leitura da conta dizer o valor real.
 - **Limite atingido na conversa**: mesmo texto para as duas IAs, com a hora de renovar e
   "mande continuar". No Claude a hora vem do `rate_limit_event`; no Codex, de uma leitura
   na hora do erro (`usageLimitExceeded`). O resumo em tempo real, que é sempre do Claude,

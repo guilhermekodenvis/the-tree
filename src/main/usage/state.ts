@@ -11,6 +11,8 @@ const usages = new Map<AgentId, AgentUsage>(
 )
 /** Limite que uma conversa bateu: quando ele renova. */
 const reached = new Map<AgentId, number>()
+/** Contas que bateram num limite sem hora conhecida. Vale até a próxima leitura da conta. */
+const reachedUnknown = new Set<AgentId>()
 let notify: (list: AgentUsage[]) => void = () => undefined
 
 /** Os dois lados arredondam a hora de renovar de jeitos um pouco diferentes. */
@@ -22,6 +24,15 @@ export function onUsage(listener: (list: AgentUsage[]) => void): void {
 
 export function currentUsage(): AgentUsage[] {
   return [...usages.values()].map((usage) => {
+    if (reachedUnknown.has(usage.agent)) {
+      // Não se sabe qual limite acabou: sobe a janela que o medidor mostra, sem hora de
+      // renovar (a da leitura pode ser de outro limite).
+      const full = fullestWindow(usage.windows)
+      const windows = usage.windows.map((w) =>
+        w === full ? { ...w, percent: 100, resetsAt: null } : w
+      )
+      return { ...usage, windows }
+    }
     const limit = reached.get(usage.agent)
     if (limit === undefined) return usage
     // A conversa já parou no limite: a janela dele está cheia, mesmo que a conta ainda
@@ -37,6 +48,7 @@ export function currentUsage(): AgentUsage[] {
 
 /** Leitura nova; null = conta desconectada. */
 export function setUsage(agent: AgentId, windows: UsageWindow[] | null): void {
+  reachedUnknown.delete(agent)
   usages.set(agent, {
     agent,
     state: windows ? 'ok' : 'off',
@@ -56,8 +68,11 @@ export function failUsage(agent: AgentId): void {
 
 /** Uma conversa bateu no limite. */
 export function limitReached(agent: AgentId, resetsAt: number | null): void {
-  if (resetsAt === null) return
-  reached.set(agent, resetsAt)
+  if (resetsAt === null) reachedUnknown.add(agent)
+  else {
+    reachedUnknown.delete(agent)
+    reached.set(agent, resetsAt)
+  }
   notify(currentUsage())
 }
 
