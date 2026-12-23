@@ -67,7 +67,7 @@ export function setProjectActions(next: ProjectActions): void {
   actions = next
 }
 
-function need(): ProjectActions {
+export function need(): ProjectActions {
   if (!actions) throw new Error('O projeto não está disponível agora.')
   return actions
 }
@@ -133,7 +133,7 @@ async function skillIdsOf(projectId: string, value: unknown): Promise<string[] |
   })
 }
 
-function conversationOf(list: Conversation[], value: unknown): Conversation {
+export function conversationOf(list: Conversation[], value: unknown): Conversation {
   const text = str(value) ?? ''
   const found =
     list.find((c) => c.id === text) ??

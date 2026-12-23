@@ -34,7 +34,8 @@ import type {
   StoredDraft
 } from '../../shared/types'
 import type { AgentAdapter } from './adapter'
-import { SummaryService } from './summary'
+import { withAgentName } from './describe'
+import { SummaryService, summaryIsLate } from './summary'
 import { setWorking } from './working'
 import {
   flushActivity,
@@ -135,6 +136,20 @@ function withInstructions(message: string, instructions: string): string {
   return `${message}\n\nInstruções fixas desta conversa (valem para toda mensagem):\n${clean}`
 }
 
+/** Conversa como outro agente a lê: o resumo primeiro, as mensagens sob pedido. */
+export interface ConversationReading {
+  items: ChatItem[]
+  summary: {
+    text: string
+    updatedAt: number | null
+    /** Atualização automática ligada. */
+    auto: boolean
+    /** Houve resposta depois dele (ex.: a última atualização falhou). */
+    late: boolean
+  }
+  state: 'waiting' | 'working' | 'stopped'
+}
+
 export class AgentManager {
   private sessions = new Map<string, AgentSession>()
   /** Sessões em que você clicou em Parar: o fim delas não é novidade. */
@@ -224,6 +239,22 @@ export class AgentManager {
   /** Conversa de uma sessão ativa (null se a sessão não é de uma conversa, ex.: automação). */
   conversationOfSession(sessionId: string): string | null {
     return this.sessions.get(sessionId)?.conversationId ?? null
+  }
+
+  /** O que outro agente do projeto pode ler desta conversa (tools/talk.ts). */
+  async read(projectId: string, conversationId: string): Promise<ConversationReading> {
+    const record = await history.get(projectId, conversationId)
+    const session = [...this.sessions.values()].find((s) => s.conversationId === conversationId)
+    return {
+      items: record.items,
+      summary: {
+        text: record.summary?.text ?? '',
+        updatedAt: record.summary?.updatedAt ?? null,
+        auto: presetOf(record).autoSummary,
+        late: summaryIsLate(record)
+      },
+      state: (session && this.liveOf(session)) ?? 'stopped'
+    }
   }
 
   reorder(projectId: string, ids: string[]): Promise<void> {
@@ -457,7 +488,11 @@ export class AgentManager {
   }
 
   /** Evento da conversa: grava no histórico, manda para a tela e avisa o dono se for o caso. */
-  private record(session: AgentSession, event: AgentEvent): void {
+  private record(session: AgentSession, raw: AgentEvent): void {
+    const event =
+      raw.type === 'tool' && raw.name === 'Agentes'
+        ? { ...raw, detail: withAgentName(raw.detail, (v) => history.nameOf(session.projectId, v)) }
+        : raw
     const wasBusy = session.status === 'running' || session.status === 'waiting'
     history.update(session.projectId, session.conversationId, (current) =>
       event.type === 'resume-id'
@@ -532,10 +567,10 @@ export class AgentManager {
    * Sinal da conversa agora. "Aguardando você" vem dos cartões sem resposta: com dois
    * pedidos abertos, responder um não basta para ele sumir.
    */
-  private syncLive(session: AgentSession): void {
+  private liveOf(session: AgentSession): 'waiting' | 'working' | null {
     const record = history.cached(session.projectId, session.conversationId)
     const busy = session.status === 'running' || session.status === 'waiting'
-    if (!record || !busy || !this.sessions.has(session.id)) return setLive(session, null)
+    if (!record || !busy || !this.sessions.has(session.id)) return null
     const waiting = record.items.some(
       (item) =>
         (item.kind === 'question' && item.state === 'pending') ||
@@ -544,7 +579,11 @@ export class AgentManager {
           item.state === 'pending' &&
           (!record.bypass || item.ownerOnly === true))
     )
-    setLive(session, waiting ? 'waiting' : 'working')
+    return waiting ? 'waiting' : 'working'
+  }
+
+  private syncLive(session: AgentSession): void {
+    setLive(session, this.liveOf(session))
   }
 
   /** Avisa do que pede a sua atenção, se a conversa estiver fora da vista. */

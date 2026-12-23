@@ -23,6 +23,7 @@ import type { AddressInfo } from 'node:net'
 import { QUICK_PROJECT_ID, type ProjectToolGroup, type ToolConnectorId } from '../../shared/types'
 import { BOARD_TOOLS } from './board'
 import { PROJECT_TOOLS } from './project'
+import { TALK_TOOLS } from './talk'
 import * as browser from './browser'
 import * as maps from './maps'
 import * as web from './web'
@@ -357,6 +358,8 @@ function webTools(): ToolDef[] {
   ]
 }
 
+const ALL_TOOLS: ToolDef[] = [...TOOLS, ...BOARD_TOOLS, ...PROJECT_TOOLS, ...TALK_TOOLS]
+
 /**
  * Ferramentas que um agente deste projeto vê: conector ligado no app e liberado no
  * projeto. Atividades não tem o que ligar no app (o quadro é do projeto): vale se o
@@ -374,7 +377,7 @@ async function activeTools(projectId: string): Promise<ToolDef[]> {
       if (await projectSettings.allows(projectId, group)) on.add(group)
     }
   }
-  return [...TOOLS, ...BOARD_TOOLS, ...PROJECT_TOOLS].filter((tool) => on.has(tool.connector))
+  return ALL_TOOLS.filter((tool) => on.has(tool.connector))
 }
 
 const PROJECT_GROUPS: ProjectToolGroup[] = [
@@ -493,7 +496,7 @@ async function handle(
         (t) => t.name === name && inScope(t, scope)
       )
       if (!tool) {
-        const known = [...TOOLS, ...BOARD_TOOLS, ...PROJECT_TOOLS].find((t) => t.name === name)
+        const known = ALL_TOOLS.find((t) => t.name === name)
         const blocked = known && !(await projectSettings.allows(projectId, known.connector))
         return reply({
           content: [

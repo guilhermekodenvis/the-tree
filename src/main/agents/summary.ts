@@ -108,6 +108,19 @@ function prompt(record: ConversationRecord): string {
   ].join('\n')
 }
 
+const lastAnswer = (items: ChatItem[]): string | undefined =>
+  items.findLast((item) => item.kind === 'assistant')?.id
+
+/** Já houve resposta do agente depois do que o resumo conta. */
+export function summaryIsLate(record: ConversationRecord): boolean {
+  if (!record.summary) return true
+  const { covers, updatedAt } = record.summary
+  if (covers !== undefined) return covers !== lastAnswer(record.items)
+  // Resumos de antes da 0.1.7 não dizem o que contam: vale a data (gravar o próprio
+  // resumo também mexe na data da conversa, daí a folga).
+  return record.updatedAt > (updatedAt ?? 0) + 2000
+}
+
 /** Pede o resumo ao Claude, sem ferramentas. */
 async function ask(text: string): Promise<string> {
   const { query } = await import('@anthropic-ai/claude-agent-sdk')
@@ -213,7 +226,8 @@ export class SummaryService {
     await history.setSummary(projectId, conversationId, {
       text: clean,
       generated: record.summary?.generated ?? '',
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      ...(record.summary?.covers ? { covers: record.summary.covers } : {})
     })
     const summary = await this.get(projectId, conversationId)
     this.emit({ projectId, conversationId, summary })
@@ -258,7 +272,8 @@ export class SummaryService {
       await history.setSummary(projectId, conversationId, {
         text,
         generated: text,
-        updatedAt: Date.now()
+        updatedAt: Date.now(),
+        covers: lastAnswer(record.items)
       })
     } catch (err) {
       state.error = err instanceof Error ? err.message : String(err)

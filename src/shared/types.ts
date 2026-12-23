@@ -414,7 +414,13 @@ export interface ConversationRecord {
    * Resumo em tempo real. `generated` é o último texto que a IA escreveu: comparando
    * com `text`, a próxima atualização sabe o que você mudou à mão.
    */
-  summary?: { text: string; generated: string; updatedAt: number | null }
+  summary?: {
+    text: string
+    generated: string
+    updatedAt: number | null
+    /** Última resposta do agente que o texto já conta (id do item). Ausente nos antigos. */
+    covers?: string
+  }
   createdAt: number
   updatedAt: number
 }

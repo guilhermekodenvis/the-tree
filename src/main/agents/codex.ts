@@ -14,7 +14,7 @@ import type {
   JsonRpcProcess,
   RequestId
 } from './rpc'
-import { clip, shortPath, treeToolLabel } from './describe'
+import { clip, shortPath, treeToolDetail, treeToolLabel } from './describe'
 import { OWNER_WAIT_MS, TOOL_SERVER_NAME } from '../tools/server'
 import { limitText } from '../../shared/usage'
 import { readCodexUsage, type CodexRequest } from '../usage/codex'
@@ -137,7 +137,11 @@ function describeItem(
       }
     case 'mcpToolCall':
       if (item.server === TOOL_SERVER_NAME) {
-        return { name: treeToolLabel(item.tool ?? '') ?? 'The Tree', detail: (item.tool ?? '') + suffix }
+        const tool = item.tool ?? ''
+        return {
+          name: treeToolLabel(tool) ?? 'The Tree',
+          detail: treeToolDetail(tool, item.arguments) ?? tool + suffix
+        }
       }
       return {
         name: (item.server && mcpTitles.get(item.server)) ?? item.server ?? 'MCP',

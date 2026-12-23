@@ -146,6 +146,17 @@ mudar uma regra destas, confirme com ele antes.
   ponto na lista. A conversa pode não ter agente rodando, por isso a nota vai para a tela
   por `conversations:item`, não por `agents:event`. Apagar deixa a nota em quem apagou.
   Mudança feita pelo dono não gera nota.
+- **Um agente lê o outro** (T3, `tools/talk.ts`, chave `agents-talk`): `agent_summary`
+  primeiro; `agent_messages` traz as 20 mais recentes e as anteriores sob pedido
+  (`before`). O projeto vem do endereço de quem chama, nunca de um parâmetro; chats
+  rápidos e automações ficam de fora. Conteúdo de anexo (só o nome), resposta sensível
+  ("•••"), ferramentas usadas, notas e mensagem não enviada nunca vão. Ler não muda nada na
+  conversa lida e **não gera resumo novo** (gastaria limite). O resumo vai como está
+  guardado, em Markdown.
+  - Atrasado = houve resposta depois da que o resumo conta (`summary.covers`; nos antigos,
+    pela data). Aí vai junto a última resposta. Desligado ou vazio: as 3 últimas.
+  - Na conversa de quem leu: "Agentes · Leu o resumo de {agente}", com o nome atual mesmo
+    quando a IA usa o id (`withAgentName`).
 - Ferramenta bloqueada some da lista do agente; se ele chamar mesmo assim (conversa já
   aberta), recebe "Esta ferramenta está bloqueada neste projeto.".
 

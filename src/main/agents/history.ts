@@ -129,6 +129,13 @@ export function cached(projectId: string, conversationId: string): ConversationR
   return cache.get(projectId)?.conversations.find((c) => c.id === conversationId)
 }
 
+/** Nome atual da conversa, pelo id ou pelo próprio nome (como os agentes a citam). */
+export function nameOf(projectId: string, value: string): string | undefined {
+  const all = cache.get(projectId)?.conversations ?? []
+  const wanted = value.trim().toLowerCase()
+  return (all.find((c) => c.id === value) ?? all.find((c) => c.name.toLowerCase() === wanted))?.name
+}
+
 export async function get(projectId: string, conversationId: string): Promise<ConversationRecord> {
   const found = (await load(projectId)).conversations.find((c) => c.id === conversationId)
   if (!found) throw new Error('Esta conversa não existe mais.')

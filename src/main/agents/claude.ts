@@ -23,7 +23,7 @@ import type {
 } from '../../shared/types'
 import { attachmentsDir } from '../attachments/store'
 import { UNANSWERED, type AgentAdapter, type AgentTools, type ImageInput } from './adapter'
-import { clip, mcpToolLabel, shortPath, treeToolLabel } from './describe'
+import { clip, mcpToolLabel, shortPath, treeToolDetail, treeToolLabel } from './describe'
 import { claudeExecutable } from './engines'
 import { limitText } from '../../shared/usage'
 import { knownReset, limitReached } from '../usage/state'
@@ -236,7 +236,9 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
             sessionId,
             id: block.id,
             name: treeToolLabel(block.name) ?? mcp?.title ?? block.name,
-            detail: mcp ? `${mcp.tool} · ${detail}` : detail
+            detail: mcp
+              ? `${mcp.tool} · ${detail}`
+              : (treeToolDetail(block.name, block.input) ?? detail)
           })
         }
       }
