@@ -136,6 +136,19 @@ export function ChatView(props: Props) {
     return () => observer.disconnect()
   }, [])
 
+  // Clique num aviso do Windows desta conversa: mostra o fim, mesmo que você tivesse
+  // rolado para cima antes de sair.
+  useEffect(
+    () =>
+      window.api.activity.onOpen((target) => {
+        if (target.conversationId !== conversationId) return
+        stickToBottom.current = true
+        const list = listRef.current
+        if (list) list.scrollTop = list.scrollHeight
+      }),
+    [conversationId]
+  )
+
   const info = agentInfo(agent)
   const busy = starting || chat.status === 'running' || chat.status === 'waiting'
   const status = statusText(chat, starting)

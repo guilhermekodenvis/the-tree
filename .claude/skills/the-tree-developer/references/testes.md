@@ -95,6 +95,11 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   inspetor (`http://127.0.0.1:9233/json`) e rode
   `process.mainModule.require('electron').app.quit()`, que é o que o item do menu chama.
   Confira antes em `app.getPath('userData')` que é a instância de teste.
+- Para testar **avisos do Windows** sem mostrá-los na tela do dono, troque
+  `Notification.prototype.show` pelo inspetor (como acima) por uma função que guarda
+  `this.title` e `this.body`; `emit('click', {})` nele simula o clique. "Fora da vista"
+  depende do foco: troque `isFocused` da janela em vez de roubar o foco do dono, e emita
+  `browser-window-focus` no `app` para simular a volta.
 - Para testar horário perdido: agende para daqui a 2 min, encerre o app, espere passar
   2 min do horário e abra de novo; a execução deve aparecer como "missed".
 - O typecheck às vezes leva minutos; rode em segundo plano se precisar.

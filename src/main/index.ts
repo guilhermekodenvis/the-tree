@@ -169,6 +169,13 @@ async function start(): Promise<void> {
       note.on('click', () => void showWindow())
       note.show()
     },
+    notifyConversation(target, title, body) {
+      if (!Notification.isSupported()) return null
+      const note = new Notification({ title, body, icon: appIcon })
+      note.on('click', () => showWindow().webContents.send('conversations:open', target))
+      note.show()
+      return note
+    },
     inUse: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
     visible: () =>
       !!mainWindow &&

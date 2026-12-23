@@ -35,6 +35,7 @@ import * as web from './tools/web'
 import { refreshUsage, startUsage } from './usage/service'
 import { currentUsage } from './usage/state'
 import { activityList, setViewing, startActivity, windowFocused } from './agents/activity'
+import type { ConversationTarget } from './agents/activity'
 import { checkNow, installNow, updateState } from './updater'
 
 /** Envia um aviso para todas as janelas abertas. */
@@ -49,6 +50,12 @@ export function registerIpc(hooks: {
   notifyCard: RuleHooks['notify']
   /** Aviso do Windows sem destino (clicar só mostra o app). */
   notifyPlain(title: string, body: string): void
+  /** Aviso do Windows sobre uma conversa (clicar abre a conversa). */
+  notifyConversation(
+    target: ConversationTarget,
+    title: string,
+    body: string
+  ): { close(): void } | null
   /** A janela está à vista (nem escondida nem minimizada). */
   visible(): boolean
   /** A janela está em uso: na frente e com o foco. */
@@ -76,7 +83,7 @@ export function registerIpc(hooks: {
   void startActivity({
     changed: (list) => broadcast('activity:changed', list),
     inUse: hooks.inUse,
-    notify: () => null
+    notify: hooks.notifyConversation
   })
   app.on('browser-window-focus', windowFocused)
   ipcMain.handle('activity:list', () => activityList())

@@ -4,7 +4,7 @@
 // Em Projetos, os projetos abertos ficam em abas, como num navegador. Cada
 // projeto aberto continua montado mesmo fora da frente, para a árvore de
 // arquivos, o arquivo aberto e a conversa estarem como você deixou ao voltar.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { QUICK_PROJECT_ID, type Project } from '../../shared/types'
 import { setCatalog } from '../../shared/agents'
 import { useConversations } from './hooks/useConversations'
@@ -88,7 +88,26 @@ export function App() {
     [openTab, setTab]
   )
 
-  const { selectedOf } = conversations
+  // Clique num aviso sobre uma conversa: abre a conversa (a própria rola para o fim). Se
+  // ela não existe mais, fica a lista de agentes do projeto.
+  const { select, selectedOf } = conversations
+  const selectRef = useRef(select)
+  selectRef.current = select
+  useEffect(
+    () =>
+      window.api.activity.onOpen(({ projectId, conversationId }) => {
+        setPicking(false)
+        selectRef.current(projectId, conversationId)
+        if (projectId === QUICK_PROJECT_ID) {
+          setSection('quick')
+          return
+        }
+        setSection('projects')
+        openTab(projectId)
+        setTab(projectId, 'agents')
+      }),
+    [openTab, setTab]
+  )
 
   // Conversa que está na tela: o que ela tinha de novo passa a visto, e ela não gera
   // avisos do Windows enquanto você estiver nela.

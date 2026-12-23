@@ -69,7 +69,9 @@ const api: TreeApi = {
   activity: {
     list: () => ipcRenderer.invoke('activity:list'),
     onChange: (listener) => listen<ConversationActivity[]>('activity:changed', listener),
-    viewing: (conversationId) => ipcRenderer.invoke('activity:viewing', conversationId)
+    viewing: (conversationId) => ipcRenderer.invoke('activity:viewing', conversationId),
+    onOpen: (listener) =>
+      listen<{ projectId: string; conversationId: string }>('conversations:open', listener)
   },
   usage: {
     get: () => ipcRenderer.invoke('usage:get'),

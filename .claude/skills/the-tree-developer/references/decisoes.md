@@ -262,6 +262,14 @@ mudar uma regra destas, confirme com ele antes.
 - **Visto ou não visto** fica em `unseen.json`, à parte: no arquivo das conversas, a aba de
   um projeto teria de carregar o histórico inteiro dele ao abrir o app para mostrar um ponto;
   no `localStorage`, o processo principal (que decide e avisa) não o veria.
+- **Avisos do Windows das conversas** (v1.7): terminou, espera autorização, fez uma pergunta
+  ou parou com erro, **só com a conversa fora da vista** (outra tela, janela escondida ou
+  minimizada, outro programa em uso). Não avisam: pedido aprovado pelo bypass (só o fim),
+  Parar clicado pelo dono e o resumo automático. Um por conversa: o novo tira o anterior, e
+  abrir a conversa tira o dela. Clicar traz o app para a frente, na conversa e no fim dela;
+  se ela foi excluída, abre a lista de agentes do projeto. Texto de até 100 caracteres, sem
+  Markdown. Fechar a aba do projeto não para o agente nem os avisos. Sem som próprio nem
+  central de avisos.
 
 ## Chats rápidos
 

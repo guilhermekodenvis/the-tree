@@ -499,6 +499,8 @@ export interface TreeApi {
     onChange(listener: (list: ConversationActivity[]) => void): () => void
     /** A conversa que está na tela agora (null = outra tela): o que ela tinha de novo some. */
     viewing(conversationId: string | null): Promise<void>
+    /** Você clicou num aviso do Windows sobre uma conversa. */
+    onOpen(listener: (target: { projectId: string; conversationId: string }) => void): () => void
   }
   usage: {
     /** Quanto do limite de cada conta já foi usado (última leitura; não gasta limite). */
