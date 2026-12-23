@@ -5,6 +5,9 @@
 // Regras:
 // - Só o projeto da conversa que chama (nunca outro projeto); chats rápidos não têm.
 // - Cada grupo é liberado ou bloqueado na aba Configurações, como as outras ferramentas.
+// - Mudar a própria conversa é direto; mudar outra pede o dono (menos o CEO); apagar outra
+//   pede sempre. O bypass não aprova esses cartões. Toda mudança deixa uma nota na conversa
+//   mudada. Agentes de automação não mudam nem apagam ninguém.
 // - O agente não liga o bypass de nenhuma conversa (aprovar tudo sozinho é decisão do
 //   dono), não marca nem desmarca o CEO do projeto e não apaga a própria conversa.
 // - O agente bloqueia ferramentas, nunca libera; na chave "Configurações" ele não mexe.
@@ -32,8 +35,10 @@ import {
 import type {
   AgentId,
   AgentSettings,
+  ChatItem,
   Conversation,
   ConversationPreset,
+  NoteChange,
   ProjectChange,
   ProjectToolKey
 } from '../../shared/types'
@@ -159,27 +164,150 @@ async function viewAgents(projectId: string, caller: Caller) {
   }))
 }
 
-/** Aplica nome, modelo/esforço e ajustes fixos que vieram na ferramenta. */
-async function applyAgentChanges(
+/** O que a ferramenta pediu, já conferido (nada é mudado se algo não valer). */
+interface WantedChanges {
+  name?: string
+  settings: Partial<AgentSettings>
+  preset: Partial<ConversationPreset>
+}
+
+async function wantedOf(
   projectId: string,
-  conversation: Conversation,
+  agent: AgentId,
   args: Record<string, unknown>
-): Promise<void> {
-  const { agents } = need()
+): Promise<WantedChanges> {
   const name = str(args.name)
-  if (name) await agents.rename(projectId, conversation.id, clip(name, 80))
-  const settings: Partial<AgentSettings> = {}
-  const model = choiceOf(conversation.agent, 'models', args.model)
-  const effort = choiceOf(conversation.agent, 'efforts', args.effort)
-  if (model) settings.model = model
-  if (effort) settings.effort = effort
-  if (model || effort) await agents.setSettings(projectId, conversation.id, settings)
-  const preset: Partial<ConversationPreset> = {}
+  const model = choiceOf(agent, 'models', args.model)
+  const effort = choiceOf(agent, 'efforts', args.effort)
   const skillIds = await skillIdsOf(projectId, args.skills)
-  if (skillIds) preset.skills = skillIds
-  if (typeof args.instructions === 'string') preset.instructions = args.instructions
-  if (typeof args.auto_summary === 'boolean') preset.autoSummary = args.auto_summary
-  if (Object.keys(preset).length > 0) await agents.setPreset(projectId, conversation.id, preset)
+  return {
+    ...(name ? { name: clip(name.replace(/\s+/g, ' '), 79) } : {}),
+    settings: { ...(model ? { model } : {}), ...(effort ? { effort } : {}) },
+    preset: {
+      ...(skillIds ? { skills: [...new Set(skillIds)].slice(0, 20) } : {}),
+      ...(typeof args.instructions === 'string'
+        ? { instructions: args.instructions.slice(0, 10_000) }
+        : {}),
+      ...(typeof args.auto_summary === 'boolean' ? { autoSummary: args.auto_summary } : {})
+    }
+  }
+}
+
+/** Uma mudança de verdade (o valor novo é outro), com os textos da nota. */
+interface AgentChange extends NoteChange {
+  /** "as instruções fixas", para "{agente} mudou ...". */
+  what: string
+  /** "as próprias instruções fixas", quando o agente muda a si mesmo. */
+  own: string
+  /** Frase inteira quando é a única mudança; sem ela, a frase leva a data. */
+  alone?: string
+}
+
+/** O que muda de fato na conversa, comparado com o que ela tem agora. */
+async function changesOf(
+  projectId: string,
+  now: Conversation,
+  wanted: WantedChanges
+): Promise<{ changes: AgentChange[]; next: Parameters<AgentManager['change']>[2] }> {
+  const changes: AgentChange[] = []
+  const next: Parameters<AgentManager['change']>[2] = {}
+  if (wanted.name && wanted.name !== now.name) {
+    next.name = wanted.name
+    changes.push({
+      label: 'Nome',
+      before: now.name,
+      after: wanted.name,
+      what: 'o nome',
+      own: 'o próprio nome',
+      alone: `mudou o nome de "${now.name}" para "${wanted.name}".`
+    })
+  }
+  const settings = resolveSettings(now.agent, { ...now.settings, ...wanted.settings })
+  if (settings.model !== now.settings.model || settings.effort !== now.settings.effort) {
+    next.settings = settings
+    const text = (s: AgentSettings): string =>
+      `${labelOf(now.agent, 'models', s.model)}, esforço ${labelOf(now.agent, 'efforts', s.effort)}`
+    const model = settings.model !== now.settings.model
+    changes.push({
+      label: 'Modelo',
+      before: text(now.settings),
+      after: text(settings),
+      what: model ? 'o modelo' : 'o esforço',
+      own: model ? 'o próprio modelo' : 'o próprio esforço',
+      alone: `mudou o modelo para ${text(settings)}.`
+    })
+  }
+  const preset = { ...now.preset, ...wanted.preset }
+  if (preset.instructions !== now.preset.instructions) {
+    changes.push({
+      label: 'Instruções fixas',
+      before: now.preset.instructions,
+      after: preset.instructions,
+      what: 'as instruções fixas',
+      own: 'as próprias instruções fixas'
+    })
+  }
+  if (preset.skills.join('\n') !== now.preset.skills.join('\n')) {
+    const names = new Map((await skills.available(projectId)).map((s) => [s.id, s.name]))
+    const text = (ids: string[]): string => ids.map((id) => names.get(id) ?? id).join('\n')
+    changes.push({
+      label: 'Skills fixas',
+      before: text(now.preset.skills),
+      after: text(preset.skills),
+      what: 'as skills fixas',
+      own: 'as próprias skills fixas'
+    })
+  }
+  if (preset.autoSummary !== now.preset.autoSummary) {
+    const text = (on: boolean): string => (on ? 'Ligado' : 'Desligado')
+    changes.push({
+      label: 'Resumo automático',
+      before: text(now.preset.autoSummary),
+      after: text(preset.autoSummary),
+      what: 'o resumo automático',
+      own: 'o próprio resumo automático',
+      alone: `${preset.autoSummary ? 'ligou' : 'desligou'} o resumo automático.`
+    })
+  }
+  if (changes.some((c) => !['Nome', 'Modelo'].includes(c.label))) next.preset = preset
+  return { changes, next }
+}
+
+/** A nota que fica na conversa mudada. Mudanças feitas juntas viram uma nota só. */
+function noteOf(author: string, own: boolean, changes: AgentChange[]): ChatItem {
+  const list = new Intl.ListFormat('pt-BR').format(changes.map((c) => (own ? c.own : c.what)))
+  const only = changes.length === 1 && !own ? changes[0].alone : undefined
+  const text = `${own ? 'Este agente' : author} ${only ?? `mudou ${list} em ${formatDateTime(Date.now())}.`}`
+  return {
+    kind: 'note',
+    id: randomUUID(),
+    text,
+    changes: changes.map(({ label, before, after }) => ({ label, before, after }))
+  }
+}
+
+/** Conversa de quem chama. Passos de automação não são uma conversa: não mexem em agentes. */
+function selfOf(list: Conversation[], caller: Caller): Conversation {
+  const id = need().agents.conversationOfSession(caller.owner)
+  const self = list.find((c) => c.id === id)
+  if (!self) throw new Error('Em automações não dá para mudar nem apagar agentes.')
+  return self
+}
+
+/** Cartão na conversa de quem pediu; só segue se o dono permitir (o bypass não aprova). */
+async function askOwner(
+  caller: Caller,
+  title: string,
+  detail: string,
+  signal: AbortSignal
+): Promise<void> {
+  const answer = await need().agents.askOwner(caller.owner, title, detail, signal)
+  if (answer === 'denied') {
+    throw new Error('O dono negou este pedido. Nada mudou. Não tente de novo sem ele pedir.')
+  }
+  if (answer === 'cancelled') {
+    throw new Error('O pedido foi cancelado antes de o dono responder. Nada mudou.')
+  }
 }
 
 /** Marca do dono: um agente que tente mudá-la fica sabendo que não pode, em vez de nada. */
@@ -250,11 +378,10 @@ const AGENT_TOOLS: ToolDef[] = [
       refuseCeo(args)
       const agent = agentIdOf(args.agent)
       // Confere modelo, esforço e skills antes de criar, para não sobrar conversa pela metade.
-      choiceOf(agent, 'models', args.model)
-      choiceOf(agent, 'efforts', args.effort)
-      await skillIdsOf(caller.projectId, args.skills)
+      const wanted = await wantedOf(caller.projectId, agent, args)
       const conversation = await agents.create(caller.projectId, agent)
-      await applyAgentChanges(caller.projectId, conversation, args)
+      const { next } = await changesOf(caller.projectId, conversation, wanted)
+      await agents.change(caller.projectId, conversation.id, next)
       changed(caller.projectId, 'agents')
       const created = (await viewAgents(caller.projectId, caller)).find(
         (c) => c.id === conversation.id
@@ -266,7 +393,7 @@ const AGENT_TOOLS: ToolDef[] = [
     connector: 'agents',
     name: 'agent_update',
     description:
-      'Muda um agente do projeto (pelo id ou nome): nome, modelo, esforço, instruções fixas, skills fixas e resumo automático. Só o que vier muda. O bypass e o CEO do projeto só o dono muda.',
+      'Muda um agente do projeto (pelo id ou nome): nome, modelo, esforço, instruções fixas, skills fixas e resumo automático. Só o que vier muda. Mudar outro agente pode pedir a autorização do dono: a resposta só vem depois que ele decidir. O bypass e o CEO do projeto só o dono muda.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -275,19 +402,37 @@ const AGENT_TOOLS: ToolDef[] = [
       },
       required: ['agent_id']
     },
-    async run(args, caller) {
+    waits: true,
+    async run(args, caller, signal) {
       const { agents, changed } = need()
+      const { projectId } = caller
       refuseCeo(args)
       if ('bypass' in args) {
         throw new Error('Em conversas que já existem, o bypass só o dono liga.')
       }
-      const conversation = conversationOf(await agents.list(caller.projectId), args.agent_id)
-      await applyAgentChanges(caller.projectId, conversation, args)
-      changed(caller.projectId, 'agents')
+      const list = await agents.list(projectId)
+      const self = selfOf(list, caller)
+      const target = conversationOf(list, args.agent_id)
+      const own = target.id === self.id
+      const wanted = await wantedOf(projectId, target.agent, args)
+      let { changes, next } = await changesOf(projectId, target, wanted)
+      if (changes.length > 0 && !own && !self.ceo) {
+        const detail = changes
+          .map((c) => `${c.label}\nAntes: ${c.before || 'Nenhuma'}\nDepois: ${c.after || 'Nenhuma'}`)
+          .join('\n\n')
+        await askOwner(caller, `${self.name} quer mudar ${target.name}`, detail, signal)
+        // O dono pode ter demorado: compara com o que a conversa tem agora.
+        const now = (await agents.list(projectId)).find((c) => c.id === target.id)
+        if (!now) throw new Error('Esta conversa não existe mais.')
+        ;({ changes, next } = await changesOf(projectId, now, wanted))
+      }
+      if (changes.length > 0) {
+        await agents.change(projectId, target.id, next, noteOf(self.name, own, changes))
+        changed(projectId, 'agents')
+      }
       return json({
-        atualizado: (await viewAgents(caller.projectId, caller)).find(
-          (c) => c.id === conversation.id
-        )
+        ...(changes.length === 0 ? { aviso: 'Nada mudou: o agente já estava assim.' } : {}),
+        atualizado: (await viewAgents(projectId, caller)).find((c) => c.id === target.id)
       })
     }
   },
@@ -295,21 +440,39 @@ const AGENT_TOOLS: ToolDef[] = [
     connector: 'agents',
     name: 'agent_delete',
     description:
-      'Apaga um agente (conversa) do projeto e o histórico dele. Não dá para desfazer; não apaga a sua própria conversa.',
+      'Apaga um agente (conversa) do projeto e o histórico dele. Não dá para desfazer; não apaga a sua própria conversa. Sempre pede a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: {
       type: 'object',
       properties: { agent_id: { type: 'string', description: 'Id ou nome do agente.' } },
       required: ['agent_id']
     },
-    async run(args, caller) {
+    waits: true,
+    async run(args, caller, signal) {
       const { agents, changed } = need()
-      const conversation = conversationOf(await agents.list(caller.projectId), args.agent_id)
-      if (conversation.id === agents.conversationOfSession(caller.owner)) {
+      const { projectId } = caller
+      const list = await agents.list(projectId)
+      const self = selfOf(list, caller)
+      const target = conversationOf(list, args.agent_id)
+      if (target.id === self.id) {
         throw new Error('Esta é a sua própria conversa: só o dono pode apagá-la.')
       }
-      await agents.remove(caller.projectId, conversation.id)
-      changed(caller.projectId, 'agents')
-      return json({ apagado: conversation.name })
+      // Sempre pede, até para o CEO: o histórico se perde e não dá para desfazer.
+      await askOwner(
+        caller,
+        `${self.name} quer apagar ${target.name}`,
+        'O histórico e o texto não enviado desta conversa serão apagados. Não dá para desfazer.',
+        signal
+      )
+      const now = (await agents.list(projectId)).find((c) => c.id === target.id)
+      if (!now) throw new Error('Esta conversa não existe mais.')
+      await agents.remove(projectId, now.id)
+      await agents.addNote(
+        projectId,
+        self.id,
+        `${now.name} foi apagado em ${formatDateTime(Date.now())}, com a sua autorização.`
+      )
+      changed(projectId, 'agents')
+      return json({ apagado: now.name })
     }
   }
 ]

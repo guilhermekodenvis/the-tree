@@ -7,6 +7,7 @@
 // de novo e retoma de onde parou.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  addItem,
   addUnsent,
   applyEvent,
   removeUnsent,
@@ -145,6 +146,18 @@ export function useConversations(): ConversationsState {
     })
   }, [])
 
+  // Notas que o app põe na conversa (ela pode nem ter sessão). Se o histórico ainda não
+  // foi carregado, a nota já vem nele.
+  useEffect(() => {
+    return window.api.conversations.onItem(({ conversationId, item }) => {
+      setChats((prev) => {
+        const chat = prev[conversationId]
+        if (!chat?.loaded) return prev
+        return { ...prev, [conversationId]: { ...chat, items: addItem(chat.items, item) } }
+      })
+    })
+  }, [])
+
   const refreshList = useCallback(async (projectId: string) => {
     const list = await window.api.conversations.list(projectId)
     setLists((prev) => ({ ...prev, [projectId]: list }))
@@ -156,8 +169,11 @@ export function useConversations(): ConversationsState {
   useEffect(() => {
     return window.api.projects.onChanged(({ projectId, area }) => {
       if (area !== 'agents' || !requestedLists.current.has(projectId)) return
+      const before = (listsRef.current[projectId] ?? []).map((c) => c.id)
       refreshList(projectId)
         .then((list) => {
+          // O texto não enviado de uma conversa apagada vai junto, como na tela.
+          for (const id of before) if (!list.some((c) => c.id === id)) forgetDraft(id)
           setSelected((prev) =>
             prev[projectId] && !list.some((c) => c.id === prev[projectId])
               ? list[0]

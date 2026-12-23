@@ -73,6 +73,11 @@ export function setUndelivered(items: ChatItem[], id?: string): ChatItem[] {
   )
 }
 
+/** Item criado pelo app (o main avisa a tela com o mesmo id): entra no fim, uma vez só. */
+export function addItem(items: ChatItem[], item: ChatItem): ChatItem[] {
+  return items.some((i) => i.id === item.id) ? items : [...items, item]
+}
+
 export function setPermission(
   items: ChatItem[],
   requestId: string,
@@ -110,10 +115,12 @@ export function setQuestion(
 export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
   switch (event.type) {
     case 'text': {
-      const last = items.at(-1)
-      // Pedaços do mesmo bloco de texto se juntam no último balão.
-      if (last?.kind === 'assistant' && last.id === event.key) {
-        return [...items.slice(0, -1), { ...last, text: last.text + event.text }]
+      // Pedaços do mesmo bloco de texto se juntam no mesmo balão, mesmo que uma nota do
+      // app tenha entrado no meio (ver addItem).
+      const index = items.findLastIndex((i) => i.kind === 'assistant' && i.id === event.key)
+      const bubble = items[index]
+      if (bubble?.kind === 'assistant') {
+        return items.with(index, { ...bubble, text: bubble.text + event.text })
       }
       return [...items, { kind: 'assistant', id: event.key, text: event.text }]
     }
@@ -132,7 +139,8 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
           id: event.requestId,
           title: event.title,
           detail: event.detail,
-          state: 'pending'
+          state: 'pending',
+          ...(event.ownerOnly ? { ownerOnly: true as const } : {})
         }
       ]
     case 'permission-cancelled':

@@ -8,6 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isKnownAgent, resolveSettings } from '../../shared/agents'
 import {
+  addItem,
   addUnsent,
   applyEvent,
   removeUnsent,
@@ -54,6 +55,15 @@ import { releaseCaller } from '../tools/server'
 import { withSkills } from '../skills/prompt'
 import * as skillStore from '../skills/store'
 import { attachmentExists, cleanAttachments, isAttachment } from '../attachments/store'
+
+/** Resposta do dono a um pedido do app. 'cancelled': o pedido caiu antes de ele responder. */
+export type OwnerAnswer = 'allowed' | 'denied' | 'cancelled'
+
+/** Um pedido do app esperando o dono (ver askOwner). */
+interface OwnerAsk {
+  sessionId: string
+  settle(answer: OwnerAnswer): void
+}
 
 /** Pasta onde os agentes dos chats rápidos trabalham (não há projeto). */
 async function quickFolder(): Promise<string> {
@@ -129,6 +139,8 @@ export class AgentManager {
   private sessions = new Map<string, AgentSession>()
   /** Sessões em que você clicou em Parar: o fim delas não é novidade. */
   private interrupted = new Set<string>()
+  /** Pedidos do app que só o dono responde, pelo id do pedido (ver askOwner). */
+  private asks = new Map<string, OwnerAsk>()
   /** Resumo em tempo real de cada conversa. */
   readonly summaries: SummaryService
 
@@ -136,7 +148,8 @@ export class AgentManager {
 
   constructor(
     emit: (event: AgentEvent) => void,
-    onSummary: ConstructorParameters<typeof SummaryService>[0]
+    onSummary: ConstructorParameters<typeof SummaryService>[0],
+    private readonly onItem: (added: { conversationId: string; item: ChatItem }) => void
   ) {
     this.emit = (event) => {
       const session = this.sessions.get(event.sessionId)
@@ -224,7 +237,9 @@ export class AgentManager {
     const session = [...this.sessions.values()].find((s) => s.conversationId === conversationId)
     const pending = history
       .cached(projectId, conversationId)
-      ?.items.filter((item) => item.kind === 'permission' && item.state === 'pending')
+      ?.items.filter(
+        (item) => item.kind === 'permission' && item.state === 'pending' && !item.ownerOnly
+      )
     if (!session || !pending) return
     for (const item of pending) this.autoApprove(session, item.id)
   }
@@ -250,6 +265,35 @@ export class AgentManager {
     const session = [...this.sessions.values()].find((s) => s.conversationId === conversationId)
     if (session) await adapters[session.agent].configure(session.id, settings)
     return settings
+  }
+
+  /**
+   * Mudanças pedidas por um agente (ferramenta agent_update), com a nota que as conta, de
+   * uma vez só: ou entra tudo, ou nada muda e não há nota. Os valores já vêm conferidos.
+   */
+  async change(
+    projectId: string,
+    conversationId: string,
+    change: { name?: string; settings?: AgentSettings; preset?: ConversationPreset },
+    note?: ChatItem
+  ): Promise<void> {
+    await history.get(projectId, conversationId)
+    const session = [...this.sessions.values()].find((s) => s.conversationId === conversationId)
+    // Primeiro o agente que está rodando: se ele recusar, nada foi gravado.
+    if (change.settings && session) {
+      await adapters[session.agent].configure(session.id, change.settings)
+    }
+    history.update(projectId, conversationId, (c) => ({
+      ...c,
+      ...change,
+      items: note ? addItem(c.items, note) : c.items
+    }))
+    if (note) this.onItem({ conversationId, item: note })
+  }
+
+  /** Põe uma nota do app na conversa (com ou sem agente rodando). */
+  async addNote(projectId: string, conversationId: string, text: string): Promise<void> {
+    await this.change(projectId, conversationId, {}, { kind: 'note', id: randomUUID(), text })
   }
 
   /** Encerra e apaga todas as conversas do projeto. */
@@ -371,14 +415,11 @@ export class AgentManager {
           ? drafts.questionNow(projectId, conversationId, raw.requestId)
           : undefined
       const event = partial ? { ...raw, partial } : raw
-      const wasBusy = session.status === 'running' || session.status === 'waiting'
-      history.update(projectId, conversationId, (current) =>
-        event.type === 'resume-id'
-          ? { ...current, resumeId: event.resumeId }
-          : { ...current, items: applyEvent(current.items, event) }
-      )
-      this.emit(event)
-      this.announce(session, event, wasBusy)
+      // O turno acabou sem esperar a resposta do dono: o pedido não vale mais.
+      if (event.type === 'status' && (event.status === 'idle' || event.status === 'error')) {
+        this.cancelAsks(session.id)
+      }
+      this.record(session, event)
       // Bypass ligado: aprova na hora. Fica para depois do evento para o adaptador
       // já ter registrado o pedido e a tela já ter o cartão para marcar.
       if (event.type === 'permission' && history.cached(projectId, conversationId)?.bypass) {
@@ -415,6 +456,76 @@ export class AgentManager {
     return session
   }
 
+  /** Evento da conversa: grava no histórico, manda para a tela e avisa o dono se for o caso. */
+  private record(session: AgentSession, event: AgentEvent): void {
+    const wasBusy = session.status === 'running' || session.status === 'waiting'
+    history.update(session.projectId, session.conversationId, (current) =>
+      event.type === 'resume-id'
+        ? { ...current, resumeId: event.resumeId }
+        : { ...current, items: applyEvent(current.items, event) }
+    )
+    this.emit(event)
+    this.announce(session, event, wasBusy)
+  }
+
+  // ---- Pedidos que só o dono responde -------------------------------------------
+
+  /**
+   * Cartão "Permitir ou Negar" que é do app, não do agente (mudar ou apagar outro agente).
+   * O bypass NÃO o aprova, e não há caminho para isso: o pedido vive aqui, fora do
+   * adaptador (que é quem o bypass responde), e só `respond`, chamado pela tela, o resolve.
+   * Cai (cancelled) se a conversa for parada, se o turno acabar ou se `signal` abortar
+   * (o agente desistiu de esperar).
+   */
+  askOwner(
+    sessionId: string,
+    title: string,
+    detail: string,
+    signal?: AbortSignal
+  ): Promise<OwnerAnswer> {
+    const session = this.sessionOf(sessionId)
+    if (signal?.aborted) return Promise.resolve('cancelled')
+    const requestId = randomUUID()
+    return new Promise((resolve) => {
+      const onAbort = (): void => {
+        settle('cancelled')
+        this.resume(session)
+      }
+      const settle = (answer: OwnerAnswer): void => {
+        if (!this.asks.delete(requestId)) return
+        signal?.removeEventListener('abort', onAbort)
+        if (answer === 'cancelled') {
+          this.record(session, { type: 'permission-cancelled', sessionId, requestId })
+        }
+        resolve(answer)
+      }
+      this.asks.set(requestId, { sessionId, settle })
+      signal?.addEventListener('abort', onAbort, { once: true })
+      this.record(session, {
+        type: 'permission',
+        sessionId,
+        requestId,
+        title,
+        detail,
+        ownerOnly: true
+      })
+      this.record(session, { type: 'status', sessionId, status: 'waiting' })
+    })
+  }
+
+  /** O agente volta a trabalhar depois de um pedido do app (se não parou nesse meio tempo). */
+  private resume(session: AgentSession): void {
+    if (!this.sessions.has(session.id) || session.status !== 'waiting') return
+    if ([...this.asks.values()].some((ask) => ask.sessionId === session.id)) return
+    this.record(session, { type: 'status', sessionId: session.id, status: 'running' })
+  }
+
+  private cancelAsks(sessionId: string): void {
+    for (const ask of [...this.asks.values()]) {
+      if (ask.sessionId === sessionId) ask.settle('cancelled')
+    }
+  }
+
   // ---- Sinais e avisos --------------------------------------------------------
 
   /**
@@ -428,8 +539,10 @@ export class AgentManager {
     const waiting = record.items.some(
       (item) =>
         (item.kind === 'question' && item.state === 'pending') ||
-        // Com bypass, o pedido é aprovado sozinho logo em seguida.
-        (item.kind === 'permission' && item.state === 'pending' && !record.bypass)
+        // Com bypass, o pedido é aprovado sozinho logo em seguida (menos os que são do dono).
+        (item.kind === 'permission' &&
+          item.state === 'pending' &&
+          (!record.bypass || item.ownerOnly === true))
     )
     setLive(session, waiting ? 'waiting' : 'working')
   }
@@ -439,7 +552,7 @@ export class AgentManager {
     if (!this.sessions.has(session.id)) return
     const record = history.cached(session.projectId, session.conversationId)
     if (!record) return
-    if (event.type === 'permission' && !record.bypass) {
+    if (event.type === 'permission' && (!record.bypass || event.ownerOnly)) {
       void this.tell(session, null, 'espera a sua autorização', event.title)
     }
     if (event.type === 'question') {
@@ -591,12 +704,17 @@ export class AgentManager {
 
   async respond(sessionId: string, requestId: string, allow: boolean): Promise<void> {
     const session = this.sessionOf(sessionId)
-    await adapters[session.agent].respond(sessionId, requestId, allow)
+    const ask = this.asks.get(requestId)
+    const own = ask?.sessionId === sessionId ? ask : undefined
+    if (!own) await adapters[session.agent].respond(sessionId, requestId, allow)
     history.update(session.projectId, session.conversationId, (c) => ({
       ...c,
       items: setPermission(c.items, requestId, allow ? 'allowed' : 'denied')
     }))
     this.syncLive(session)
+    if (!own) return
+    own.settle(allow ? 'allowed' : 'denied')
+    this.resume(session)
   }
 
   /**
@@ -632,12 +750,14 @@ export class AgentManager {
     if (session.status === 'running' || session.status === 'waiting') {
       this.interrupted.add(sessionId)
     }
+    this.cancelAsks(sessionId)
     await adapters[session.agent].interrupt(sessionId)
   }
 
   async stop(sessionId: string): Promise<void> {
     const session = this.sessions.get(sessionId)
     if (!session) return
+    this.cancelAsks(sessionId)
     this.sessions.delete(sessionId)
     this.interrupted.delete(sessionId)
     setWorking(sessionId, false)

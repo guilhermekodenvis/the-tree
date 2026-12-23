@@ -7,6 +7,7 @@ import type {
   Attachment,
   ChatItem,
   ConversationPreset,
+  NoteChange,
   PickedSkill,
   QuestionAnswers,
   SessionStatus,
@@ -372,6 +373,42 @@ function UnsentActions({
 }
 
 /** Um item da conversa (também usado no histórico das automações). */
+const showWhole = (el: HTMLElement | null): void => el?.scrollIntoView({ block: 'nearest' })
+
+/** Nota de uma mudança feita por um agente, com o antes e o depois ali mesmo. */
+function ChangeNote({ text, changes }: { text: string; changes: NoteChange[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <p className="chat__note">
+        {text}{' '}
+        <button
+          type="button"
+          className="link"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? 'Esconder' : 'Ver o que mudou'}
+        </button>
+      </p>
+      {open && (
+        // No fim da conversa, abriria escondido embaixo da caixa de mensagem.
+        <div className="chat__changes" ref={showWhole}>
+          {changes.map((change) => (
+            <div key={change.label} className="chat__change">
+              <span className="settings-row__name">{change.label}</span>
+              <span className="text-caption">Antes</span>
+              <pre className="permission__detail">{change.before || 'Nenhuma'}</pre>
+              <span className="text-caption">Depois</span>
+              <pre className="permission__detail">{change.after || 'Nenhuma'}</pre>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 export function ChatItemView({
   item,
   conversation,
@@ -429,7 +466,11 @@ export function ChatItemView({
         </div>
       )
     case 'note':
-      return <p className="chat__note">{item.text}</p>
+      return item.changes?.length ? (
+        <ChangeNote text={item.text} changes={item.changes} />
+      ) : (
+        <p className="chat__note">{item.text}</p>
+      )
     case 'error':
       return (
         <p className="notice" role="alert">

@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AccountId,
   AgentEvent,
+  ChatItem,
   ConversationSummary,
   FilesChanged,
   ProjectChange,
@@ -175,6 +176,8 @@ const api: TreeApi = {
     removeAll: (projectId) => ipcRenderer.invoke('conversations:removeAll', projectId),
     setPreset: (projectId, conversationId, preset) =>
       ipcRenderer.invoke('conversations:setPreset', projectId, conversationId, preset),
+    onItem: (listener) =>
+      listen<{ conversationId: string; item: ChatItem }>('conversations:item', listener),
     getSummary: (projectId, conversationId) =>
       ipcRenderer.invoke('conversations:getSummary', projectId, conversationId),
     setSummary: (projectId, conversationId, value) =>

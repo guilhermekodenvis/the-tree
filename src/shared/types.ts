@@ -306,7 +306,15 @@ export type AgentEvent =
   /** O agente usou uma ferramenta (ler arquivo, rodar comando...). O mesmo id atualiza a linha. */
   | { type: 'tool'; sessionId: string; id: string; name: string; detail: string }
   /** O agente pede autorização para uma ação; responda com agents.respond. */
-  | { type: 'permission'; sessionId: string; requestId: string; title: string; detail: string }
+  | {
+      type: 'permission'
+      sessionId: string
+      requestId: string
+      title: string
+      detail: string
+      /** Só o dono responde: o bypass da conversa não aprova (ver AgentManager.askOwner). */
+      ownerOnly?: true
+    }
   /**
    * Um pedido de autorização (ou uma pergunta) deixou de valer sem resposta (ex.: o
    * turno foi cancelado). `partial`: o que já estava preenchido na pergunta.
@@ -356,7 +364,15 @@ export type ChatItem =
     }
   | { kind: 'assistant'; id: string; text: string }
   | { kind: 'tool'; id: string; name: string; detail: string }
-  | { kind: 'permission'; id: string; title: string; detail: string; state: PermissionState }
+  | {
+      kind: 'permission'
+      id: string
+      title: string
+      detail: string
+      state: PermissionState
+      /** Só o dono responde: o bypass não aprova. */
+      ownerOnly?: true
+    }
   /** Pergunta com opções. `answers` guarda o que você respondeu (sensíveis viram •••). */
   | {
       kind: 'question'
@@ -367,8 +383,16 @@ export type ChatItem =
       /** Cancelada antes da resposta: o que estava preenchido, para você poder copiar. */
       partial?: QuestionPartial
     }
-  | { kind: 'note'; id: string; text: string }
+  /** Aviso neutro. `changes`: o que um agente mudou na conversa ("Ver o que mudou"). */
+  | { kind: 'note'; id: string; text: string; changes?: NoteChange[] }
   | { kind: 'error'; id: string; text: string }
+
+/** Um campo que mudou, como o dono lê. Vazio = "Nenhuma". */
+export interface NoteChange {
+  label: string
+  before: string
+  after: string
+}
 
 /** Conversa como fica salva no disco. */
 export interface ConversationRecord {
@@ -680,6 +704,11 @@ export interface TreeApi {
       conversationId: string,
       preset: Partial<ConversationPreset>
     ): Promise<ConversationPreset>
+    /**
+     * O app pôs um item na conversa sem ser pela sessão dela (ex.: a nota de que outro
+     * agente mudou as instruções). A conversa pode nem ter agente rodando.
+     */
+    onItem(listener: (added: { conversationId: string; item: ChatItem }) => void): () => void
     /** Resumo em tempo real da conversa. */
     getSummary(projectId: string, conversationId: string): Promise<ConversationSummary>
     /** Grava o resumo editado por você (a próxima atualização da IA mantém as suas mudanças). */

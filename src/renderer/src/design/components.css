@@ -555,6 +555,19 @@
   line-height: var(--leading-caption);
 }
 
+/* O antes e o depois de uma mudança feita por um agente. */
+.chat__changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.chat__change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 /* ---- Markdown (respostas dos agentes) --------------------------------------- */
 .markdown {
   min-width: 0;

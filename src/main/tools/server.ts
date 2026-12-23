@@ -66,7 +66,10 @@ export interface ToolDef {
   name: string
   description: string
   inputSchema: Record<string, unknown>
-  run(args: Record<string, unknown>, caller: Caller): Promise<Content[]>
+  /** Pode ficar esperando o dono responder um cartão (minutos ou horas). */
+  waits?: true
+  /** `signal`: o agente desistiu de esperar a resposta. */
+  run(args: Record<string, unknown>, caller: Caller, signal: AbortSignal): Promise<Content[]>
 }
 
 const json = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
@@ -402,6 +405,12 @@ const GROUP_NAMES: Record<ToolGroup, string> = {
   settings: 'Configurações do projeto'
 }
 
+/**
+ * Quanto um agente espera por uma ferramenta do app: um dia, porque a resposta pode
+ * depender de o dono clicar num cartão. Os padrões dos dois agentes desistem em minutos.
+ */
+export const OWNER_WAIT_MS = 24 * 60 * 60 * 1000
+
 /** Qual dos dois servidores: o do app ('tree') ou o do Navegador com login ('web'). */
 type Scope = 'tree' | 'web'
 
@@ -440,7 +449,12 @@ function instructions(tools: ToolDef[], scope: Scope): string {
   )
 }
 
-async function handle(caller: Caller, scope: Scope, message: RpcMessage): Promise<unknown | null> {
+async function handle(
+  caller: Caller,
+  scope: Scope,
+  message: RpcMessage,
+  signal: AbortSignal
+): Promise<unknown | null> {
   const { projectId } = caller
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: message.id ?? null, result })
   const fail = (code: number, text: string) => ({
@@ -495,7 +509,7 @@ async function handle(caller: Caller, scope: Scope, message: RpcMessage): Promis
       }
       try {
         const args = (message.params?.arguments ?? {}) as Record<string, unknown>
-        return reply({ content: await tool.run(args, caller) })
+        return reply({ content: await tool.run(args, caller, signal) })
       } catch (err) {
         return reply({
           content: [{ type: 'text', text: (err as Error).message ?? String(err) }],
@@ -527,6 +541,27 @@ function callerCode(caller: Caller): string {
     callerOf.set(code, caller)
   }
   return code
+}
+
+const WAITING_TOOLS = new Set(PROJECT_TOOLS.filter((t) => t.waits).map((t) => t.name))
+
+/** A resposta pode depender do dono: precisa ir em partes (ver keepOpen). */
+const mayWait = (message: RpcMessage): boolean =>
+  message.method === 'tools/call' && WAITING_TOOLS.has(String(message.params?.name))
+
+/**
+ * Começa a responder já e manda um sinal de vez em quando, para a conexão não cair por
+ * falta de movimento enquanto o dono não responde (ver também OWNER_WAIT_MS).
+ */
+function keepOpen(res: ServerResponse): (reply: unknown) => void {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+  res.write(': aguardando\n\n')
+  const beat = setInterval(() => res.write(': aguardando\n\n'), 15_000)
+  res.on('close', () => clearInterval(beat))
+  return (reply) => {
+    clearInterval(beat)
+    res.end(`event: message\ndata: ${JSON.stringify(reply)}\n\n`)
+  }
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -576,9 +611,19 @@ function start(): Promise<string> {
         const parsed = JSON.parse(await readBody(req)) as RpcMessage | RpcMessage[]
         const batch = Array.isArray(parsed)
         const messages = batch ? parsed : [parsed]
-        const replies = (await Promise.all(messages.map((m) => handle(caller, scope, m)))).filter(
-          (r) => r !== null
-        )
+        const gone = new AbortController()
+        res.on('close', () => gone.abort())
+        const stream =
+          !batch && mayWait(parsed) && req.headers.accept?.includes('text/event-stream')
+            ? keepOpen(res)
+            : null
+        const replies = (
+          await Promise.all(messages.map((m) => handle(caller, scope, m, gone.signal)))
+        ).filter((r) => r !== null)
+        if (stream) {
+          stream(replies[0])
+          return
+        }
         if (replies.length === 0) {
           res.writeHead(202).end()
           return

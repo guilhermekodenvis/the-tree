@@ -78,13 +78,14 @@ mudar uma regra destas, confirme com ele antes.
   projetos, configurações).
 - Sempre **só o projeto de quem chama**; chats rápidos não têm. Cada grupo é liberado
   ou bloqueado em Configurações (chaves `agents`, `automations`, `skills`, `settings`,
-  padrão liberado); passam sem pedir autorização, como as Atividades. Coisas são
+  padrão liberado); passam sem pedir autorização, como as Atividades, **menos mudar ou
+  apagar outro agente** (v1.7, abaixo). Coisas são
   achadas pelo id **ou pelo nome** (o agente costuma saber só o nome).
 - **Agentes**: `agents_list` (marca `esta_conversa`), `agent_create` (Claude ou
   ChatGPT; modelo/esforço pelo nome da tela), `agent_update` (nome, modelo, esforço,
   instruções fixas, skills fixas, resumo automático), `agent_delete`. Limites: o agente
-  **não liga bypass** (aprovar tudo sozinho é decisão do dono) e **não apaga a própria
-  conversa** (`conversationOfSession`). Mandar mensagem para outro agente ficou de fora
+  **não liga bypass** em conversa que já existe (aprovar tudo sozinho é decisão do dono; a
+  ferramenta recusa) e **não apaga a própria conversa** (`conversationOfSession`). Mandar mensagem para outro agente ficou de fora
   (a tela só acompanha sessões que ela mesma iniciou).
 - **Automações**: `automations_list`, `automation_get`, `automation_create`,
   `automation_update` (`steps` substitui a lista inteira), `automation_delete`,
@@ -119,6 +120,32 @@ mudar uma regra destas, confirme com ele antes.
 - **Chaves por projeto** (Configurações → Ferramentas, padrão liberado): `agents-talk`
   ("Conversa entre agentes") e `agents-bypass` ("Criar agente com bypass"). A segunda não
   é um grupo de ferramentas, só uma permissão.
+- **Mudar ou apagar outro agente** (regra S7, `tools/project.ts`):
+
+  | Ação | CEO | Outro agente |
+  |---|---|---|
+  | Mudar a si mesmo | direto, com nota | direto, com nota |
+  | Mudar outro | direto, com nota | cartão, depois nota |
+  | Apagar outro | cartão | cartão |
+
+  Agentes de **automação** não mudam nem apagam ninguém (só listam e criam). Os argumentos
+  são conferidos antes do cartão; depois do "Permitir" a comparação é refeita com o que a
+  conversa tem naquela hora. Se nada muda de fato, não há cartão nem nota.
+- **Cartão que só o dono responde** (`AgentManager.askOwner`, item `permission` com
+  `ownerOnly`): o **bypass não aprova**. O pedido vive no manager, fora do adaptador, e só
+  `respond` (a tela) o resolve; ligar o bypass com ele aberto também não o aprova. Conta
+  como "Espera você" e avisa no Windows mesmo com bypass. Cai se o dono parar o agente, se
+  o turno acabar ou se o agente desistir de esperar. **Reaproveite para todo pedido entre
+  agentes** (enviar prompt, criar com prompt ou com bypass).
+- Quem chama a ferramenta fica esperando o dono, às vezes por horas: ferramentas com
+  `waits` respondem em `text/event-stream`, com um sinal a cada 15 s, e os dois agentes
+  recebem um dia de espera para o servidor do app (`OWNER_WAIT_MS`: `timeout` no Claude,
+  `tool_timeout_sec` no Codex). Sem o `timeout`, o Claude Code desiste aos 300 s (medido).
+- **Nota da mudança** na conversa mudada, com "Ver o que mudou" (`NoteChange`): gravada
+  junto com a mudança (`AgentManager.change`), uma nota só para mudanças juntas. Não dá
+  ponto na lista. A conversa pode não ter agente rodando, por isso a nota vai para a tela
+  por `conversations:item`, não por `agents:event`. Apagar deixa a nota em quem apagou.
+  Mudança feita pelo dono não gera nota.
 - Ferramenta bloqueada some da lista do agente; se ele chamar mesmo assim (conversa já
   aberta), recebe "Esta ferramenta está bloqueada neste projeto.".
 
@@ -244,7 +271,8 @@ mudar uma regra destas, confirme com ele antes.
   (arrastar) e excluir.
 - Seletores de **Modelo** e **Esforço** no cabeçalho, salvos por conversa; valem a
   partir da próxima mensagem, sem reiniciar o agente.
-- **Bypass** no cabeçalho: aprova sozinho os pedidos de autorização daquela conversa.
+- **Bypass** no cabeçalho: aprova sozinho os pedidos de autorização daquela conversa,
+  menos os que só o dono responde (`ownerOnly`, ver "CEO do projeto").
 - Links e caminhos `.md/.mdx` nas respostas (link, texto solto ou `código`) abrem um
   **leitor formatado** à direita da conversa: cabeçalho `---` vira lista de campos;
   em MDX somem imports, exports e tags de componentes; links entre arquivos navegam

@@ -15,7 +15,7 @@ import type {
   RequestId
 } from './rpc'
 import { clip, shortPath, treeToolLabel } from './describe'
-import { TOOL_SERVER_NAME } from '../tools/server'
+import { OWNER_WAIT_MS, TOOL_SERVER_NAME } from '../tools/server'
 import { limitText } from '../../shared/usage'
 import { readCodexUsage, type CodexRequest } from '../usage/codex'
 import { knownReset, limitReached, setUsage } from '../usage/state'
@@ -443,6 +443,7 @@ async function mcpConfig(
   if (tools.treeUrl) {
     config[`mcp_servers.${TOOL_SERVER_NAME}.url`] = tools.treeUrl
     config[`mcp_servers.${TOOL_SERVER_NAME}.default_tools_approval_mode`] = 'approve'
+    config[`mcp_servers.${TOOL_SERVER_NAME}.tool_timeout_sec`] = OWNER_WAIT_MS / 1000
   }
   return { config, waitFor, skipped }
 }

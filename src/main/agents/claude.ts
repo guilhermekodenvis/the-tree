@@ -28,7 +28,7 @@ import { claudeExecutable } from './engines'
 import { limitText } from '../../shared/usage'
 import { knownReset, limitReached } from '../usage/state'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
-import { TOOL_SERVER_NAME } from '../tools/server'
+import { OWNER_WAIT_MS, TOOL_SERVER_NAME } from '../tools/server'
 
 type Emit = (event: AgentEvent) => void
 
@@ -130,7 +130,7 @@ function mcpConfig(tools: AgentTools): {
   // Ferramentas dos conectores ligados e liberados no projeto (Google Maps,
   // Navegador), sem pedir autorização: o usuário já escolheu ligá-las.
   if (tools.treeUrl) {
-    servers[TOOL_SERVER_NAME] = { type: 'http', url: tools.treeUrl }
+    servers[TOOL_SERVER_NAME] = { type: 'http', url: tools.treeUrl, timeout: OWNER_WAIT_MS }
     allowed.push(`mcp__${TOOL_SERVER_NAME}`)
   }
   return { servers, allowed }

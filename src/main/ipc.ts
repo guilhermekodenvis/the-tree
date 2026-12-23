@@ -93,7 +93,8 @@ export function registerIpc(hooks: {
 
   const agents = new AgentManager(
     (event) => broadcast('agents:event', event),
-    (change) => broadcast('conversations:summary', change)
+    (change) => broadcast('conversations:summary', change),
+    (added) => broadcast('conversations:item', added)
   )
   // O motor e as regras do quadro se conhecem: a execução avisa o quadro (estado no
   // card, mover ao terminar) e o passo "Mover card" passa pelas regras.
