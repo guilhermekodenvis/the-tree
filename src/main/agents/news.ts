@@ -179,9 +179,9 @@ function describe(
 ): string {
   const lines = [`### ${JSON.stringify(name)}`]
   for (const change of changes) {
-    const who = change.by ? JSON.stringify(change.by.name) : 'o dono'
+    const who = change.by ? `por ${JSON.stringify(change.by.name)}` : 'pelo dono'
     const what = change.what?.length ? ` (${change.what.join(', ')})` : ''
-    lines.push(`Foi ${VERBS[change.kind]} por ${who} em ${formatDateTime(change.at)}${what}.`)
+    lines.push(`Foi ${VERBS[change.kind]} ${who} em ${formatDateTime(change.at)}${what}.`)
   }
   if (!record) return lines.join('\n')
   lines.push(`Estado: ${STATES[stateOf(record.id)]}.`)
