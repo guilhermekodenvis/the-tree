@@ -35,6 +35,7 @@ import type {
   ConversationSnapshot,
   ConversationUpdate,
   MessageAuthor,
+  NoteChange,
   PickedSkill,
   QuestionAnswers,
   QuestionPartial,
@@ -537,8 +538,15 @@ export class AgentManager {
   }
 
   /** Põe uma nota do app na conversa (com ou sem agente rodando). */
-  async addNote(projectId: string, conversationId: string, text: string): Promise<void> {
-    await this.change(projectId, conversationId, {}, { kind: 'note', id: randomUUID(), text })
+  async addNote(
+    projectId: string,
+    conversationId: string,
+    text: string,
+    changes: NoteChange[] = []
+  ): Promise<void> {
+    const note: ChatItem = { kind: 'note', id: randomUUID(), text }
+    if (changes.length > 0) note.changes = changes
+    await this.change(projectId, conversationId, {}, note)
   }
 
   /** Encerra e apaga todas as conversas do projeto. */

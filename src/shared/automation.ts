@@ -469,6 +469,49 @@ export function walk(steps: Step[], visit: (step: Step) => void): void {
   }
 }
 
+/** Um campo de um passo que roda código ao executar. */
+export interface StepCode {
+  /** O que o campo é, para quem lê: "Condição", "Assunto". */
+  field: string
+  /** O campo inteiro, como foi escrito. */
+  code: string
+}
+
+/**
+ * Tudo o que um passo manda o JavaScript avaliar (automations/js.ts): os campos que são código
+ * e os textos com {{expressão}}. A regra S13 decide por aqui: um tipo de passo ou campo novo
+ * que rode código precisa entrar nesta lista.
+ */
+export function codeOf(step: Step): StepCode[] {
+  const whole = (field: string, code: string): StepCode[] => (code.trim() ? [{ field, code }] : [])
+  const inside = (field: string, text: string): StepCode[] =>
+    text.includes('{{') ? [{ field, code: text }] : []
+  switch (step.kind) {
+    case 'agent':
+      return inside('Pedido', step.prompt)
+    case 'set':
+      return whole(`Valor de ${step.variable || '(sem nome)'}`, step.code)
+    case 'if':
+      return whole('Condição', step.condition)
+    case 'loop':
+      return step.mode === 'each' ? whole('Lista', step.list) : whole('Vezes', step.count)
+    case 'email':
+      return [
+        ...inside('Para', step.to),
+        ...inside('Assunto', step.subject),
+        ...inside('Texto', step.body)
+      ]
+    case 'approval':
+      return inside('Mensagem', step.message)
+    case 'result':
+      return step.type === 'list'
+        ? whole('Resultado', step.value)
+        : inside('Resultado', step.value)
+    case 'moveCard':
+      return []
+  }
+}
+
 /**
  * Variáveis que um passo enxerga: as de sempre, as criadas antes dele no caminho
  * (inclusive dentro de "se" e loops anteriores) e o item/posição dos loops em que

@@ -448,7 +448,8 @@ export interface ConversationSnapshot {
 /** Um campo que mudou, como o dono lê. Vazio = "Nenhuma". */
 export interface NoteChange {
   label: string
-  before: string
+  /** Ausente = não é uma mudança, só o que ficou (o código de uma automação). */
+  before?: string
   after: string
 }
 

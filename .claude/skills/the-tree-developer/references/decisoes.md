@@ -80,7 +80,7 @@ mudar uma regra destas, confirme com ele antes.
   ou bloqueado em Configurações (chaves `agents`, `automations`, `skills`, `settings`,
   padrão liberado); passam sem pedir autorização, como as Atividades, **menos** mudar ou
   apagar outro agente, criar um com bypass ou com o primeiro prompt, e criar, mudar ou rodar
-  automação com passo de agente (v1.7, abaixo). Coisas são
+  automação com passo de agente ou com código (v1.7, abaixo). Coisas são
   achadas pelo id **ou pelo nome** (o agente costuma saber só o nome).
 - **Agentes**: `agents_list` (marca `esta_conversa`), `agent_create` (Claude ou
   ChatGPT; modelo/esforço pelo nome da tela), `agent_update` (nome, modelo, esforço,
@@ -110,7 +110,7 @@ mudar uma regra destas, confirme com ele antes.
 
 ## CEO do projeto e conversa entre agentes (v1.7)
 
-As 12 regras de segurança da 0.1.7. O código e os comentários citam estes números. Limite honesto:
+As 13 regras de segurança da 0.1.7. O código e os comentários citam estes números. Limite honesto:
 elas protegem contra erro e contra agentes sem bypass; um agente com bypass já mexe em arquivos e roda
 comandos sozinho.
 
@@ -128,8 +128,9 @@ comandos sozinho.
 | S10 | A estimativa de tempo só informa e só guarda números | Aprender com o tempo não exige guardar conversa |
 | S11 | Chave de MCP nunca vai na linha de comando | Outros programas do computador conseguem lê-la ali |
 | S12 | Automação com passo de agente, criada, mudada ou rodada por quem não é o CEO, pede o cartão | O agente dela roda com bypass: seria um atalho |
+| S13 | Automação com código, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com o código inteiro à vista | O código não fica preso no `node:vm`: alcança o computador, e seria um atalho para quem não tem bypass |
 
-Onde está cada uma: S1 a S5, S7, S8 e S12 nesta seção (S5 também em "Agentes cuidando do projeto"); S6 em
+Onde está cada uma: S1 a S5, S7, S8, S12 e S13 nesta seção (S5 também em "Agentes cuidando do projeto"); S6 em
 "Medidor de uso"; S9 em "O resumo como painel"; S10 em "Quanto tempo a resposta vai levar"; S11 em "MCPs
 cadastrados".
 
@@ -240,6 +241,24 @@ cadastrados".
   - Agente de automação não cria, muda nem roda automação com passo de agente.
   - Criada ou mudada por agente deixa nota na conversa de quem fez. As do dono, feitas na tela
     ou disparadas por horário e por regra do quadro, não mudam.
+- **S13, código em automação pede o dono** (mesma `authorizeAutomation`; furo achado na rodada 5, já
+  existia na 0.1.6):
+  - `node:vm` não é barreira de segurança. Um agente sem bypass criava uma automação só com um passo
+    de valor e, por ela, rodava o que quisesse no computador.
+  - O que conta como código está em `codeOf` (`shared/automation.ts`), campo por campo: valor,
+    condição, lista e vezes do loop, resultado em lista, e qualquer texto com `{{expressão}}` (pedido
+    ao agente, e-mail, aprovação, resultado). Só "mover card" nunca roda código. **Campo novo que
+    passe por `evaluate` ou `render` entra em `codeOf`**, senão o furo volta. Até "3 vezes" ou
+    `{{agora}}` pede: separar o inofensivo do perigoso lendo o código não é confiável.
+  - O cartão mostra todo o código, sem cortar, com rolagem. Caractere invisível ou que inverte o
+    texto aparece escrito (`\u{202e}`).
+  - O CEO faz sem pedir, e a nota na conversa dele guarda o código ("Ver o código"), também ao rodar.
+    Agente de automação não cria, muda nem roda. As do dono, pela tela, não mudam.
+  - Card que um agente leva para uma coluna com regra roda a automação sem cartão: o dono montou a
+    regra. O texto do card entra como valor de `card`, nunca como código.
+  - **Limite honesto: o código continua sem isolamento.** Quem clica em "Permitir" deixa aquele código
+    rodar no computador. As variáveis passaram a ser criadas dentro do contexto, o que fecha o caminho
+    de fuga mais simples; outro caminho conhecido continua aberto. Isolar de verdade é da 0.1.8.
 - **"Em espera"** (`ConversationRecord.waiting`, `WaitingList.tsx`): destino ocupado recebe
   quando terminar, uma de cada vez, em ordem, até 5 (`MAX_WAITING`). Aguardando autorização
   conta como ocupado. Só anda sozinha se a última resposta chegou ao fim (`flowing`); Parar,
@@ -588,12 +607,12 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   as variáveis visíveis no passo (`scopeAt`) e, depois do ponto, os métodos do tipo da
   variável (lista → `find`, `findIndex`...). Cada variável tem tipo declarado
   (texto, número, sim/não, lista, objeto). Em textos usa-se `{{expressão}}`. O código
-  roda em `node:vm` com limite de 2 s.
+  roda em `node:vm` com limite de 2 s, que evita travar o app mas **não isola** o código (S13).
 - Variáveis de sempre: `agora` e `execucao` (`id`, `gatilho`, `automacao`).
 - Passo agente com saída tipada: o prompt pede um bloco ```json no fim e o motor lê o
   último bloco; se não vier válido, o passo falha.
 - **Agentes de automação rodam sempre com bypass.** Por isso um agente que não é o CEO pede ao
-  dono para criar, mudar ou rodar uma que tenha passo de agente (S12, v1.7).
+  dono para criar, mudar ou rodar uma que tenha passo de agente (S12) ou código (S13).
 - **Erro: para tudo e avisa.** Execuções que falharam ou aguardam aprovação e ainda
   não foram vistas geram uma **bolinha** na aba Automações, em "Execuções" e na
   lista; abrir a execução a marca como vista.

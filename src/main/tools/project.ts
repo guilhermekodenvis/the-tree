@@ -12,8 +12,9 @@
 //   sem pedir (o prompt é uma mensagem entre agentes e conta no limite delas).
 // - O agente não liga o bypass de uma conversa que já existe (aprovar tudo sozinho é decisão
 //   do dono), não marca nem desmarca o CEO do projeto e não apaga a própria conversa.
-// - Automação não é atalho para o bypass: o agente de uma automação roda sempre com bypass,
-//   então criar, mudar ou rodar uma que tenha passo de agente pede o dono (menos o CEO).
+// - Automação não é atalho para o bypass: o agente de uma automação roda sempre com bypass, e
+//   o código dela alcança o computador. Criar, mudar ou rodar uma que tenha passo de agente ou
+//   código pede o dono (menos o CEO).
 // - O agente bloqueia ferramentas, nunca libera; na chave "Configurações" ele não mexe.
 // - Skills removidas saem do app, nunca do disco; uma skill global não sai do app pelo
 //   agente, só do projeto.
@@ -23,6 +24,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { AGENTS, agentInfo, isKnownAgent, resolveSettings } from '../../shared/agents'
 import {
+  codeOf,
   describeTrigger,
   formatDateTime,
   RUN_STATUS_LABELS,
@@ -777,40 +779,61 @@ function withChanges(current: Automation, args: Record<string, unknown>): Automa
   }
 }
 
-/** A automação chama algum agente (também dentro de "se" e de loops). */
-function usesAgent(automation: Automation): boolean {
+/** A automação chama algum agente ou roda código (também dentro de "se" e de loops). */
+function needsOwner(automation: Automation): boolean {
   let found = false
   walk(automation.steps, (step) => {
-    if (step.kind === 'agent') found = true
+    if (step.kind === 'agent' || codeOf(step).length > 0) found = true
   })
   return found
 }
 
-/** O que o dono precisa ler antes de deixar um agente com bypass rodar por uma automação. */
+/** Caractere que não se vê, ou que troca a ordem do texto, aparece escrito no cartão. */
+const HIDDEN =
+  /(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFFA0]/gu
+const visible = (code: string): string =>
+  code.replace(HIDDEN, (c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`)
+
+/** Todo o código da automação, um trecho por campo, inteiro. */
+function codeIn(automation: Automation): { label: string; code: string }[] {
+  const found: { label: string; code: string }[] = []
+  walk(automation.steps, (step) => {
+    for (const { field, code } of codeOf(step)) {
+      const name = visible(step.name).replace(/\s+/g, ' ')
+      found.push({ label: `Passo "${name}": ${visible(field)}`, code: visible(code) })
+    }
+  })
+  return found
+}
+
+/** O que o dono precisa ler antes de deixar a automação de um agente rodar. */
 async function describeForOwner(projectId: string, automation: Automation): Promise<string> {
   const names = new Map((await skills.available(projectId)).map((s) => [s.id, s.name]))
   const agents: string[] = []
-  const values: string[] = []
   walk(automation.steps, (step) => {
-    if (step.kind === 'agent') {
-      const model = labelOf(step.agent, 'models', step.model)
-      const effort = labelOf(step.agent, 'efforts', step.effort)
-      const fixed = step.skills.map((id) => names.get(id) ?? id)
-      agents.push(
-        `Passo de agente "${step.name}" (${agentInfo(step.agent)?.name}, ${model}, esforço ${effort})` +
-          `${fixed.length > 0 ? `\nSkills: ${fixed.join(', ')}` : ''}\n${step.prompt || '(sem prompt)'}`
-      )
-    }
-    if (step.kind === 'set') values.push(`${step.variable} = ${step.code}`)
-    if (step.kind === 'loop' && step.mode === 'each') values.push(`${step.item}: cada item de ${step.list}`)
+    if (step.kind !== 'agent') return
+    const model = labelOf(step.agent, 'models', step.model)
+    const effort = labelOf(step.agent, 'efforts', step.effort)
+    const fixed = step.skills.map((id) => names.get(id) ?? id)
+    agents.push(
+      `Passo de agente "${step.name}" (${agentInfo(step.agent)?.name}, ${model}, esforço ${effort})` +
+        `${fixed.length > 0 ? `\nSkills: ${fixed.join(', ')}` : ''}\n${step.prompt || '(sem prompt)'}`
+    )
   })
-  // Um prompt feito de variáveis não diz nada sozinho: vai junto de onde elas vêm.
-  const usesValues = agents.some((text) => text.includes('{{')) && values.length > 0
+  const code = codeIn(automation)
   return [
-    'Agentes de automação rodam com bypass: alteram arquivos e rodam comandos sem perguntar.',
+    ...(code.length > 0
+      ? ['Esta automação roda código no computador, sem perguntar. O código pode mexer em arquivos.']
+      : []),
+    ...(agents.length > 0
+      ? ['Agentes de automação rodam com bypass: alteram arquivos e rodam comandos sem perguntar.']
+      : []),
     `Quando roda: ${describeTrigger(automation.trigger)}${automation.enabled ? '' : ' (desligada)'}`,
-    ...(agents.length > 0 ? agents : ['Esta mudança tira os passos de agente.']),
-    ...(usesValues ? [`Valores usados nos textos:\n${values.join('\n')}`] : [])
+    ...(code.length + agents.length === 0
+      ? ['Esta mudança tira os passos de agente e o código.']
+      : []),
+    ...code.map(({ label, code }) => `Código. ${label}\n${code}`),
+    ...agents
   ].join('\n\n')
 }
 
@@ -819,9 +842,10 @@ const contentOf = (a: Automation): string =>
   JSON.stringify([a.name, a.enabled, a.trigger, a.whenMissed, a.steps])
 
 /**
- * Regra S12. Um agente que não é o CEO só cria, muda ou roda uma automação com passo de agente
- * se o dono permitir: o agente dela age com bypass, que quem pede pode não ter. Devolve true
- * se o dono foi perguntado. `versions`: como a automação é e, se for mudar, como ficará.
+ * Regras S12 e S13. Um agente que não é o CEO só cria, muda ou roda uma automação com passo de
+ * agente ou com código se o dono permitir: o agente dela age com bypass, que quem pede pode não
+ * ter, e o código alcança o computador (automations/js.ts não o prende). Devolve true se o
+ * dono foi perguntado. `versions`: como a automação é e, se for mudar, como ficará.
  */
 async function authorizeAutomation(
   caller: Caller,
@@ -829,13 +853,13 @@ async function authorizeAutomation(
   versions: Automation[],
   signal: AbortSignal
 ): Promise<boolean> {
-  if (!versions.some(usesAgent)) return false
+  if (!versions.some(needsOwner)) return false
   const { agents } = need()
   const id = agents.conversationOfSession(caller.owner)
   const self = (await agents.list(caller.projectId)).find((c) => c.id === id)
   if (!self) {
     throw new Error(
-      'Em automações não dá para criar, mudar nem rodar automações com passo de agente.'
+      'Em automações não dá para criar, mudar nem rodar automações com passo de agente ou com código.'
     )
   }
   if (self.ceo) return false
@@ -862,20 +886,25 @@ async function unchanged(projectId: string, seen: Automation): Promise<void> {
   }
 }
 
-/** Nota na conversa de quem criou ou mudou a automação. */
+/**
+ * Nota na conversa de quem criou ou mudou a automação. Sem cartão (o CEO), o dono não viu o
+ * código: ele vai na nota, também ao rodar.
+ */
 async function noteAutomation(
   caller: Caller,
-  what: 'criada' | 'mudada',
-  name: string,
+  what: 'criada' | 'mudada' | 'posta para rodar',
+  automation: Automation,
   asked: boolean
 ): Promise<void> {
   const { agents } = need()
   const id = agents.conversationOfSession(caller.owner)
   if (!id) return
+  const code = asked ? [] : codeIn(automation)
   await agents.addNote(
     caller.projectId,
     id,
-    `Automação "${name}" ${what} em ${formatDateTime(Date.now())}${asked ? ', com a sua autorização' : ''}.`
+    `Automação "${automation.name}" ${what} em ${formatDateTime(Date.now())}${asked ? ', com a sua autorização' : ''}.`,
+    code.map(({ label, code }) => ({ label, after: code }))
   )
 }
 
@@ -955,7 +984,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     connector: 'automations',
     name: 'automation_create',
     description:
-      'Cria uma automação no projeto. Sem gatilho, ela é só manual ("Rodar agora"). Devolve o id e o que falta configurar nos passos. Com passo de agente, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
+      'Cria uma automação no projeto. Sem gatilho, ela é só manual ("Rodar agora"). Devolve o id e o que falta configurar nos passos. Com passo de agente ou com código, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: { type: 'object', properties: AUTOMATION_FIELDS, required: ['name'] },
     waits: true,
     async run(args, caller, signal) {
@@ -982,7 +1011,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
       const created = await engine.create(caller.projectId, str(args.name))
       const { enabled, trigger, whenMissed, steps } = wanted
       const saved = await engine.save({ ...created, enabled, trigger, whenMissed, steps })
-      await noteAutomation(caller, 'criada', saved.automation.name, asked)
+      await noteAutomation(caller, 'criada', saved.automation, asked)
       return json({
         criada: saved.automation.id,
         nome: saved.automation.name,
@@ -995,7 +1024,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     connector: 'automations',
     name: 'automation_update',
     description:
-      'Muda uma automação (pelo id ou nome): nome, ligada, gatilho, o que fazer se o horário passar e os passos. "steps" substitui a lista inteira: leia antes com automation_get e devolva a lista completa. Com passo de agente, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
+      'Muda uma automação (pelo id ou nome): nome, ligada, gatilho, o que fazer se o horário passar e os passos. "steps" substitui a lista inteira: leia antes com automation_get e devolva a lista completa. Com passo de agente ou com código, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1014,7 +1043,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
       const asked = await authorizeAutomation(caller, 'mudar', [current, next], signal)
       if (asked) await unchanged(caller.projectId, current)
       const saved = await need().engine.save(next)
-      await noteAutomation(caller, 'mudada', saved.automation.name, asked)
+      await noteAutomation(caller, 'mudada', saved.automation, asked)
       return json({
         atualizada: saved.automation.id,
         gatilho: describeTrigger(saved.automation.trigger),
@@ -1042,7 +1071,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     connector: 'automations',
     name: 'automation_run',
     description:
-      'Roda a automação agora (como o botão "Rodar agora"). Devolve o id da execução; acompanhe com automation_runs e automation_run_get. Com passo de agente, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
+      'Roda a automação agora (como o botão "Rodar agora"). Devolve o id da execução; acompanhe com automation_runs e automation_run_get. Com passo de agente ou com código, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: {
       type: 'object',
       properties: { automation_id: { type: 'string', description: 'Id ou nome da automação.' } },
@@ -1051,10 +1080,13 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     waits: true,
     async run(args, caller, signal) {
       const automation = await automationOf(caller.projectId, args.automation_id)
-      if (await authorizeAutomation(caller, 'rodar', [automation], signal)) {
-        await unchanged(caller.projectId, automation)
+      const asked = await authorizeAutomation(caller, 'rodar', [automation], signal)
+      if (asked) await unchanged(caller.projectId, automation)
+      const run = await need().engine.runNow(automation.id)
+      if (!asked && codeIn(automation).length > 0) {
+        await noteAutomation(caller, 'posta para rodar', automation, asked)
       }
-      return json({ execucao: await need().engine.runNow(automation.id) })
+      return json({ execucao: run })
     }
   },
   {

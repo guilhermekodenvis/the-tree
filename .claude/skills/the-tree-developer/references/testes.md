@@ -114,6 +114,9 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   mensagem também gera um pedido do próprio Claude Code para dar título à sessão: não conte.
 - Resumo grande, muitos agentes ou dado estragado: edite `chats/<projeto>.json` da pasta de teste com
   a instância fechada (`summary.text` com um número no lugar do texto faz o relato falhar).
+- **Fuga do código das automações** (S13): o teste devolve só a versão do Node, sem tocar em arquivo.
+  Num passo de valor, `this.constructor.constructor('return process.version')()` não pode mais sair;
+  o caminho pelo erro de um `import()` ainda sai. Só na instância de teste.
 - Ao colar pela automação da tela, o texto copiado volta do Windows com `\r\n`: compare
   sem o `\r`.
 - Para ver o **limite atingido numa conversa**, suba um servidor local que responda 429 e
