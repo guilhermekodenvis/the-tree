@@ -21,7 +21,6 @@ import type {
   AgentSettings,
   QuestionAnswers
 } from '../../shared/types'
-import { attachmentsDir } from '../attachments/store'
 import { UNANSWERED, type AgentAdapter, type AgentTools, type ImageInput } from './adapter'
 import { clip, mcpToolLabel, shortPath, treeToolDetail, treeToolLabel } from './describe'
 import { claudeExecutable } from './engines'
@@ -324,7 +323,7 @@ export function openClaudeQuery(): Query | null {
 export const claudeAdapter: AgentAdapter = {
   id: 'claude',
 
-  async start(sessionId, cwd, emit, resumeId, settings, agentTools) {
+  async start(sessionId, cwd, emit, resumeId, settings, agentTools, isOwnAttachment) {
     // O SDK é um módulo ESM; o import dinâmico funciona a partir do processo principal.
     const { query } = await import('@anthropic-ai/claude-agent-sdk')
 
@@ -386,7 +385,18 @@ export const claudeAdapter: AgentAdapter = {
     const canUseTool: CanUseTool = (toolName, input, options) =>
       toolName === 'AskUserQuestion'
         ? askUser(input, options.signal)
-        : askPermission(toolName, input, options)
+        : isOwnRead(toolName, input)
+          ? Promise.resolve({ behavior: 'allow', updatedInput: input })
+          : askPermission(toolName, input, options)
+
+    /**
+     * Ler um arquivo anexado nesta conversa não vira pedido. A pasta de anexos inteira nunca é
+     * liberada (nada de additionalDirectories): ela guarda os de todos os projetos (S1).
+     */
+    const isOwnRead = (toolName: string, input: Record<string, unknown>): boolean =>
+      toolName === 'Read' &&
+      typeof input.file_path === 'string' &&
+      isOwnAttachment?.(input.file_path) === true
 
     const askPermission = (
       toolName: string,
@@ -467,9 +477,6 @@ export const claudeAdapter: AgentAdapter = {
           // 'default' mantém as aprovações manuais: nada que altere o projeto roda
           // sem passar por canUseTool (salvo regras que você já liberou no Claude Code).
           permissionMode: 'default',
-          // Anexos ficam fora do projeto: a pasta deles é liberada para leitura,
-          // assim abrir um anexo não vira pedido de autorização.
-          additionalDirectories: [attachmentsDir()],
           includePartialMessages: true,
           // Dentro do The Tree só valem os MCPs cadastrados no The Tree (decisão do
           // dono): o modo estrito ignora os do Claude Code (~/.claude, .mcp.json,

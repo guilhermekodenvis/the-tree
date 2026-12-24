@@ -5,7 +5,7 @@
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { formatDateTime } from '../../shared/automation'
 import { isKnownAgent, resolveSettings } from '../../shared/agents'
 import {
@@ -690,7 +690,8 @@ export class AgentManager {
         emit,
         record.resumeId,
         resolveSettings(record.agent, record.settings),
-        await toolsFor(projectId, record.name, session.id)
+        await toolsFor(projectId, record.name, session.id),
+        (path) => this.isOwnAttachment(projectId, conversationId, path)
       )
     } catch (err) {
       this.sessions.delete(session.id)
@@ -699,6 +700,21 @@ export class AgentManager {
       throw err
     }
     return session
+  }
+
+  /** O caminho é de um arquivo que o dono anexou nesta conversa (S1). */
+  private isOwnAttachment(projectId: string, conversationId: string, path: string): boolean {
+    const wanted = resolve(path).toLowerCase()
+    return (
+      isAttachment(path) &&
+      history
+        .cached(projectId, conversationId)
+        ?.items.some(
+          (item) =>
+            item.kind === 'user' &&
+            item.attachments?.some((a) => resolve(a.path).toLowerCase() === wanted)
+        ) === true
+    )
   }
 
   /** Evento da conversa: grava no histórico, manda para a tela e avisa o dono se for o caso. */

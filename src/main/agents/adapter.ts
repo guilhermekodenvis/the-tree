@@ -34,6 +34,8 @@ export interface AgentAdapter {
    * Inicia o agente na pasta do projeto. Com `resumeId`, retoma a conversa
    * anterior (o id vem de um evento 'resume-id' emitido antes). `settings` traz o
    * modelo e o esforço escolhidos na conversa; `tools`, as ferramentas liberadas.
+   * `isOwnAttachment` diz se um arquivo foi anexado nesta conversa: só esses o agente lê sem
+   * pedir, fora da pasta do projeto.
    */
   start(
     sessionId: string,
@@ -41,7 +43,8 @@ export interface AgentAdapter {
     emit: (event: AgentEvent) => void,
     resumeId: string | undefined,
     settings: AgentSettings,
-    tools: AgentTools
+    tools: AgentTools,
+    isOwnAttachment?: (path: string) => boolean
   ): Promise<void>
 
   /** Troca o modelo e o esforço da sessão aberta; vale a partir da próxima mensagem. */
