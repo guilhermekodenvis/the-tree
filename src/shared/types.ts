@@ -735,18 +735,19 @@ export interface TreeApi {
     /**
      * Grava a mensagem na conversa e a leva ao agente, iniciando-o se preciso. Falha se ela
      * não chegou a ele; aí fica na conversa como "Não enviada". O mesmo id de uma não
-     * enviada a põe de novo a caminho, sem duplicar.
+     * enviada a põe de novo a caminho, sem duplicar. Com o agente trabalhando, a mensagem
+     * nova fica em espera ('waiting') e vai quando ele terminar.
      */
     send(
       projectId: string,
       conversationId: string,
       messageId: string,
       message: ChatDraft
-    ): Promise<void>
+    ): Promise<'delivered' | 'waiting'>
     /** Manda já uma mensagem em espera; as outras seguem quando o agente terminar. */
     sendWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
-    /** Tira uma mensagem da espera, sem enviar. */
-    cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
+    /** Tira uma mensagem da espera, sem enviar. false = ela já tinha ido para o agente. */
+    cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<boolean>
     /** Tira da conversa uma mensagem que não foi enviada ("Editar"). */
     removeUnsent(projectId: string, conversationId: string, messageId: string): Promise<void>
     /** Cria uma conversa vazia; o agente só é iniciado na primeira mensagem. */

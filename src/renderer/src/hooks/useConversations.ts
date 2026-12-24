@@ -87,6 +87,8 @@ export interface ConversationsState {
   /** Botões de uma mensagem em espera. */
   sendWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
   cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
+  /** "Editar" numa mensagem sua em espera: volta para a caixa e sai da espera. */
+  editWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
   respond(conversationId: string, requestId: string, allow: boolean): Promise<void>
   /** Responde a uma pergunta com opções (null = fechar sem responder). */
   answer(conversationId: string, requestId: string, answers: QuestionAnswers | null): Promise<void>
@@ -415,13 +417,22 @@ export function useConversations(): ConversationsState {
    */
   const deliver = useCallback(
     async (projectId: string, conversationId: string, id: string, message: ChatDraft) => {
-      updateChat(conversationId, (chat) => ({
-        ...chat,
-        error: null,
-        items: addUnsent(chat.items, id, message)
-      }))
+      const chat = chatsRef.current[conversationId]
+      const busy = !!chat && (chat.starting || chat.status === 'running' || chat.status === 'waiting')
+      // Com o agente trabalhando ela vai para "Em espera", que chega por onUpdate.
+      if (!busy) {
+        updateChat(conversationId, (chat) => ({
+          ...chat,
+          error: null,
+          items: addUnsent(chat.items, id, message)
+        }))
+      }
       try {
-        await window.api.conversations.send(projectId, conversationId, id, message)
+        const how = await window.api.conversations.send(projectId, conversationId, id, message)
+        // O agente ficou ocupado neste instante: a mensagem está em espera, não na conversa.
+        if (how === 'waiting') {
+          updateChat(conversationId, (chat) => ({ ...chat, items: removeUnsent(chat.items, id) }))
+        }
       } catch (err) {
         updateChat(conversationId, (chat) => ({
           ...chat,
@@ -496,7 +507,28 @@ export function useConversations(): ConversationsState {
     (projectId: string, conversationId: string, messageId: string) =>
       window.api.conversations
         .cancelWaiting(projectId, conversationId, messageId)
+        .then(() => undefined)
         .catch((err) => addError(conversationId, err)),
+    [addError]
+  )
+
+  const editWaiting = useCallback(
+    async (projectId: string, conversationId: string, messageId: string) => {
+      const message = chatsRef.current[conversationId]?.waiting.find((m) => m.id === messageId)
+      if (!message || message.from) return
+      const { text, skills, attachments } = message
+      try {
+        // Acabou de ir para o agente: nada a editar (a caixa não pode ganhar uma cópia).
+        if (!(await window.api.conversations.cancelWaiting(projectId, conversationId, messageId))) {
+          return
+        }
+        updateDraft(projectId, conversationId, () => ({ text, skills, attachments }))
+        // Skill ou anexo que sumiu sai da mensagem, com aviso.
+        await openDraft(projectId, conversationId)
+      } catch (err) {
+        addError(conversationId, err)
+      }
+    },
     [addError]
   )
 
@@ -569,6 +601,7 @@ export function useConversations(): ConversationsState {
     editUnsent,
     sendWaiting,
     cancelWaiting,
+    editWaiting,
     respond,
     answer,
     interrupt

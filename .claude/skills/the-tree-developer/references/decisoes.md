@@ -223,6 +223,13 @@ mudar uma regra destas, confirme com ele antes.
   erro, limite e reabrir o app a pausam, e aí "Enviar agora" manda aquela e destrava as outras.
   Chegando mensagem com a espera pausada, ela entra no fim. O aviso do Windows sai só ao
   terminar a última. Mensagem de agente não tem "Editar" ali.
+- **O dono também deixa em espera** (N2, projetos e chats rápidos): com o agente trabalhando,
+  Enter e "Deixar em espera" põem a mensagem na mesma fila, com skills e anexos. É a mesma
+  `conversations.send`: quem decide se vai agora ou espera é o processo principal, que sabe se
+  o agente está ocupado. "Editar" a devolve à caixa (só com ela vazia) e só se ela ainda estava
+  na fila. Não responde pedido de autorização nem pergunta. Fila cheia: o texto fica na caixa.
+  Zera o limite de 10 (S3) quando **vai para o agente**, não quando é escrita: até lá o dono
+  ainda pode cancelá-la. Parada por limite de uso, a fila diz quando ele renova.
 - Pedido feito com a resposta já terminada (tarefa em segundo plano do agente) devolve a
   conversa a "Pronto" (`askedIdle`), senão ela ficaria "Trabalhando" para sempre.
 - Ferramenta bloqueada some da lista do agente; se ele chamar mesmo assim (conversa já

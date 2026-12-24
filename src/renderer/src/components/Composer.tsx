@@ -3,6 +3,7 @@
 // Anexos: colar uma imagem (Ctrl+V), arrastar arquivos para a caixa ou usar o clipe.
 // O que não foi enviado fica guardado por conversa (lib/drafts.ts).
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { MAX_WAITING } from '../../../shared/chat'
 import type { Attachment, PickedSkill, Skill } from '../../../shared/types'
 import {
   attachFiles,
@@ -22,10 +23,12 @@ interface Props {
   projectId: string
   conversationId: string
   agentName: string
-  /** Agente trabalhando ou iniciando: não dá para enviar agora. */
+  /** Agente trabalhando ou iniciando: a mensagem fica em espera em vez de ir agora. */
   busy: boolean
   /** Mostra "Parar" no lugar de "Enviar". */
   canInterrupt: boolean
+  /** Não cabe mais nenhuma mensagem em espera. */
+  waitingFull: boolean
   /** Skills que esta conversa pode usar (globais e as deste projeto). */
   loadSkills(): Promise<Skill[]>
   onSend(text: string, skills: PickedSkill[], attachments: Attachment[]): void
@@ -52,6 +55,7 @@ export function Composer({
   agentName,
   busy,
   canInterrupt,
+  waitingFull,
   loadSkills,
   onSend,
   onInterrupt
@@ -75,7 +79,8 @@ export function Composer({
     return () => leaveDraft(projectId)
   }, [projectId, conversationId])
 
-  const canSend = !isEmptyDraft(state.draft) && !busy && state.copying === 0
+  const written = !isEmptyDraft(state.draft)
+  const canSend = written && !(busy && waitingFull) && state.copying === 0
 
   const pickedIds = new Set(picked.map((s) => s.id))
   const filtered = menu
@@ -166,7 +171,7 @@ export function Composer({
       setPicked((list) => list.slice(0, -1))
       return
     }
-    // Enter envia; Shift+Enter quebra a linha.
+    // Enter envia, ou deixa em espera com o agente trabalhando; Shift+Enter quebra a linha.
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       submit()
@@ -311,11 +316,25 @@ export function Composer({
           onClick={() => void pickFiles(projectId, conversationId)}
         />
         <span className="step-panel__spacer" />
-        {canInterrupt ? (
+        {canInterrupt && (
           <Button icon="stop" onClick={onInterrupt}>
             Parar
           </Button>
-        ) : (
+        )}
+        {busy && written ? (
+          <Button
+            variant="accent"
+            disabled={!canSend}
+            title={
+              waitingFull
+                ? `Já há ${MAX_WAITING} mensagens em espera. Cancele uma para escrever outra.`
+                : `Vai quando o ${agentName} terminar.`
+            }
+            onClick={submit}
+          >
+            Deixar em espera
+          </Button>
+        ) : canInterrupt ? null : (
           <Button variant="accent" icon="send" disabled={!canSend} onClick={submit}>
             Enviar
           </Button>

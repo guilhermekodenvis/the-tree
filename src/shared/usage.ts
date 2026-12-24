@@ -145,6 +145,16 @@ export function limitText(agent: AgentId, resetsAt: number | null, now: number):
   return `${start} Renova ${when}${left}. Depois disso, mande "continuar".`
 }
 
+/**
+ * Por que a espera de uma conversa parou, quando o erro dela é o aviso de limite acima (e com
+ * a mesma hora); undefined para qualquer outro erro.
+ */
+export function waitingLimitText(agent: AgentId, error: string): string | undefined {
+  if (!error.startsWith(`O limite de uso do ${NAMES[agent]} acabou.`)) return undefined
+  const when = / Renova (.+?)(?:, daqui a |\. Depois disso)/.exec(error)?.[1]
+  return `O limite do ${NAMES[agent]} acabou. Envie depois que renovar${when ? `, ${when}` : ''}.`
+}
+
 /** Aviso ao lado do resumo em tempo real, que é sempre escrito pelo Claude. */
 export function summaryLimitText(resetsAt: number | null, now: number): string {
   const start = 'O resumo não foi atualizado porque o limite do Claude acabou.'

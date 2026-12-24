@@ -65,6 +65,7 @@ import {
 } from './timing'
 import { resetTurns } from './exchange'
 import { refreshUsage } from '../usage/service'
+import { waitingLimitText } from '../../shared/usage'
 import { claudeAdapter } from './claude'
 import { codexAdapter } from './codex'
 import * as drafts from './drafts'
@@ -205,6 +206,8 @@ export class AgentManager {
    * foi parada nem deu erro. Ao abrir o app nenhuma está aqui, então a espera começa parada.
    */
   private flowing = new Set<string>()
+  /** Conversas em que a espera parou porque o limite de uso acabou, e o texto que diz isso. */
+  private limits = new Map<string, string>()
   private seq = 0
   /**
    * Sessões que pediram algo ao dono com a resposta já terminada (uma tarefa em segundo plano
@@ -254,7 +257,9 @@ export class AgentManager {
       starting: this.starting.has(conversationId),
       error: this.failures.get(conversationId) ?? null,
       waiting,
-      paused: waiting.length > 0 && !this.flowing.has(conversationId) ? PAUSED : null
+      paused: waiting.length > 0 && !this.flowing.has(conversationId)
+          ? (this.limits.get(conversationId) ?? PAUSED)
+          : null
     }
   }
 
@@ -336,6 +341,7 @@ export class AgentManager {
     this.summaries.forget(conversationId)
     this.failures.delete(conversationId)
     this.flowing.delete(conversationId)
+    this.limits.delete(conversationId)
     timingForgotten(conversationId)
     await history.remove(projectId, conversationId)
     await drafts.remove(projectId, conversationId)
@@ -742,7 +748,9 @@ export class AgentManager {
     const sent = record.items.findLastIndex((item) => item.kind === 'user')
     const answered = last && record.items.indexOf(last) > sent ? last : undefined
     if (event.status === 'error' || answered?.kind === 'error') {
-      this.hold(projectId, conversationId)
+      const limit =
+        answered?.kind === 'error' ? waitingLimitText(session.agent, answered.text) : undefined
+      this.hold(projectId, conversationId, limit)
       timingEnded(conversationId, id, 'failed')
       void this.tell(session, 'error', 'parou', answered?.kind === 'error' ? answered.text : '')
     } else {
@@ -773,23 +781,30 @@ export class AgentManager {
     tell(target, mark, { title: `${name} ${what}`, detail, ...notice, project })
   }
 
-  /** O dono enviou uma mensagem (nova, ou uma "Não enviada" de novo, com o mesmo id). */
+  /**
+   * O dono enviou uma mensagem (nova, ou uma "Não enviada" de novo, com o mesmo id). Nova e com
+   * o agente ocupado: fica em espera, se houver vaga.
+   */
   async send(
     projectId: string,
     conversationId: string,
     messageId: string,
     message: unknown
-  ): Promise<void> {
+  ): Promise<'delivered' | 'waiting'> {
     if (!/^[\w-]{1,64}$/.test(messageId)) throw new Error('Mensagem inválida.')
     const { items } = await history.get(projectId, conversationId)
     // "Tentar de novo" na mensagem de outro agente: continua sendo dele, como ele escreveu.
     const old = items.find((item) => item.id === messageId)
     const theirs = old?.kind === 'user' && old.from ? { text: old.text, from: old.from } : {}
-    await this.dispatch(projectId, conversationId, {
-      id: messageId,
-      ...cleanDraft(message),
-      ...theirs
-    })
+    const sent: WaitingMessage = { id: messageId, ...cleanDraft(message), ...theirs }
+    const waiting = this.waitingOf(projectId, conversationId)
+    if (waiting.some((m) => m.id === messageId)) throw new Error('Esta mensagem já está em espera.')
+    if (!old && this.isBusy(conversationId) && waiting.length < MAX_WAITING) {
+      this.setWaiting(projectId, conversationId, [...waiting, sent])
+      return 'waiting'
+    }
+    await this.dispatch(projectId, conversationId, sent)
+    return 'delivered'
   }
 
   // ---- Em espera ----------------------------------------------------------------
@@ -830,10 +845,16 @@ export class AgentManager {
     if (message) await this.dispatch(projectId, conversationId, message)
   }
 
-  async cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<void> {
+  /** Tira da espera sem enviar. false = já não estava lá (acabou de ir para o agente). */
+  async cancelWaiting(
+    projectId: string,
+    conversationId: string,
+    messageId: string
+  ): Promise<boolean> {
     await history.get(projectId, conversationId)
-    this.takeWaiting(projectId, conversationId, messageId)
+    const taken = this.takeWaiting(projectId, conversationId, messageId)
     this.pushState(projectId, conversationId)
+    return taken !== undefined
   }
 
   private setWaiting(projectId: string, conversationId: string, waiting: WaitingMessage[]): void {
@@ -856,8 +877,9 @@ export class AgentManager {
   }
 
   /** A resposta não chegou ao fim: nada vai sozinho em cima de um problema. */
-  private hold(projectId: string, conversationId: string): void {
+  private hold(projectId: string, conversationId: string, limit?: string): void {
     this.flowing.delete(conversationId)
+    if (limit) this.limits.set(conversationId, limit)
     if (this.waitingOf(projectId, conversationId).length > 0) {
       this.pushState(projectId, conversationId)
     }
@@ -906,6 +928,7 @@ export class AgentManager {
     if (!message.from) resetTurns(projectId)
     this.sending.add(conversationId)
     this.flowing.add(conversationId)
+    this.limits.delete(conversationId)
     this.failures.delete(conversationId)
     // O relógio começa já: iniciar o agente também é tempo de espera.
     timingSent(conversationId, {

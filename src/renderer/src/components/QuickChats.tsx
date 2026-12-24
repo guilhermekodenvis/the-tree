@@ -256,6 +256,7 @@ export function QuickChatScreen({ state }: { state: ConversationsState }) {
       onEditUnsent={(id) => void state.editUnsent(QUICK_PROJECT_ID, conversation.id, id)}
       onSendWaiting={(id) => void state.sendWaiting(QUICK_PROJECT_ID, conversation.id, id)}
       onCancelWaiting={(id) => void state.cancelWaiting(QUICK_PROJECT_ID, conversation.id, id)}
+      onEditWaiting={(id) => void state.editWaiting(QUICK_PROJECT_ID, conversation.id, id)}
       onRespond={(requestId, allow) => void state.respond(conversation.id, requestId, allow)}
       onAnswer={(requestId, answers) => void state.answer(conversation.id, requestId, answers)}
       onInterrupt={() => void state.interrupt(conversation.id)}

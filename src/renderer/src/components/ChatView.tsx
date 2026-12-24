@@ -1,6 +1,7 @@
 // Conversa com um agente: histórico, pedidos de autorização e caixa de mensagem.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { agentInfo, menuModels, type Choice } from '../../../shared/agents'
+import { MAX_WAITING } from '../../../shared/chat'
 import type {
   AgentId,
   AgentSettings,
@@ -61,6 +62,7 @@ interface Props {
   /** Botões de uma mensagem "Em espera". */
   onSendWaiting(messageId: string): void
   onCancelWaiting(messageId: string): void
+  onEditWaiting(messageId: string): void
   onRespond(requestId: string, allow: boolean): void
   onAnswer(requestId: string, answers: QuestionAnswers | null): void
   onInterrupt(): void
@@ -121,6 +123,7 @@ export function ChatView(props: Props) {
     onEditUnsent,
     onSendWaiting,
     onCancelWaiting,
+    onEditWaiting,
     onRespond,
     onAnswer,
     onInterrupt
@@ -284,6 +287,7 @@ export function ChatView(props: Props) {
         </div>
 
         <WaitingList
+          conversationId={conversationId}
           messages={chat.waiting}
           paused={chat.paused}
           onSendNow={(id) => {
@@ -291,6 +295,7 @@ export function ChatView(props: Props) {
             onSendWaiting(id)
           }}
           onCancel={onCancelWaiting}
+          onEdit={onEditWaiting}
         />
         <Composer
           projectId={projectId}
@@ -298,6 +303,7 @@ export function ChatView(props: Props) {
           agentName={agentName}
           busy={busy}
           canInterrupt={busy && !starting}
+          waitingFull={chat.waiting.length >= MAX_WAITING}
           loadSkills={loadSkills}
           onSend={(text, skills, attachments) => {
             stickToBottom.current = true
