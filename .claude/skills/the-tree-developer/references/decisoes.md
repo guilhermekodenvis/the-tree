@@ -78,8 +78,9 @@ mudar uma regra destas, confirme com ele antes.
   projetos, configurações).
 - Sempre **só o projeto de quem chama**; chats rápidos não têm. Cada grupo é liberado
   ou bloqueado em Configurações (chaves `agents`, `automations`, `skills`, `settings`,
-  padrão liberado); passam sem pedir autorização, como as Atividades, **menos mudar ou
-  apagar outro agente** (v1.7, abaixo). Coisas são
+  padrão liberado); passam sem pedir autorização, como as Atividades, **menos** mudar ou
+  apagar outro agente, criar um com bypass ou com o primeiro prompt, e criar, mudar ou rodar
+  automação com passo de agente (v1.7, abaixo). Coisas são
   achadas pelo id **ou pelo nome** (o agente costuma saber só o nome).
 - **Agentes**: `agents_list` (marca `esta_conversa`), `agent_create` (Claude ou
   ChatGPT; modelo/esforço pelo nome da tela), `agent_update` (nome, modelo, esforço,
@@ -204,6 +205,18 @@ mudar uma regra destas, confirme com ele antes.
     mensagem. Se ele não chegar, o agente fica, com a mensagem "Não enviada".
   - A conversa nasce com a nota "Criado por {agente} em ...", que diz se o bypass está ligado, e
     com o ponto "Agente novo, criado por {agente}" na lista. A tela não troca de conversa.
+- **S12, automação não é atalho para o bypass** (`authorizeAutomation` em `tools/project.ts`):
+  - O agente de uma automação roda sempre com bypass. Sem esta regra, um agente sem bypass
+    criava uma automação, mandava rodar e conseguia por ela o que o dono não tinha autorizado.
+  - Criar, mudar ou rodar uma que **tenha ou passe a ter** passo de agente (também dentro de
+    "se" e de loops) pede o cartão, que o bypass não aprova. Qualquer mudança conta, até o
+    horário. O CEO faz sem pedir. Sem passo de agente, sem cartão.
+  - O cartão mostra quando ela roda, o texto de cada passo de agente e, se o texto usa
+    variáveis, de onde elas vêm: `{{x}}` sozinho não diz nada ao dono. "Permitir" vale para o
+    que foi lido: se a automação mudou com o cartão aberto, nada é feito.
+  - Agente de automação não cria, muda nem roda automação com passo de agente.
+  - Criada ou mudada por agente deixa nota na conversa de quem fez. As do dono, feitas na tela
+    ou disparadas por horário e por regra do quadro, não mudam.
 - **"Em espera"** (`ConversationRecord.waiting`, `WaitingList.tsx`): destino ocupado recebe
   quando terminar, uma de cada vez, em ordem, até 5 (`MAX_WAITING`). Aguardando autorização
   conta como ocupado. Só anda sozinha se a última resposta chegou ao fim (`flowing`); Parar,
@@ -528,7 +541,8 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
 - Variáveis de sempre: `agora` e `execucao` (`id`, `gatilho`, `automacao`).
 - Passo agente com saída tipada: o prompt pede um bloco ```json no fim e o motor lê o
   último bloco; se não vier válido, o passo falha.
-- **Agentes de automação rodam sempre com bypass.**
+- **Agentes de automação rodam sempre com bypass.** Por isso um agente que não é o CEO pede ao
+  dono para criar, mudar ou rodar uma que tenha passo de agente (S12, v1.7).
 - **Erro: para tudo e avisa.** Execuções que falharam ou aguardam aprovação e ainda
   não foram vistas geram uma **bolinha** na aba Automações, em "Execuções" e na
   lista; abrir a execução a marca como vista.
