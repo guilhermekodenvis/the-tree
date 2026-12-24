@@ -2,7 +2,7 @@
 import { useEffect } from 'react'
 import { agentName } from '../../../shared/agents'
 import type { Project } from '../../../shared/types'
-import type { ConversationsState } from '../hooks/useConversations'
+import { emptyChat, type ConversationsState } from '../hooks/useConversations'
 import { AgentList } from './AgentList'
 import { ChatView } from './ChatView'
 import { Icon } from './ui/Icon'
@@ -62,7 +62,7 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
               current: list?.find((c) => c.ceo && c.id !== conversation.id)?.name ?? null,
               onChange: (on) => void state.setCeo(project.id, conversation.id, on)
             }}
-            chat={state.chatOf(conversation.id) ?? { sessionId: null, status: 'idle', items: [], loaded: false }}
+            chat={state.chatOf(conversation.id) ?? emptyChat()}
             title={conversation.name}
             visible={visible}
             agent={conversation.agent}

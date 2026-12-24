@@ -73,9 +73,10 @@ export function setUndelivered(items: ChatItem[], id?: string): ChatItem[] {
   )
 }
 
-/** Item criado pelo app (o main avisa a tela com o mesmo id): entra no fim, uma vez só. */
-export function addItem(items: ChatItem[], item: ChatItem): ChatItem[] {
-  return items.some((i) => i.id === item.id) ? items : [...items, item]
+/** Item que o app pôs ou mudou: se já estava lá, troca no lugar; senão, entra no fim. */
+export function putItem(items: ChatItem[], item: ChatItem): ChatItem[] {
+  const index = items.findIndex((i) => i.id === item.id && i.kind === item.kind)
+  return index === -1 ? [...items, item] : items.with(index, item)
 }
 
 export function setPermission(
@@ -116,7 +117,7 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
   switch (event.type) {
     case 'text': {
       // Pedaços do mesmo bloco de texto se juntam no mesmo balão, mesmo que uma nota do
-      // app tenha entrado no meio (ver addItem).
+      // app tenha entrado no meio (ver putItem).
       const index = items.findLastIndex((i) => i.kind === 'assistant' && i.id === event.key)
       const bubble = items[index]
       if (bubble?.kind === 'assistant') {

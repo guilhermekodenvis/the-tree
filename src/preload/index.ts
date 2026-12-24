@@ -3,9 +3,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AccountId,
-  AgentEvent,
-  ChatItem,
   ConversationSummary,
+  ConversationUpdate,
   FilesChanged,
   ProjectChange,
   TreeApi,
@@ -163,9 +162,10 @@ const api: TreeApi = {
   },
   conversations: {
     list: (projectId) => ipcRenderer.invoke('conversations:list', projectId),
-    items: (projectId, id) => ipcRenderer.invoke('conversations:items', projectId, id),
-    addMessage: (projectId, conversationId, messageId, message) =>
-      ipcRenderer.invoke('conversations:addMessage', projectId, conversationId, messageId, message),
+    open: (projectId, id) => ipcRenderer.invoke('conversations:open', projectId, id),
+    onUpdate: (listener) => listen<ConversationUpdate>('conversations:update', listener),
+    send: (projectId, conversationId, messageId, message) =>
+      ipcRenderer.invoke('conversations:send', projectId, conversationId, messageId, message),
     removeUnsent: (projectId, conversationId, messageId) =>
       ipcRenderer.invoke('conversations:removeUnsent', projectId, conversationId, messageId),
     create: (projectId, agent) => ipcRenderer.invoke('conversations:create', projectId, agent),
@@ -181,8 +181,6 @@ const api: TreeApi = {
     removeAll: (projectId) => ipcRenderer.invoke('conversations:removeAll', projectId),
     setPreset: (projectId, conversationId, preset) =>
       ipcRenderer.invoke('conversations:setPreset', projectId, conversationId, preset),
-    onItem: (listener) =>
-      listen<{ conversationId: string; item: ChatItem }>('conversations:item', listener),
     getSummary: (projectId, conversationId) =>
       ipcRenderer.invoke('conversations:getSummary', projectId, conversationId),
     setSummary: (projectId, conversationId, value) =>
@@ -208,16 +206,12 @@ const api: TreeApi = {
   agents: {
     catalog: () => ipcRenderer.invoke('agents:catalog'),
     onCatalog: (listener) => listen<AgentCatalog[]>('agents:catalog', listener),
-    start: (projectId, conversationId) =>
-      ipcRenderer.invoke('agents:start', projectId, conversationId),
-    send: (sessionId, messageId) => ipcRenderer.invoke('agents:send', sessionId, messageId),
     respond: (sessionId, requestId, allow) =>
       ipcRenderer.invoke('agents:respond', sessionId, requestId, allow),
     answer: (sessionId, requestId, answers) =>
       ipcRenderer.invoke('agents:answer', sessionId, requestId, answers),
     interrupt: (sessionId) => ipcRenderer.invoke('agents:interrupt', sessionId),
-    stop: (sessionId) => ipcRenderer.invoke('agents:stop', sessionId),
-    onEvent: (listener) => listen<AgentEvent>('agents:event', listener)
+    stop: (sessionId) => ipcRenderer.invoke('agents:stop', sessionId)
   }
 }
 

@@ -98,9 +98,8 @@ export function registerIpc(hooks: {
   ipcMain.handle('timing:list', () => timingList())
 
   const agents = new AgentManager(
-    (event) => broadcast('agents:event', event),
-    (change) => broadcast('conversations:summary', change),
-    (added) => broadcast('conversations:item', added)
+    (update) => broadcast('conversations:update', update),
+    (change) => broadcast('conversations:summary', change)
   )
   // O motor e as regras do quadro se conhecem: a execução avisa o quadro (estado no
   // card, mover ao terminar) e o passo "Mover card" passa pelas regras.
@@ -364,8 +363,8 @@ export function registerIpc(hooks: {
   )
 
   ipcMain.handle('conversations:list', (_e, projectId: string) => agents.list(projectId))
-  ipcMain.handle('conversations:items', (_e, projectId: string, id: string) =>
-    agents.items(projectId, id)
+  ipcMain.handle('conversations:open', (_e, projectId: string, id: string) =>
+    agents.open(projectId, id)
   )
   ipcMain.handle('conversations:create', (_e, projectId: string, agent: AgentId) =>
     agents.create(projectId, agent)
@@ -422,9 +421,9 @@ export function registerIpc(hooks: {
   )
 
   ipcMain.handle(
-    'conversations:addMessage',
+    'conversations:send',
     (_e, p: unknown, id: unknown, messageId: unknown, message: unknown) =>
-      agents.addMessage(text(p), text(id), text(messageId), message)
+      agents.send(text(p), text(id), text(messageId), message)
   )
   ipcMain.handle('conversations:removeUnsent', (_e, p: unknown, id: unknown, m: unknown) =>
     agents.removeUnsent(text(p), text(id), text(m))
@@ -444,14 +443,6 @@ export function registerIpc(hooks: {
       agents.saveQuestionDraft(text(p), text(id), text(request), partial)
   )
   ipcMain.handle('drafts:flush', (_e, p: unknown) => agents.flushDrafts(text(p)))
-
-  ipcMain.handle('agents:start', (_e, projectId: string, conversationId: string) =>
-    agents.start(projectId, conversationId)
-  )
-  // A mensagem já está gravada na conversa (conversations:addMessage); aqui vai só o id.
-  ipcMain.handle('agents:send', (_e, sessionId: unknown, messageId: unknown) =>
-    agents.send(text(sessionId), text(messageId))
-  )
 
   ipcMain.handle('updates:state', () => updateState())
   ipcMain.handle('updates:check', () => checkNow())

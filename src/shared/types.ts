@@ -389,6 +389,41 @@ export type ChatItem =
   | { kind: 'note'; id: string; text: string; changes?: NoteChange[] }
   | { kind: 'error'; id: string; text: string }
 
+/**
+ * Como a conversa está agora. Vem do processo principal: a resposta pode ter sido pedida pelo
+ * app (outro agente mandou a mensagem), com a conversa aberta na tela ou não.
+ */
+export interface ConversationLive {
+  /** Sessão do agente; null = nenhuma aberta (a próxima mensagem inicia). */
+  sessionId: string | null
+  status: SessionStatus
+  /** O agente está iniciando para receber a mensagem. */
+  starting: boolean
+  /** Por que a última mensagem não chegou ao agente. */
+  error: string | null
+}
+
+/** O que mudou numa conversa. */
+export type ConversationChange =
+  | { kind: 'event'; event: AgentEvent }
+  /** Item novo, ou um que já estava lá e mudou (o mesmo id). */
+  | { kind: 'item'; item: ChatItem }
+  | { kind: 'live'; live: ConversationLive }
+
+/** `seq` cresce a cada mudança: é o que liga as mudanças ao retrato (ConversationSnapshot). */
+export interface ConversationUpdate {
+  seq: number
+  conversationId: string
+  change: ConversationChange
+}
+
+/** A conversa inteira num instante; as mudanças com `seq` maior vêm depois dela. */
+export interface ConversationSnapshot {
+  seq: number
+  items: ChatItem[]
+  live: ConversationLive
+}
+
 /** Um campo que mudou, como o dono lê. Vazio = "Nenhuma". */
 export interface NoteChange {
   label: string
@@ -670,14 +705,19 @@ export interface TreeApi {
   conversations: {
     /** Conversas do projeto, na ordem escolhida. Não inicia nenhum processo. */
     list(projectId: string): Promise<Conversation[]>
-    /** Itens já trocados numa conversa (histórico salvo). */
-    items(projectId: string, conversationId: string): Promise<ChatItem[]>
+    /** A conversa como está agora: histórico e o que o agente dela está fazendo. */
+    open(projectId: string, conversationId: string): Promise<ConversationSnapshot>
     /**
-     * Grava uma mensagem no fim da conversa antes de ela ir para o agente (ver
-     * agents.send). Assim ela não se perde se o agente não iniciar: fica "Não enviada".
-     * O mesmo id de uma não enviada a põe de novo a caminho, sem duplicar.
+     * Mudou algo numa conversa: resposta chegando, nota do app, agente iniciando. Vem de
+     * todas, também das que a tela não abriu nem iniciou.
      */
-    addMessage(
+    onUpdate(listener: (update: ConversationUpdate) => void): () => void
+    /**
+     * Grava a mensagem na conversa e a leva ao agente, iniciando-o se preciso. Falha se ela
+     * não chegou a ele; aí fica na conversa como "Não enviada". O mesmo id de uma não
+     * enviada a põe de novo a caminho, sem duplicar.
+     */
+    send(
       projectId: string,
       conversationId: string,
       messageId: string,
@@ -717,11 +757,6 @@ export interface TreeApi {
       conversationId: string,
       preset: Partial<ConversationPreset>
     ): Promise<ConversationPreset>
-    /**
-     * O app pôs um item na conversa sem ser pela sessão dela (ex.: a nota de que outro
-     * agente mudou as instruções). A conversa pode nem ter agente rodando.
-     */
-    onItem(listener: (added: { conversationId: string; item: ChatItem }) => void): () => void
     /** Resumo em tempo real da conversa. */
     getSummary(projectId: string, conversationId: string): Promise<ConversationSummary>
     /**
@@ -779,13 +814,6 @@ export interface TreeApi {
     catalog(): Promise<AgentCatalog[]>
     /** A lista de modelos mudou (lançamento novo, Claude Code atualizado). */
     onCatalog(listener: (list: AgentCatalog[]) => void): () => void
-    /** Inicia o agente de uma conversa, retomando o que já foi dito nela. */
-    start(projectId: string, conversationId: string): Promise<AgentSession>
-    /**
-     * Manda ao agente uma mensagem já gravada com conversations.addMessage. Falha se ela
-     * não chegou ao agente (aí ela fica "Não enviada" na conversa).
-     */
-    send(sessionId: string, messageId: string): Promise<void>
     /** Responde a um pedido de autorização (evento 'permission'). */
     respond(sessionId: string, requestId: string, allow: boolean): Promise<void>
     /**
@@ -796,7 +824,5 @@ export interface TreeApi {
     /** Interrompe a resposta em andamento; a conversa continua aberta. */
     interrupt(sessionId: string): Promise<void>
     stop(sessionId: string): Promise<void>
-    /** Devolve uma função para cancelar a escuta. */
-    onEvent(listener: (event: AgentEvent) => void): () => void
   }
 }

@@ -7,11 +7,10 @@
 // de novo e retoma de onde parou.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  addItem,
   addUnsent,
   applyEvent,
+  putItem,
   removeUnsent,
-  setDelivered,
   setPermission,
   setUndelivered
 } from '../../../shared/chat'
@@ -21,22 +20,24 @@ import type {
   ChatDraft,
   ChatItem,
   Conversation,
+  ConversationLive,
   ConversationPreset,
+  ConversationUpdate,
   Attachment,
   QuestionAnswers,
-  PickedSkill,
-  SessionStatus
+  PickedSkill
 } from '../../../shared/types'
 import { forgetDraft, forgetQuestion, openDraft, updateDraft } from '../lib/drafts'
 import { messageOf } from '../lib/errors'
 
-export interface Chat {
-  /** Sessão ativa no processo principal; null enquanto o agente não está rodando. */
-  sessionId: string | null
-  status: SessionStatus
+export interface Chat extends ConversationLive {
   items: ChatItem[]
   /** O histórico salvo já foi carregado. */
   loaded: boolean
+  /** Até onde o retrato da conversa vai (ver ConversationSnapshot). */
+  seq: number
+  /** O que mudou enquanto o retrato não chegava. */
+  early: ConversationUpdate[]
 }
 
 export interface ConversationsState {
@@ -96,14 +97,37 @@ const without = <T>(map: ById<T>, key: string): ById<T> => {
   return rest
 }
 
-const emptyChat = (): Chat => ({ sessionId: null, status: 'idle', items: [], loaded: false })
+export const emptyChat = (): Chat => ({
+  sessionId: null,
+  status: 'idle',
+  starting: false,
+  error: null,
+  items: [],
+  loaded: false,
+  seq: 0,
+  early: []
+})
+
+function applyUpdate(chat: Chat, { seq, change }: ConversationUpdate): Chat {
+  // O retrato já trouxe esta mudança.
+  if (seq <= chat.seq) return chat
+  switch (change.kind) {
+    case 'event': {
+      const { event } = change
+      const status = event.type === 'status' ? event.status : chat.status
+      return { ...chat, status, items: applyEvent(chat.items, event) }
+    }
+    case 'item':
+      return { ...chat, items: putItem(chat.items, change.item) }
+    case 'live':
+      return { ...chat, ...change.live }
+  }
+}
 
 export function useConversations(): ConversationsState {
   const [lists, setLists] = useState<ById<Conversation[]>>({})
   const [selected, setSelected] = useState<ById<string>>({})
   const [chats, setChats] = useState<ById<Chat>>({})
-  const [starting, setStarting] = useState<ById<true>>({})
-  const [errors, setErrors] = useState<ById<string>>({})
   const [listError, setListError] = useState<string | null>(null)
 
   // Cópias sempre atuais, para as ações não dependerem de um estado antigo.
@@ -128,32 +152,25 @@ export function useConversations(): ConversationsState {
     [updateChat]
   )
 
-  // Eventos dos agentes chegam pelo id da sessão; acha a conversa dona dela.
+  // Tudo que muda numa conversa chega por aqui, tenha a resposta sido pedida por esta tela ou
+  // não (outro agente pode ter mandado a mensagem). Conversa que ainda não foi aberta não
+  // precisa guardar nada: o retrato dela (loadChat) já virá com tudo.
   useEffect(() => {
-    return window.api.agents.onEvent((event) => {
-      if (event.type === 'question' || event.type === 'question-resolved') {
-        const chats = Object.entries(chatsRef.current)
-        const owner = chats.find(([, chat]) => chat.sessionId === event.sessionId)?.[0]
-        if (owner) forgetQuestion(owner, event.requestId)
+    return window.api.conversations.onUpdate((update) => {
+      const { conversationId, change } = update
+      if (change.kind === 'event') {
+        const { event } = change
+        if (event.type === 'question' || event.type === 'question-resolved') {
+          forgetQuestion(conversationId, event.requestId)
+        }
       }
       setChats((prev) => {
-        const id = Object.keys(prev).find((key) => prev[key].sessionId === event.sessionId)
-        if (!id) return prev
-        const chat = prev[id]
-        const status = event.type === 'status' ? event.status : chat.status
-        return { ...prev, [id]: { ...chat, status, items: applyEvent(chat.items, event) } }
-      })
-    })
-  }, [])
-
-  // Notas que o app põe na conversa (ela pode nem ter sessão). Se o histórico ainda não
-  // foi carregado, a nota já vem nele.
-  useEffect(() => {
-    return window.api.conversations.onItem(({ conversationId, item }) => {
-      setChats((prev) => {
         const chat = prev[conversationId]
-        if (!chat?.loaded) return prev
-        return { ...prev, [conversationId]: { ...chat, items: addItem(chat.items, item) } }
+        if (!chat) return prev
+        const next = chat.loaded
+          ? applyUpdate(chat, update)
+          : { ...chat, early: [...chat.early, update] }
+        return next === chat ? prev : { ...prev, [conversationId]: next }
       })
     })
   }, [])
@@ -200,21 +217,26 @@ export function useConversations(): ConversationsState {
     [refreshList]
   )
 
-  const loadChat = useCallback((projectId: string, conversationId: string) => {
-    if (requestedChats.current.has(conversationId)) return
-    requestedChats.current.add(conversationId)
-    window.api.conversations
-      .items(projectId, conversationId)
-      .then((items) => {
-        setChats((prev) => {
-          const current = prev[conversationId]
-          // Se a conversa já começou nesta sessão do app, o que está na tela vale mais.
-          if (current?.loaded) return prev
-          return { ...prev, [conversationId]: { ...(current ?? emptyChat()), items, loaded: true } }
-        })
-      })
-      .catch(() => updateChat(conversationId, (chat) => ({ ...chat, loaded: true })))
-  }, [updateChat])
+  const loadChat = useCallback(
+    (projectId: string, conversationId: string) => {
+      if (requestedChats.current.has(conversationId)) return
+      requestedChats.current.add(conversationId)
+      // Desde já, para guardar o que mudar enquanto o retrato não chega.
+      updateChat(conversationId, (chat) => chat)
+      window.api.conversations
+        .open(projectId, conversationId)
+        .then(({ seq, items, live }) =>
+          updateChat(conversationId, (chat) => {
+            // O que você enviou antes de o retrato chegar, se ele ainda não tem.
+            const sent = chat.items.filter((mine) => !items.some((item) => item.id === mine.id))
+            const opened = { ...chat, ...live, items: [...items, ...sent], loaded: true, seq }
+            return chat.early.reduce(applyUpdate, { ...opened, early: [] })
+          })
+        )
+        .catch(() => updateChat(conversationId, (chat) => ({ ...chat, loaded: true })))
+    },
+    [updateChat]
+  )
 
   /** Ações da lista: mostram o erro no topo da lista se falharem. */
   const guarded = useCallback(async (action: () => Promise<void>) => {
@@ -382,70 +404,28 @@ export function useConversations(): ConversationsState {
     requestedLists.current.delete(projectId)
   }, [])
 
-  /** Inicia o agente da conversa. Devolve o id da sessão, ou null se falhou. */
-  const launch = useCallback(
-    async (projectId: string, conversationId: string): Promise<string | null> => {
-      setErrors((prev) => without(prev, conversationId))
-      setStarting((prev) => ({ ...prev, [conversationId]: true }))
-      try {
-        const session = await window.api.agents.start(projectId, conversationId)
-        return session.id
-      } catch (err) {
-        setErrors((prev) => ({ ...prev, [conversationId]: messageOf(err) }))
-        return null
-      } finally {
-        setStarting((prev) => without(prev, conversationId))
-      }
-    },
-    []
-  )
-
   /**
-   * Envia uma mensagem (nova, ou a mesma de novo com o id dela). Ela é gravada na conversa
-   * antes de o agente iniciar: se não chegar a ele, fica "Não enviada".
+   * Envia uma mensagem (nova, ou a mesma de novo com o id dela). Ela aparece na hora; quem a
+   * grava e inicia o agente é o processo principal, que conta cada passo (onUpdate).
    */
   const deliver = useCallback(
     async (projectId: string, conversationId: string, id: string, message: ChatDraft) => {
-      const chat = chatsRef.current[conversationId] ?? emptyChat()
-      setErrors((prev) => without(prev, conversationId))
-      updateChat(conversationId, (current) => ({
-        ...current,
-        loaded: true,
-        items: addUnsent(current.items, id, message)
+      updateChat(conversationId, (chat) => ({
+        ...chat,
+        error: null,
+        items: addUnsent(chat.items, id, message)
       }))
-      const failed = (err?: unknown): void => {
-        if (err !== undefined) {
-          setErrors((prev) => ({ ...prev, [conversationId]: messageOf(err) }))
-        }
-        updateChat(conversationId, (current) => ({
-          ...current,
-          // 'error' veio do processo principal: a próxima mensagem inicia outro agente.
-          status: current.status === 'error' ? 'error' : 'idle',
-          items: setUndelivered(current.items, id)
-        }))
-      }
-
       try {
-        await window.api.conversations.addMessage(projectId, conversationId, id, message)
-        let sessionId = chat.sessionId
-        // Agente parado (conversa nova, adormecida ou que caiu): inicia e retoma o histórico.
-        if (!sessionId || chat.status === 'error') {
-          updateChat(conversationId, (current) => ({ ...current, status: 'running' }))
-          sessionId = await launch(projectId, conversationId)
-          if (!sessionId) return failed()
-          const started = sessionId
-          updateChat(conversationId, (current) => ({ ...current, sessionId: started }))
-        }
-        await window.api.agents.send(sessionId, id)
-        updateChat(conversationId, (current) => ({
-          ...current,
-          items: setDelivered(current.items, id)
-        }))
+        await window.api.conversations.send(projectId, conversationId, id, message)
       } catch (err) {
-        failed(err)
+        updateChat(conversationId, (chat) => ({
+          ...chat,
+          error: messageOf(err),
+          items: setUndelivered(chat.items, id)
+        }))
       }
     },
-    [updateChat, launch]
+    [updateChat]
   )
 
   const send = useCallback(
@@ -477,7 +457,7 @@ export function useConversations(): ConversationsState {
     async (projectId: string, conversationId: string, messageId: string) => {
       const message = unsentOf(conversationId, messageId)
       if (!message) return
-      setErrors((prev) => without(prev, conversationId))
+      updateChat(conversationId, (chat) => ({ ...chat, error: null }))
       try {
         // Primeiro a caixa, depois a conversa: em nenhum momento a mensagem fica sem lugar.
         updateDraft(projectId, conversationId, () => message)
@@ -556,8 +536,8 @@ export function useConversations(): ConversationsState {
     removeAll,
     chatOf: (conversationId) => chats[conversationId] ?? null,
     loadChat,
-    isStarting: (conversationId) => conversationId in starting,
-    errorOf: (conversationId) => errors[conversationId] ?? null,
+    isStarting: (conversationId) => chats[conversationId]?.starting ?? false,
+    errorOf: (conversationId) => chats[conversationId]?.error ?? null,
     listError,
     send,
     retry,

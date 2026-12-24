@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { agentName } from '../../../shared/agents'
 import { ACTIVITY_LABEL, type ConversationActivity } from '../../../shared/activity'
 import { QUICK_PROJECT_ID, type AgentId, type Conversation } from '../../../shared/types'
-import type { ConversationsState } from '../hooks/useConversations'
+import { emptyChat, type ConversationsState } from '../hooks/useConversations'
 import { refreshAgentStatus, useReadyAgents } from '../hooks/useReadyAgents'
 import { useActivity } from '../lib/activity'
 import { ActivityMark, AgentDot, attentionOf } from './ActivityMark'
@@ -217,12 +217,7 @@ export function QuickChatScreen({ state }: { state: ConversationsState }) {
     )
   }
 
-  const chat = state.chatOf(conversation.id) ?? {
-    sessionId: null,
-    status: 'idle' as const,
-    items: [],
-    loaded: false
-  }
+  const chat = state.chatOf(conversation.id) ?? emptyChat()
 
   return (
     <ChatView

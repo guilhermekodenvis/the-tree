@@ -57,9 +57,35 @@ function migrate(parsed: unknown): ProjectChats {
   return { conversations: [] }
 }
 
+/**
+ * Leituras em andamento. Quem pede o mesmo projeto no meio de uma espera por ela: com duas
+ * leituras ao mesmo tempo, a que terminasse por último poria a versão do disco por cima do
+ * que já tinha mudado (a tela e a ferramenta de um agente fazem isso).
+ */
+const loading = new Map<string, Promise<void>>()
+
 export async function load(projectId: string): Promise<ProjectChats> {
-  const cached = cache.get(projectId)
-  if (cached) return cached
+  if (!cache.has(projectId)) {
+    let reading = loading.get(projectId)
+    if (!reading) {
+      const current: Promise<void> = read(projectId, () => loading.get(projectId) === current)
+      reading = current
+      loading.set(projectId, current)
+      const done = (): void => {
+        if (loading.get(projectId) === current) loading.delete(projectId)
+      }
+      current.then(done, done)
+    }
+    await reading
+  }
+  return now(projectId)
+}
+
+/** O que vale agora. Depois de um `await`, use isto: o que a leitura devolveu pode ter mudado. */
+const now = (projectId: string): ProjectChats => cache.get(projectId) ?? { conversations: [] }
+
+/** Lê do disco para a memória, se `wanted` (o projeto pode ter sido removido no meio). */
+async function read(projectId: string, wanted: () => boolean): Promise<void> {
   let data: ProjectChats = { conversations: [] }
   let migrated = false
   try {
@@ -88,10 +114,10 @@ export async function load(projectId: string): Promise<ProjectChats> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
   }
+  if (!wanted()) return
   cache.set(projectId, data)
   // Grava logo no formato novo, para a conversa convertida manter o mesmo id.
   if (migrated) scheduleSave(projectId)
-  return data
 }
 
 /** Uma gravação por vez em cada projeto: todas passam pelo mesmo arquivo temporário. */
@@ -148,7 +174,8 @@ export function nameOf(projectId: string, value: string): string | undefined {
 }
 
 export async function get(projectId: string, conversationId: string): Promise<ConversationRecord> {
-  const found = (await load(projectId)).conversations.find((c) => c.id === conversationId)
+  await load(projectId)
+  const found = cached(projectId, conversationId)
   if (!found) throw new Error('Esta conversa não existe mais.')
   return found
 }
@@ -162,22 +189,23 @@ export async function create(
   agent: AgentId,
   settings?: Partial<AgentSettings>
 ): Promise<ConversationRecord> {
-  const { conversations } = await load(projectId)
+  await load(projectId)
+  const { conversations } = now(projectId)
   // Nome padrão numerado por agente: "Claude 1", "Claude 2"...
   const base = agentName(agent)
   const used = new Set(conversations.map((c) => c.name))
   let n = conversations.filter((c) => c.agent === agent).length + 1
   while (used.has(`${base} ${n}`)) n++
 
-  const now = Date.now()
+  const createdAt = Date.now()
   const record: ConversationRecord = {
     id: randomUUID(),
     agent,
     name: `${base} ${n}`,
     items: [],
     ...(settings ? { settings } : {}),
-    createdAt: now,
-    updatedAt: now
+    createdAt,
+    updatedAt: createdAt
   }
   setConversations(projectId, [...conversations, record])
   return record
@@ -284,7 +312,8 @@ export async function saveSummary(
 }
 
 export async function remove(projectId: string, conversationId: string): Promise<void> {
-  const { conversations } = await load(projectId)
+  await load(projectId)
+  const { conversations } = now(projectId)
   setConversations(
     projectId,
     conversations.filter((c) => c.id !== conversationId)
@@ -292,7 +321,8 @@ export async function remove(projectId: string, conversationId: string): Promise
 }
 
 export async function reorder(projectId: string, ids: string[]): Promise<void> {
-  const { conversations } = await load(projectId)
+  await load(projectId)
+  const { conversations } = now(projectId)
   const position = new Map(ids.map((id, index) => [id, index]))
   // Conversas que não vieram na lista (não deveria acontecer) vão para o fim.
   const sorted = [...conversations].sort(
@@ -306,6 +336,7 @@ export async function removeProject(projectId: string): Promise<void> {
   clearTimeout(timers.get(projectId))
   timers.delete(projectId)
   cache.delete(projectId)
+  loading.delete(projectId)
   await rm(fileOf(projectId), { force: true })
 }
 

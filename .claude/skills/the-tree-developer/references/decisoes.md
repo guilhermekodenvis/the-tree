@@ -144,7 +144,7 @@ mudar uma regra destas, confirme com ele antes.
 - **Nota da mudança** na conversa mudada, com "Ver o que mudou" (`NoteChange`): gravada
   junto com a mudança (`AgentManager.change`), uma nota só para mudanças juntas. Não dá
   ponto na lista. A conversa pode não ter agente rodando, por isso a nota vai para a tela
-  por `conversations:item`, não por `agents:event`. Apagar deixa a nota em quem apagou.
+  por `conversations:update`, sem depender de sessão. Apagar deixa a nota em quem apagou.
   Mudança feita pelo dono não gera nota.
 - **Um agente lê o outro** (T3, `tools/talk.ts`, chave `agents-talk`): `agent_summary`
   primeiro; `agent_messages` traz as 20 mais recentes e as anteriores sob pedido
@@ -369,9 +369,21 @@ mudar uma regra destas, confirme com ele antes.
   cancelada, como antes, e o cartão mostra "Você tinha marcado / escrito" para copiar
   (`partial` no item). Resposta de pergunta sensível (`secret`) **nunca** é guardada:
   fica só no componente, e o processo principal também a descarta.
+- **A tela acompanha qualquer conversa** (T2, v1.7), mesmo quando quem mandou a mensagem foi
+  o app: só o processo principal grava, inicia o agente e envia, sempre por
+  `AgentManager.dispatch`. Ele marca a conversa como ocupada antes de qualquer `await`, para
+  dois envios ao mesmo tempo não iniciarem dois agentes. A tela recebe tudo por
+  `conversations:update` (evento do agente, item, situação), pelo id da **conversa**, com um
+  número que cresce (`seq`). Abrir uma conversa pede o retrato dela (`conversations.open`:
+  itens, situação e o `seq` daquele instante) e aplica só o que veio depois: por isso dá para
+  abrir no meio de uma resposta sem perder nem repetir texto.
+- **Leitura do arquivo de conversas** (`history.ts`): uma por vez em cada projeto
+  (`loading`). Com duas ao mesmo tempo, a que terminava por último punha a versão do disco
+  por cima do que já tinha mudado. Depois de um `await`, use `cached`, não o que `load`
+  devolveu.
 - **"Não enviada"** (v1.7): a mensagem é gravada na conversa **antes** de o agente iniciar
-  (`conversations.addMessage`, campo `unsent`) e só vira mensagem normal quando chega ao
-  agente (`agents.send` recebe só o id dela). Qualquer falha antes disso (agente não
+  (`AgentManager.dispatch`, campo `unsent`) e só vira mensagem normal quando chega ao
+  agente. Qualquer falha antes disso (agente não
   inicia, skill ou anexo sumiu, app fechado no meio) a deixa "Não enviada", com "Tentar de
   novo" (a mesma, sem duplicar; vai para o fim da conversa) e "Editar" (volta para a caixa;
   desabilitado com a caixa ocupada). O motivo aparece embaixo e não fica no histórico.

@@ -103,7 +103,7 @@ Quase toda mudança segue o mesmo caminho:
 6. Estilos em `design/components.css`, só com tokens.
 
 Avisos do main para a tela usam `broadcast(canal, payload)` no ipc e `listen()` no
-preload (ex.: `agents:event`, `files:changed`, `automations:changed`,
+preload (ex.: `conversations:update`, `files:changed`, `automations:changed`,
 `automations:open`). A tela nunca acessa Node nem disco diretamente.
 
 ## Onde os dados ficam

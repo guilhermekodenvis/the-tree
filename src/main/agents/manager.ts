@@ -8,9 +8,9 @@ import { mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isKnownAgent, resolveSettings } from '../../shared/agents'
 import {
-  addItem,
   addUnsent,
   applyEvent,
+  putItem,
   removeUnsent,
   setDelivered,
   setPermission,
@@ -26,8 +26,12 @@ import type {
   ChatDraft,
   ChatItem,
   Conversation,
+  ConversationChange,
+  ConversationLive,
   ConversationPreset,
   ConversationRecord,
+  ConversationSnapshot,
+  ConversationUpdate,
   PickedSkill,
   QuestionAnswers,
   QuestionPartial,
@@ -172,28 +176,63 @@ export class AgentManager {
   private interrupted = new Set<string>()
   /** Pedidos do app que só o dono responde, pelo id do pedido (ver askOwner). */
   private asks = new Map<string, OwnerAsk>()
+  /** Conversas com uma mensagem a caminho do agente (ele pode ainda estar iniciando). */
+  private sending = new Set<string>()
+  private starting = new Set<string>()
+  /** Por que a última mensagem de cada conversa não chegou ao agente. */
+  private failures = new Map<string, string>()
+  private seq = 0
   /** Resumo em tempo real de cada conversa. */
   readonly summaries: SummaryService
 
-  private readonly emit: (event: AgentEvent) => void
-
   constructor(
-    emit: (event: AgentEvent) => void,
-    onSummary: ConstructorParameters<typeof SummaryService>[0],
-    private readonly onItem: (added: { conversationId: string; item: ChatItem }) => void
+    private readonly onUpdate: (update: ConversationUpdate) => void,
+    onSummary: ConstructorParameters<typeof SummaryService>[0]
   ) {
-    this.emit = (event) => {
-      const session = this.sessions.get(event.sessionId)
-      if (event.type === 'status') {
-        const busy = event.status === 'running' || event.status === 'waiting'
-        setWorking(event.sessionId, busy && session !== undefined)
-        if (session) session.status = event.status
-      }
-      emit(event)
-      // (Pedaço de texto não muda o sinal, e chega às dezenas por segundo.)
-      if (session && event.type !== 'text') this.syncLive(session)
-    }
     this.summaries = new SummaryService(onSummary)
+  }
+
+  /** Conta à tela o que mudou numa conversa, tenha ela pedido a resposta ou não. */
+  private push(conversationId: string, change: ConversationChange): void {
+    this.onUpdate({ seq: ++this.seq, conversationId, change })
+  }
+
+  private emit(session: AgentSession, event: AgentEvent): void {
+    const active = this.sessions.has(session.id)
+    if (event.type === 'status') {
+      const busy = event.status === 'running' || event.status === 'waiting'
+      setWorking(session.id, busy && active)
+      session.status = event.status
+      // Sobra de um agente já encerrado: a conversa pode ter outro.
+      if (!active) return
+    }
+    this.push(session.conversationId, { kind: 'event', event })
+    // (Pedaço de texto não muda o sinal, e chega às dezenas por segundo.)
+    if (active && event.type !== 'text') this.syncLive(session)
+  }
+
+  private sessionFor(conversationId: string): AgentSession | undefined {
+    return [...this.sessions.values()].find((s) => s.conversationId === conversationId)
+  }
+
+  private stateOf(conversationId: string): ConversationLive {
+    const session = this.sessionFor(conversationId)
+    return {
+      sessionId: session?.id ?? null,
+      status: session?.status ?? 'idle',
+      starting: this.starting.has(conversationId),
+      error: this.failures.get(conversationId) ?? null
+    }
+  }
+
+  private pushState(conversationId: string): void {
+    this.push(conversationId, { kind: 'live', live: this.stateOf(conversationId) })
+  }
+
+  /** Trabalhando, esperando o dono ou com uma mensagem a caminho: não recebe outra agora. */
+  private isBusy(conversationId: string): boolean {
+    const status = this.sessionFor(conversationId)?.status
+    return this.sending.has(conversationId) || status === 'running' || status === 'waiting'
   }
 
   // ---- Conversas ------------------------------------------------------------
@@ -206,8 +245,10 @@ export class AgentManager {
       .map((c) => summary(projectId, c))
   }
 
-  items(projectId: string, conversationId: string): Promise<ChatItem[]> {
-    return history.items(projectId, conversationId)
+  /** A conversa como está agora. Lida de uma vez só, para casar com o `seq` das mudanças. */
+  async open(projectId: string, conversationId: string): Promise<ConversationSnapshot> {
+    const { items } = await history.get(projectId, conversationId)
+    return { seq: this.seq, items, live: this.stateOf(conversationId) }
   }
 
   async create(projectId: string, agent: AgentId): Promise<Conversation> {
@@ -224,6 +265,7 @@ export class AgentManager {
   async remove(projectId: string, conversationId: string): Promise<void> {
     await this.stopWhere((s) => s.conversationId === conversationId)
     this.summaries.forget(conversationId)
+    this.failures.delete(conversationId)
     timingForgotten(conversationId)
     await history.remove(projectId, conversationId)
     await drafts.remove(projectId, conversationId)
@@ -261,7 +303,7 @@ export class AgentManager {
   /** O que outro agente do projeto pode ler desta conversa (tools/talk.ts). */
   async read(projectId: string, conversationId: string): Promise<ConversationReading> {
     const record = await history.get(projectId, conversationId)
-    const session = [...this.sessions.values()].find((s) => s.conversationId === conversationId)
+    const session = this.sessionFor(conversationId)
     return {
       items: record.items,
       summary: {
@@ -282,7 +324,7 @@ export class AgentManager {
     await history.setBypass(projectId, conversationId, on)
     if (!on) return
     // Pedidos que já estavam na tela esperando você também são aprovados.
-    const session = [...this.sessions.values()].find((s) => s.conversationId === conversationId)
+    const session = this.sessionFor(conversationId)
     const pending = history
       .cached(projectId, conversationId)
       ?.items.filter(
@@ -310,7 +352,7 @@ export class AgentManager {
       ...change
     })
     await history.setSettings(projectId, conversationId, settings)
-    const session = [...this.sessions.values()].find((s) => s.conversationId === conversationId)
+    const session = this.sessionFor(conversationId)
     if (session) await adapters[session.agent].configure(session.id, settings)
     return settings
   }
@@ -326,7 +368,7 @@ export class AgentManager {
     note?: ChatItem
   ): Promise<void> {
     await history.get(projectId, conversationId)
-    const session = [...this.sessions.values()].find((s) => s.conversationId === conversationId)
+    const session = this.sessionFor(conversationId)
     // Primeiro o agente que está rodando: se ele recusar, nada foi gravado.
     if (change.settings && session) {
       await adapters[session.agent].configure(session.id, change.settings)
@@ -334,9 +376,9 @@ export class AgentManager {
     history.update(projectId, conversationId, (c) => ({
       ...c,
       ...change,
-      items: note ? addItem(c.items, note) : c.items
+      items: note ? putItem(c.items, note) : c.items
     }))
-    if (note) this.onItem({ conversationId, item: note })
+    if (note) this.push(conversationId, { kind: 'item', item: note })
   }
 
   /** Põe uma nota do app na conversa (com ou sem agente rodando). */
@@ -423,18 +465,7 @@ export class AgentManager {
 
   // ---- Sessões --------------------------------------------------------------
 
-  /** Inicia o agente. Se falhar, a mensagem que esperava por ele fica "Não enviada". */
-  async start(projectId: string, conversationId: string): Promise<AgentSession> {
-    try {
-      return await this.launch(projectId, conversationId)
-    } catch (err) {
-      history.update(projectId, conversationId, (c) => ({ ...c, items: setUndelivered(c.items) }))
-      timingDropped({ conversationId })
-      void this.tell({ projectId, conversationId }, 'error', 'parou', (err as Error).message)
-      throw err
-    }
-  }
-
+  /** Inicia o agente, retomando o que já foi dito na conversa. */
   private async launch(projectId: string, conversationId: string): Promise<AgentSession> {
     const cwd = await workFolder(projectId)
     const record = await history.get(projectId, conversationId)
@@ -453,6 +484,7 @@ export class AgentManager {
       status: 'running'
     }
     this.sessions.set(session.id, session)
+    this.pushState(conversationId)
     this.syncLive(session)
     // Iniciando já conta: a mensagem que o chamou está esperando por ele.
     setWorking(session.id, true)
@@ -517,7 +549,7 @@ export class AgentManager {
         ? { ...current, resumeId: event.resumeId }
         : { ...current, items: applyEvent(current.items, event) }
     )
-    this.emit(event)
+    this.emit(session, event)
     this.announce(session, event, wasBusy)
   }
 
@@ -651,33 +683,100 @@ export class AgentManager {
     tell(target, mark, { title: `${name} ${what}`, project, detail })
   }
 
-  /**
-   * Grava a mensagem na conversa antes de mandar ao agente: se ele não iniciar, ela fica
-   * lá como "Não enviada".
-   */
-  async addMessage(
+  /** O dono enviou uma mensagem (nova, ou uma "Não enviada" de novo, com o mesmo id). */
+  async send(
     projectId: string,
     conversationId: string,
     messageId: string,
     message: unknown
   ): Promise<void> {
     if (!/^[\w-]{1,64}$/.test(messageId)) throw new Error('Mensagem inválida.')
-    const { items, agent, settings } = await history.get(projectId, conversationId)
-    if (items.some((i) => i.id === messageId && !(i.kind === 'user' && i.unsent))) {
+    await history.get(projectId, conversationId)
+    await this.dispatch(projectId, conversationId, messageId, cleanDraft(message))
+  }
+
+  /**
+   * Leva uma mensagem ao agente da conversa, iniciando-o se preciso. É o único caminho: a
+   * tela e o app passam por aqui, com a conversa aberta ou não. A mensagem é gravada antes:
+   * se não chegar ao agente, fica "Não enviada" na conversa e o erro sobe para quem pediu.
+   */
+  private async dispatch(
+    projectId: string,
+    conversationId: string,
+    messageId: string,
+    draft: ChatDraft
+  ): Promise<void> {
+    // Nada de `await` até a conversa estar marcada como ocupada: dois envios ao mesmo tempo
+    // iniciariam dois agentes.
+    const record = history.cached(projectId, conversationId)
+    if (!record) throw new Error('Esta conversa não existe mais.')
+    if (record.items.some((i) => i.id === messageId && !(i.kind === 'user' && i.unsent))) {
       throw new Error('Esta mensagem já foi enviada.')
     }
-    const draft = cleanDraft(message)
-    history.update(projectId, conversationId, (c) => ({
-      ...c,
-      items: addUnsent(c.items, messageId, draft)
-    }))
+    const setItems = (change: (items: ChatItem[]) => ChatItem[]): void => {
+      history.update(projectId, conversationId, (c) => ({ ...c, items: change(c.items) }))
+      const item = history
+        .cached(projectId, conversationId)
+        ?.items.find((i) => i.kind === 'user' && i.id === messageId)
+      if (item) this.push(conversationId, { kind: 'item', item })
+    }
+    setItems((items) => addUnsent(items, messageId, draft))
+    if (this.isBusy(conversationId)) {
+      setItems((items) => setUndelivered(items, messageId))
+      throw new Error('O agente ainda está trabalhando. Tente de novo quando ele terminar.')
+    }
+
+    this.sending.add(conversationId)
+    this.failures.delete(conversationId)
     // O relógio começa já: iniciar o agente também é tempo de espera.
     timingSent(conversationId, {
       messageId,
-      agent,
-      settings: resolveSettings(agent, settings),
+      agent: record.agent,
+      settings: resolveSettings(record.agent, record.settings),
       chars: draft.text.length
     })
+    const current = this.sessionFor(conversationId)
+    // Agente parado (conversa nova, adormecida ou que caiu): inicia e retoma o histórico.
+    const open = current && current.status !== 'error' ? current : null
+    if (open) {
+      this.interrupted.delete(open.id)
+      this.emit(open, { type: 'status', sessionId: open.id, status: 'running' })
+    } else this.starting.add(conversationId)
+    this.pushState(conversationId)
+
+    try {
+      const session = open ?? (await this.launch(projectId, conversationId))
+      this.starting.delete(conversationId)
+      this.pushState(conversationId)
+      const missing = await this.deliver(session, messageId)
+      setItems((items) => setDelivered(items, messageId))
+      if (missing > 0) {
+        this.record(session, {
+          type: 'note',
+          sessionId: session.id,
+          message:
+            missing === 1
+              ? 'Uma skill fixa desta conversa não foi encontrada e ficou de fora. Confira em Configurações, no painel ao lado.'
+              : `${missing} skills fixas desta conversa não foram encontradas e ficaram de fora. Confira em Configurações, no painel ao lado.`
+        })
+      }
+    } catch (err) {
+      const session = this.sessionFor(conversationId)
+      if (session) {
+        setWorking(session.id, false)
+        if (session.status !== 'error') session.status = 'idle'
+        this.syncLive(session)
+      }
+      setItems((items) => setUndelivered(items, messageId))
+      timingDropped({ messageId })
+      this.failures.set(conversationId, (err as Error).message)
+      void this.tell({ projectId, conversationId }, 'error', 'parou', (err as Error).message)
+      throw err
+    } finally {
+      this.sending.delete(conversationId)
+      this.starting.delete(conversationId)
+      this.pushState(conversationId)
+    }
   }
 
   async removeUnsent(projectId: string, conversationId: string, messageId: string): Promise<void> {
@@ -686,47 +785,6 @@ export class AgentManager {
       ...c,
       items: removeUnsent(c.items, messageId)
     }))
-  }
-
-  /**
-   * Manda ao agente uma mensagem já gravada (addMessage). Se algo falhar antes de ela
-   * chegar ao agente, fica "Não enviada" na conversa e o erro sobe para a tela.
-   */
-  async send(sessionId: string, messageId: string): Promise<void> {
-    const session = this.sessions.get(sessionId)
-    if (!session) {
-      // A tela ainda achava que o agente estava ativo: avisa, para ela iniciar outro.
-      this.emit({ type: 'status', sessionId, status: 'error' })
-      timingDropped({ messageId })
-      throw new Error('Esta conversa não está mais ativa.')
-    }
-    const { projectId, conversationId } = session
-    this.interrupted.delete(sessionId)
-    const setItems = (change: (items: ChatItem[]) => ChatItem[]): void =>
-      history.update(projectId, conversationId, (c) => ({ ...c, items: change(c.items) }))
-    try {
-      const missing = await this.deliver(session, messageId)
-      setItems((items) => setDelivered(items, messageId))
-      if (missing === 0) return
-      const note: AgentEvent = {
-        type: 'note',
-        sessionId,
-        message:
-          missing === 1
-            ? 'Uma skill fixa desta conversa não foi encontrada e ficou de fora. Confira em Configurações, no painel ao lado.'
-            : `${missing} skills fixas desta conversa não foram encontradas e ficaram de fora. Confira em Configurações, no painel ao lado.`
-      }
-      setItems((items) => applyEvent(items, note))
-      this.emit(note)
-    } catch (err) {
-      setWorking(sessionId, false)
-      if (session.status !== 'error') session.status = 'idle'
-      setItems((items) => setUndelivered(items, messageId))
-      timingDropped({ messageId })
-      this.syncLive(session)
-      void this.tell(session, 'error', 'parou', (err as Error).message)
-      throw err
-    }
   }
 
   /**
@@ -769,7 +827,7 @@ export class AgentManager {
       await adapters[session.agent].send(session.id, withAttachments(text, attachments), images)
     } catch (err) {
       // O agente não recebeu: a próxima mensagem inicia outro, que retoma a conversa.
-      this.emit({ type: 'status', sessionId: session.id, status: 'error' })
+      this.emit(session, { type: 'status', sessionId: session.id, status: 'error' })
       throw err
     }
     return missing
@@ -812,7 +870,7 @@ export class AgentManager {
       ...c,
       items: applyEvent(c.items, resolved)
     }))
-    this.emit(resolved)
+    this.emit(session, resolved)
     await drafts
       .saveQuestion(session.projectId, session.conversationId, requestId, null)
       .catch((err) => console.error('Falha ao apagar o rascunho da resposta:', err))
@@ -837,6 +895,7 @@ export class AgentManager {
     setLive(session, null)
     timingDropped({ sessionId })
     releaseCaller(sessionId)
+    this.pushState(session.conversationId)
     await adapters[session.agent].stop(sessionId)
   }
 
@@ -869,8 +928,8 @@ export class AgentManager {
           ...c,
           items: applyEvent(c.items, resolved)
         }))
-        this.emit(resolved)
-        this.emit({ type: 'status', sessionId: session.id, status: 'running' })
+        this.emit(session, resolved)
+        this.emit(session, { type: 'status', sessionId: session.id, status: 'running' })
       })
       // Pedido que já foi respondido ou cancelado: nada a fazer.
       .catch(() => undefined)
