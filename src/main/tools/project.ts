@@ -8,8 +8,10 @@
 // - Mudar a própria conversa é direto; mudar outra pede o dono (menos o CEO); apagar outra
 //   pede sempre. O bypass não aprova esses cartões. Toda mudança deixa uma nota na conversa
 //   mudada. Agentes de automação não mudam nem apagam ninguém.
-// - O agente não liga o bypass de nenhuma conversa (aprovar tudo sozinho é decisão do
-//   dono), não marca nem desmarca o CEO do projeto e não apaga a própria conversa.
+// - Criar um agente é direto, menos com bypass ou com o primeiro prompt: aí só o CEO cria
+//   sem pedir (o prompt é uma mensagem entre agentes e conta no limite delas).
+// - O agente não liga o bypass de uma conversa que já existe (aprovar tudo sozinho é decisão
+//   do dono), não marca nem desmarca o CEO do projeto e não apaga a própria conversa.
 // - O agente bloqueia ferramentas, nunca libera; na chave "Configurações" ele não mexe.
 // - Skills removidas saem do app, nunca do disco; uma skill global não sai do app pelo
 //   agente, só do projeto.
@@ -43,6 +45,7 @@ import type {
   ProjectToolKey
 } from '../../shared/types'
 import type { AgentManager } from '../agents/manager'
+import { countTurn, extendTurns, turnsOver, TURNS } from '../agents/exchange'
 import type { AutomationEngine } from '../automations/engine'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
@@ -315,6 +318,58 @@ function refuseCeo(args: Record<string, unknown>): void {
   if ('ceo' in args) throw new Error('O CEO do projeto só o dono marca, na tela.')
 }
 
+/**
+ * Cartão de criação com bypass ou com o primeiro prompt, e pergunta do limite (S3); se os
+ * dois valem, é um cartão só. O que o app avisa vem antes do que o agente escreveu.
+ */
+async function askToCreate(
+  caller: Caller,
+  self: Conversation,
+  agent: AgentId,
+  wanted: WantedChanges,
+  bypass: boolean,
+  prompt: string,
+  over: boolean,
+  signal: AbortSignal
+): Promise<void> {
+  const defaults = await projectSettings.newConversationSettings(caller.projectId, agent)
+  const settings = resolveSettings(agent, { ...defaults, ...wanted.settings })
+  const names = new Map((await skills.available(caller.projectId)).map((s) => [s.id, s.name]))
+  const fixed = (wanted.preset.skills ?? []).map((id) => names.get(id) ?? id)
+  const request = bypass
+    ? `${self.name} quer criar um agente com bypass`
+    : `${self.name} quer criar um agente e enviar o primeiro prompt`
+  const lines = [
+    ...(over ? [`${request}. Permitir libera mais ${TURNS} mensagens.`] : []),
+    ...(bypass ? ['Com bypass, ele altera arquivos e roda comandos sem perguntar.'] : []),
+    ...(wanted.name ? [`Nome: ${wanted.name}`] : []),
+    `IA: ${agentInfo(agent)?.name}`,
+    `Modelo: ${labelOf(agent, 'models', settings.model)}`,
+    `Esforço: ${labelOf(agent, 'efforts', settings.effort)}`,
+    ...(fixed.length > 0 ? [`Skills fixas: ${fixed.join(', ')}`] : []),
+    ...(wanted.preset.instructions ? [`Instruções fixas: ${wanted.preset.instructions}`] : []),
+    ...(prompt ? [`Primeiro prompt: ${prompt}`] : [])
+  ]
+  const answer = await need().agents.askOwner(
+    caller.owner,
+    over ? `Os agentes trocaram ${TURNS} mensagens sem você` : request,
+    lines.join('\n'),
+    signal,
+    over
+      ? {
+          title: 'Os agentes pararam para perguntar',
+          detail: `Trocaram ${TURNS} mensagens sem você.`
+        }
+      : undefined
+  )
+  if (answer === 'denied') {
+    throw new Error('O dono negou a criação. Não tente de novo sem ele pedir.')
+  }
+  if (answer === 'cancelled') {
+    throw new Error('O pedido foi cancelado antes de o dono responder. Nada foi criado.')
+  }
+}
+
 const AGENT_FIELDS = {
   name: { type: 'string', description: 'Nome do agente na lista (ex.: "Developer").' },
   model: {
@@ -364,29 +419,99 @@ const AGENT_TOOLS: ToolDef[] = [
     connector: 'agents',
     name: 'agent_create',
     description:
-      'Cria um agente (conversa) novo na aba Agentes do projeto, com o Claude ou o ChatGPT. Sem modelo/esforço, usa o padrão do projeto. A conversa começa vazia: o dono escreve nela quando quiser.',
+      'Cria um agente (conversa) novo na aba Agentes do projeto, com o Claude ou o ChatGPT. Sem modelo/esforço, usa o padrão do projeto. Com "prompt", ele já começa a trabalhar; sem, a conversa espera o dono escrever. Criar com bypass ou com prompt pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: {
       type: 'object',
       properties: {
         agent: { type: 'string', enum: ['claude', 'chatgpt'], description: 'Qual IA.' },
-        ...AGENT_FIELDS
+        ...AGENT_FIELDS,
+        bypass: {
+          type: 'boolean',
+          description:
+            'true = ele altera arquivos e roda comandos sem perguntar ao dono. Padrão: false. Depois de criado, só o dono muda.'
+        },
+        prompt: {
+          type: 'string',
+          description:
+            'Primeira mensagem para ele, completa: ele não vê a sua conversa e sabe que veio de você, não do dono. A resposta não volta sozinha.'
+        }
       },
-      required: ['agent']
+      required: ['agent'],
+      additionalProperties: false
     },
-    async run(args, caller) {
+    waits: true,
+    async run(args, caller, signal) {
       const { agents, changed } = need()
+      const { projectId } = caller
       refuseCeo(args)
+      const extra = Object.keys(args).find(
+        (key) => !['agent', 'bypass', 'prompt', ...Object.keys(AGENT_FIELDS)].includes(key)
+      )
+      if (extra) {
+        throw new Error(`"${extra}" não existe aqui. O agente é sempre criado neste projeto.`)
+      }
+      if (args.bypass !== undefined && typeof args.bypass !== 'boolean') {
+        throw new Error('Informe "bypass" como true ou false.')
+      }
+      if (args.prompt !== undefined && typeof args.prompt !== 'string') {
+        throw new Error('Informe "prompt" como texto.')
+      }
+      const bypass = args.bypass === true
+      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : ''
       const agent = agentIdOf(args.agent)
       // Confere modelo, esforço e skills antes de criar, para não sobrar conversa pela metade.
-      const wanted = await wantedOf(caller.projectId, agent, args)
-      const conversation = await agents.create(caller.projectId, agent)
-      const { next } = await changesOf(caller.projectId, conversation, wanted)
-      await agents.change(caller.projectId, conversation.id, next)
-      changed(caller.projectId, 'agents')
-      const created = (await viewAgents(caller.projectId, caller)).find(
-        (c) => c.id === conversation.id
-      )
-      return json({ criado: created })
+      const wanted = await wantedOf(projectId, agent, args)
+      let author = caller.actor
+      let allowed = false
+      // Só com bypass ou prompt há o que autorizar. O dono pode demorar: confere tudo de novo
+      // a cada volta.
+      while (bypass || prompt) {
+        if (bypass && !(await projectSettings.allows(projectId, 'agents-bypass'))) {
+          throw new Error(
+            'Criar agente com bypass está bloqueado neste projeto. Crie sem bypass ou peça ao dono.'
+          )
+        }
+        if (prompt && !(await projectSettings.allows(projectId, 'agents-talk'))) {
+          throw new Error(
+            'A conversa entre agentes está bloqueada neste projeto. Crie sem "prompt" ou peça ao dono.'
+          )
+        }
+        const id = agents.conversationOfSession(caller.owner)
+        const self = (await agents.list(projectId)).find((c) => c.id === id)
+        if (!self) {
+          throw new Error(
+            'Em automações não dá para criar agente com bypass nem com o primeiro prompt.'
+          )
+        }
+        author = self.name
+        const over = prompt !== '' && turnsOver(projectId)
+        if (!over && (self.ceo || allowed)) {
+          // Sem espera entre conferir o limite e contar: duas criações juntas não passam.
+          if (prompt) countTurn(projectId)
+          break
+        }
+        await askToCreate(caller, self, agent, wanted, bypass, prompt, over, signal)
+        allowed = true
+        if (over && turnsOver(projectId)) extendTurns(projectId)
+      }
+      const self = agents.conversationOfSession(caller.owner)
+      const conversation = await agents.createBy(author, projectId, agent, { ...wanted, bypass })
+      changed(projectId, 'agents')
+      let sent: string | undefined
+      if (prompt && self) {
+        sent = await agents
+          .receive(projectId, conversation.id, { id: self, name: author }, prompt)
+          .then(
+            () =>
+              'Primeiro prompt entregue. A resposta não volta sozinha: o dono decide o próximo passo.',
+            (err: Error) =>
+              `O agente foi criado, mas o primeiro prompt não chegou a ele: ${err.message} Ele ficou na conversa como "Não enviada", e só o dono pode tentar de novo.`
+          )
+      }
+      return json({
+        criado: (await viewAgents(projectId, caller)).find((c) => c.id === conversation.id),
+        ...(sent ? { primeiro_prompt: sent } : {})
+      })
     }
   },
   {

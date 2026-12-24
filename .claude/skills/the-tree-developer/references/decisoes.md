@@ -128,7 +128,7 @@ mudar uma regra destas, confirme com ele antes.
   | Mudar outro | direto, com nota | cartão, depois nota |
   | Apagar outro | cartão | cartão |
 
-  Agentes de **automação** não mudam nem apagam ninguém (só listam e criam). Os argumentos
+  Agentes de **automação** não mudam nem apagam ninguém (só listam e criam agente simples). Os argumentos
   são conferidos antes do cartão; depois do "Permitir" a comparação é refeita com o que a
   conversa tem naquela hora. Se nada muda de fato, não há cartão nem nota.
 - **Cartão que só o dono responde** (`AgentManager.askOwner`, item `permission` com
@@ -183,6 +183,27 @@ mudar uma regra destas, confirme com ele antes.
   - Só o texto viaja. Modelo, esforço, skills fixas, instruções e bypass são os de quem recebe.
     A resposta não volta ao remetente (decisão do dono): quem quiser lê com `agent_summary`.
   - Sinal: ponto "Mensagem nova de {agente}", que fica até o dono abrir (a resposta não o troca).
+- **Um agente cria outro com bypass e com o primeiro prompt** (T5, `agent_create`):
+
+  | Quem cria | Sem bypass e sem prompt | Com bypass ou com prompt |
+  |---|---|---|
+  | CEO | direto | direto |
+  | Outro agente, mesmo com bypass | direto | cartão (`askOwner`) |
+  | Agente de automação | direto | recusado |
+
+  - Porquê (S2): um agente com bypass desligado criaria outro com bypass e mandaria nele, e o
+    limite que o dono pôs no primeiro não valeria nada. O cartão diz por extenso que ele nasce
+    com bypass, e o aviso vem **antes** do que o agente escreveu, para um texto longo não o
+    empurrar para fora da vista. Se o dono já marcou o CEO, ele confia nele para isto.
+  - Bypass só na criação: em conversa que já existe, só o dono liga. Pedir `ceo`, outro projeto
+    ou `bypass` que não seja sim ou não é recusado, em vez de ignorado em silêncio.
+  - Chave `agents-bypass` bloqueada: recusa tudo, não cria sem bypass (o agente acharia que
+    criou o que pediu). Chave `agents-talk` bloqueada: recusa a criação com prompt, que é um
+    envio. As duas são conferidas de novo depois do "Permitir".
+  - Criar com prompt conta no limite de 10 (S3). O prompt segue por `receive`, como qualquer
+    mensagem. Se ele não chegar, o agente fica, com a mensagem "Não enviada".
+  - A conversa nasce com a nota "Criado por {agente} em ...", que diz se o bypass está ligado, e
+    com o ponto "Agente novo, criado por {agente}" na lista. A tela não troca de conversa.
 - **"Em espera"** (`ConversationRecord.waiting`, `WaitingList.tsx`): destino ocupado recebe
   quando terminar, uma de cada vez, em ordem, até 5 (`MAX_WAITING`). Aguardando autorização
   conta como ocupado. Só anda sozinha se a última resposta chegou ao fim (`flowing`); Parar,

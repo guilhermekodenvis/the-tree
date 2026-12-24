@@ -187,7 +187,9 @@ export async function items(projectId: string, conversationId: string): Promise<
 export async function create(
   projectId: string,
   agent: AgentId,
-  settings?: Partial<AgentSettings>
+  settings?: Partial<AgentSettings>,
+  /** Já nasce assim (criada por um agente); a tela nunca a vê pela metade. */
+  born: Partial<ConversationRecord> = {}
 ): Promise<ConversationRecord> {
   await load(projectId)
   const { conversations } = now(projectId)
@@ -204,6 +206,7 @@ export async function create(
     name: `${base} ${n}`,
     items: [],
     ...(settings ? { settings } : {}),
+    ...born,
     createdAt,
     updatedAt: createdAt
   }

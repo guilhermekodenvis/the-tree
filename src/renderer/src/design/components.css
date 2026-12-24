@@ -1628,7 +1628,8 @@ button.group__title:hover {
 }
 
 .badge-dot--new,
-.badge-dot--message {
+.badge-dot--message,
+.badge-dot--created {
   background: var(--color-accent);
 }
 

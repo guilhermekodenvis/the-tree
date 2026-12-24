@@ -26,7 +26,7 @@ interface Hooks {
 
 type Unseen = Record<
   string,
-  { projectId: string; kind: 'new' | 'error' | 'message'; from?: string }
+  { projectId: string; kind: 'new' | 'error' | 'message' | 'created'; from?: string }
 >
 
 /** Tamanho máximo do texto de um aviso do Windows. */
@@ -117,9 +117,10 @@ export function tell(
 ): void {
   const { projectId, conversationId } = target
   if (viewing === conversationId && hooks.inUse()) return
-  // A mensagem de outro agente continua sendo a novidade até você abrir: a resposta a ela
-  // vem junto. Só um erro é mais importante.
-  if (mark && !(mark === 'new' && unseen[conversationId]?.kind === 'message')) {
+  // Agente novo e mensagem de outro agente continuam sendo a novidade até você abrir: a
+  // resposta vem junto. Só um erro é mais importante.
+  const kind = unseen[conversationId]?.kind
+  if (mark && !(mark === 'new' && (kind === 'message' || kind === 'created'))) {
     unseen = { ...unseen, [conversationId]: { projectId, kind: mark } }
     save()
     changed()
@@ -134,7 +135,16 @@ export function tell(
 export function markMessage(target: ConversationTarget, from: string): void {
   const { projectId, conversationId } = target
   if (viewing === conversationId && hooks.inUse()) return
+  if (unseen[conversationId]?.kind === 'created') return
   unseen = { ...unseen, [conversationId]: { projectId, kind: 'message', from } }
+  save()
+  changed()
+}
+
+/** Um agente criou esta conversa, e você ainda não a abriu. */
+export function markCreated(target: ConversationTarget, from: string): void {
+  const { projectId, conversationId } = target
+  unseen = { ...unseen, [conversationId]: { projectId, kind: 'created', from } }
   save()
   changed()
 }

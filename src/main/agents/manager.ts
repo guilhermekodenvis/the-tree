@@ -6,6 +6,7 @@ import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { formatDateTime } from '../../shared/automation'
 import { isKnownAgent, resolveSettings } from '../../shared/agents'
 import {
   addUnsent,
@@ -48,6 +49,7 @@ import {
   flushActivity,
   forgetActivity,
   forgetProjectActivity,
+  markCreated,
   markMessage,
   setLive,
   tell
@@ -291,6 +293,38 @@ export class AgentManager {
     // Começa com o modelo e o esforço padrão do projeto (aba Configurações), se houver.
     const settings = await projectSettings.newConversationSettings(projectId, agent)
     return summary(projectId, await history.create(projectId, agent, settings))
+  }
+
+  /**
+   * Conversa criada por um agente (ferramenta agent_create), já com os ajustes dela e a nota
+   * de quem criou. `ceo` não existe aqui: a marca é só do dono.
+   */
+  async createBy(
+    author: string,
+    projectId: string,
+    agent: AgentId,
+    born: {
+      name?: string
+      settings: Partial<AgentSettings>
+      preset: Partial<ConversationPreset>
+      bypass: boolean
+    }
+  ): Promise<Conversation> {
+    const { name, preset, bypass } = born
+    const defaults = await projectSettings.newConversationSettings(projectId, agent)
+    const note: ChatItem = {
+      kind: 'note',
+      id: randomUUID(),
+      text: `Criado por ${author} em ${formatDateTime(Date.now())}.${bypass ? ' Bypass ligado: age sem pedir autorização.' : ''}`
+    }
+    const record = await history.create(
+      projectId,
+      agent,
+      { ...defaults, ...born.settings },
+      { ...(name ? { name } : {}), preset, bypass, items: [note] }
+    )
+    markCreated({ projectId, conversationId: record.id }, author)
+    return summary(projectId, record)
   }
 
   rename(projectId: string, conversationId: string, name: string): Promise<void> {
