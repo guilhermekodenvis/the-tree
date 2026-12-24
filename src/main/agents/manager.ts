@@ -45,6 +45,7 @@ import type {
 import type { AgentAdapter } from './adapter'
 import { withAgentName } from './describe'
 import { SummaryService, summaryIsLate } from './summary'
+import { oneLine, visible } from './text'
 import { setWorking } from './working'
 import {
   flushActivity,
@@ -780,8 +781,9 @@ export class AgentManager {
         type: 'permission',
         sessionId,
         requestId,
-        title,
-        detail,
+        // O que não se vê aparece escrito: o dono decide sobre o que está mesmo ali.
+        title: visible(oneLine(title)),
+        detail: visible(detail),
         ownerOnly: true
       })
       this.record(session, { type: 'status', sessionId, status: 'waiting' })

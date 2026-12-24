@@ -411,8 +411,12 @@ const showWhole = (el: HTMLElement | null): void => el?.scrollIntoView({ block: 
 /** Nota de uma mudança feita por um agente, com o antes e o depois ali mesmo. */
 function ChangeNote({ text, changes }: { text: string; changes: NoteChange[] }) {
   const [open, setOpen] = useState(false)
-  // Sem "antes" não é uma mudança: é o código de uma automação.
-  const show = changes.every((c) => c.before === undefined) ? 'Ver o código' : 'Ver o que mudou'
+  // Sem "antes" não é uma mudança: é o código ou os e-mails de uma automação.
+  const show = changes.some((c) => c.before !== undefined)
+    ? 'Ver o que mudou'
+    : changes.every((c) => c.label.startsWith('E-mail'))
+      ? 'Ver os e-mails'
+      : 'Ver o código'
   return (
     <>
       <p className="chat__note">

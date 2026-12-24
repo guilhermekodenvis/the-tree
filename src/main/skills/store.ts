@@ -18,6 +18,8 @@ interface StoredSkill {
   id: string
   path: string
   projectId: string | null
+  /** Um agente escreveu o arquivo (skill_create): o cartão avisa o dono. */
+  byAgent?: true
 }
 
 interface SkillsData {
@@ -109,7 +111,12 @@ function fallbackName(path: string): string {
 }
 
 async function describe(stored: StoredSkill): Promise<Skill> {
-  const base = { id: stored.id, path: stored.path, projectId: stored.projectId }
+  const base = {
+    id: stored.id,
+    path: stored.path,
+    projectId: stored.projectId,
+    ...(stored.byAgent ? { byAgent: true } : {})
+  }
   try {
     const { meta } = parseFrontmatter(await readFile(instructionsOf(stored.path), 'utf8'))
     return {
@@ -178,8 +185,13 @@ async function isFile(path: string): Promise<boolean> {
  * - Pasta cujas subpastas têm SKILL.md (ex.: ~/.claude/skills): uma skill por subpasta.
  * - Arquivo .md: uma skill; um SKILL.md vale pela pasta dele (com os arquivos auxiliares).
  * Adicionar o mesmo caminho de novo no mesmo lugar devolve a skill que já existe.
+ * `byAgent`: foi um agente que acabou de escrever o arquivo.
  */
-export async function add(path: string, projectId: string | null): Promise<Skill[]> {
+export async function add(
+  path: string,
+  projectId: string | null,
+  byAgent = false
+): Promise<Skill[]> {
   const full = resolve(path)
   const info = await stat(full).catch(() => null)
   if (!info) throw new Error(`Não encontrei: ${full}`)
@@ -205,14 +217,20 @@ export async function add(path: string, projectId: string | null): Promise<Skill
       (s) => s.projectId === projectId && samePath(s.path, p)
     )
     if (existing) {
+      if (byAgent) existing.byAgent = true
       result.push(existing)
       continue
     }
-    const stored: StoredSkill = { id: randomUUID(), path: p, projectId }
+    const stored: StoredSkill = {
+      id: randomUUID(),
+      path: p,
+      projectId,
+      ...(byAgent ? { byAgent } : {})
+    }
     added.push(stored)
     result.push(stored)
   }
-  if (added.length > 0) await save({ ...data, skills: [...data.skills, ...added] })
+  if (added.length > 0 || byAgent) await save({ ...data, skills: [...data.skills, ...added] })
   return Promise.all(result.map(describe))
 }
 

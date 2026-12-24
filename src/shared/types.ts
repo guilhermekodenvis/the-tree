@@ -202,6 +202,8 @@ export interface Skill {
   projectId: string | null
   /** O arquivo não está mais no disco. */
   missing: boolean
+  /** Um agente escreveu o arquivo (ferramenta skill_create). */
+  byAgent?: boolean
 }
 
 /** Skills da aba Skills de um projeto. */

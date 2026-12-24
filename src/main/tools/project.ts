@@ -12,9 +12,10 @@
 //   sem pedir (o prompt é uma mensagem entre agentes e conta no limite delas).
 // - O agente não liga o bypass de uma conversa que já existe (aprovar tudo sozinho é decisão
 //   do dono), não marca nem desmarca o CEO do projeto e não apaga a própria conversa.
-// - Automação não é atalho para o bypass: o agente de uma automação roda sempre com bypass, e
-//   o código dela alcança o computador. Criar, mudar ou rodar uma que tenha passo de agente ou
-//   código pede o dono (menos o CEO).
+// - Automação não é atalho para o bypass: o agente de uma automação roda sempre com bypass, o
+//   código dela alcança o computador e o e-mail sai da conta do dono. Criar, mudar ou rodar uma
+//   que tenha passo de agente, código ou e-mail pede o dono (menos o CEO). Apagar pede sempre.
+// - O que o dono lê num cartão é o que a IA recebe: caracteres que não se veem saem na entrada.
 // - O agente bloqueia ferramentas, nunca libera; na chave "Configurações" ele não mexe.
 // - Skills removidas saem do app, nunca do disco; uma skill global não sai do app pelo
 //   agente, só do projeto.
@@ -49,6 +50,7 @@ import type {
   ProjectToolKey
 } from '../../shared/types'
 import type { AgentManager, OwnerAnswer } from '../agents/manager'
+import { clean, oneLine, visible } from '../agents/text'
 import { askTurns, countTurn, turnsOver, TURNS } from '../agents/exchange'
 import type { AutomationEngine } from '../automations/engine'
 import * as projects from '../projects/store'
@@ -178,23 +180,33 @@ async function viewAgents(projectId: string, caller: Caller) {
 }
 
 /** Nomes que fariam uma mensagem de agente parecer do dono ou do app. */
-const RESERVED = ['dono', 'voce', 'usuario', 'the tree', 'sistema']
+const RESERVED = ['dono', 'ceo', 'voce', 'usuario', 'sistema', 'the tree']
+
+/** Letras cirílicas e gregas iguais às nossas: "СЕО" escrito só com elas engana do mesmo jeito. */
+const TWINS = 'аеосіѕԁтυνοειτ'
+const OURS = 'aeocisdtuvoeit'
 
 /** Nome pedido por um agente, já arrumado. Pela tela, o dono dá o nome que quiser. */
 function agentNameOf(value: unknown): string | undefined {
-  const name = str(value)
+  const name = typeof value === 'string' ? oneLine(clean(value)) : ''
   if (!name) return undefined
-  // Sem acentos e sem caracteres que não se veem: "Dóno" enganaria igual.
-  const plain = name
-    .normalize('NFKD')
-    .replace(/[\p{M}\p{Cf}]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase()
-  if (RESERVED.includes(plain)) {
-    throw new Error(`Um agente não pode se chamar "${name}": o dono confundiria. Use outro nome.`)
+  // Sem acentos: "Dóno" enganaria igual.
+  const plain = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  const alphabets = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u]
+  const kinds = new Set(
+    (plain.match(/\p{L}/gu) ?? []).map((letter) => alphabets.findIndex((a) => a.test(letter)))
+  )
+  if (kinds.size > 1) {
+    throw new Error(`O nome "${name}" mistura letras de alfabetos diferentes. Use um só.`)
   }
-  return clip(name.replace(/\s+/g, ' '), 79)
+  const words = ` ${plain.replace(/\p{L}/gu, (c) => OURS[TWINS.indexOf(c)] ?? c).replace(/\P{L}+/gu, ' ')} `
+  const found = RESERVED.find((word) => words.includes(` ${word} `))
+  if (found) {
+    throw new Error(
+      `Um agente não pode se chamar "${name}": com "${found}" no nome, o dono confundiria. Use outro nome.`
+    )
+  }
+  return clip(name, 79)
 }
 
 /** O que a ferramenta pediu, já conferido (nada é mudado se algo não valer). */
@@ -219,7 +231,7 @@ async function wantedOf(
     preset: {
       ...(skillIds ? { skills: [...new Set(skillIds)].slice(0, 20) } : {}),
       ...(typeof args.instructions === 'string'
-        ? { instructions: args.instructions.slice(0, 10_000) }
+        ? { instructions: clean(args.instructions).slice(0, 10_000) }
         : {}),
       ...(typeof args.auto_summary === 'boolean' ? { autoSummary: args.auto_summary } : {})
     }
@@ -343,9 +355,36 @@ async function askOwner(
   }
 }
 
+/** O que muda para o dono quando o alvo do pedido age sozinho. */
+export const bypassWarning = (name: string): string =>
+  `${name} está com o bypass ligado: vai agir sem pedir autorização.`
+
 /** Marca do dono: um agente que tente mudá-la fica sabendo que não pode, em vez de nada. */
 function refuseCeo(args: Record<string, unknown>): void {
   if ('ceo' in args) throw new Error('O CEO do projeto só o dono marca, na tela.')
+}
+
+/**
+ * O texto das skills do projeto citadas num cartão, com o arquivo de cada uma. O nome sozinho
+ * não diz o que ela manda fazer. O app só sabe quem escreveu as que um agente criou por
+ * skill_create; o arquivo pode ter mudado depois, por isso o texto aparece sempre.
+ */
+async function skillTexts(projectId: string, ids: string[]): Promise<string[]> {
+  const { own } = await skills.listProject(projectId)
+  return Promise.all(
+    own
+      .filter((skill) => ids.includes(skill.id))
+      .map(async (skill) => {
+        const [content] = await skills.contents(projectId, [skill.id]).catch(() => [])
+        return [
+          `Skill "${skill.name}", arquivo ${content?.file ?? skill.path}`,
+          ...(skill.byAgent
+            ? ['Esta skill foi escrita por um agente. Leia antes de permitir.']
+            : []),
+          content ? `Texto da skill:\n${content.body || '(vazia)'}` : 'Não deu para ler o arquivo.'
+        ].join('\n')
+      })
+  )
 }
 
 /**
@@ -378,7 +417,10 @@ async function askToCreate(
     `Esforço: ${labelOf(agent, 'efforts', settings.effort)}`,
     ...(fixed.length > 0 ? [`Skills fixas: ${fixed.join(', ')}`] : []),
     ...(wanted.preset.instructions ? [`Instruções fixas: ${wanted.preset.instructions}`] : []),
-    ...(prompt ? [`Primeiro prompt: ${prompt}`] : [])
+    ...(prompt ? [`Primeiro prompt: ${prompt}`] : []),
+    ...(bypass
+      ? (await skillTexts(caller.projectId, wanted.preset.skills ?? [])).map((s) => `\n${s}`)
+      : [])
   ]
   return need().agents.askOwner(
     caller.owner,
@@ -481,7 +523,7 @@ const AGENT_TOOLS: ToolDef[] = [
         throw new Error('Informe "prompt" como texto.')
       }
       const bypass = args.bypass === true
-      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : ''
+      const prompt = typeof args.prompt === 'string' ? clean(args.prompt).trim() : ''
       const agent = agentIdOf(args.agent)
       // Confere modelo, esforço e skills antes de criar, para não sobrar conversa pela metade.
       const wanted = await wantedOf(projectId, agent, args)
@@ -581,9 +623,12 @@ const AGENT_TOOLS: ToolDef[] = [
       const wanted = await wantedOf(projectId, target.agent, args)
       let { changes, next } = await changesOf(projectId, target, wanted)
       if (changes.length > 0 && !own && !self.ceo) {
-        const detail = changes
-          .map((c) => `${c.label}\nAntes: ${c.before || 'Nenhuma'}\nDepois: ${c.after || 'Nenhuma'}`)
-          .join('\n\n')
+        const detail = [
+          ...(target.bypass ? [bypassWarning(target.name)] : []),
+          ...changes.map(
+            (c) => `${c.label}\nAntes: ${c.before || 'Nenhuma'}\nDepois: ${c.after || 'Nenhuma'}`
+          )
+        ].join('\n\n')
         await askOwner(caller, `${self.name} quer mudar ${target.name}`, detail, signal)
         // O dono pode ter bloqueado as ferramentas de agentes com o cartão aberto.
         if (!(await projectSettings.allows(projectId, 'agents'))) {
@@ -634,6 +679,10 @@ const AGENT_TOOLS: ToolDef[] = [
         'O histórico e o texto não enviado desta conversa serão apagados. Não dá para desfazer.',
         signal
       )
+      // O dono pode ter bloqueado as ferramentas de agentes com o cartão aberto.
+      if (!(await projectSettings.allows(projectId, 'agents'))) {
+        throw new Error('Esta ferramenta está bloqueada neste projeto. Nada mudou.')
+      }
       const now = (await agents.list(projectId)).find((c) => c.id === target.id)
       if (!now) throw new Error('Esta conversa não existe mais.')
       await agents.remove(projectId, now.id, { id: self.id, name: self.name })
@@ -696,8 +745,12 @@ function triggerOf(value: unknown): Trigger {
  */
 function stepsOf(value: unknown): Step[] {
   if (!Array.isArray(value)) throw new Error('"steps" deve ser uma lista de passos.')
-  const text = (raw: Record<string, unknown>, key: string, fallback = ''): string =>
+  /** Campo de código, como veio: no cartão, o que não se vê aparece escrito. */
+  const code = (raw: Record<string, unknown>, key: string, fallback = ''): string =>
     typeof raw[key] === 'string' ? (raw[key] as string) : fallback
+  /** Texto que alguém vai ler: sai o que não se vê. */
+  const text = (raw: Record<string, unknown>, key: string, fallback = ''): string =>
+    clean(code(raw, key, fallback))
   const varType = (v: unknown): VarType => (VAR_TYPES.includes(v as VarType) ? (v as VarType) : 'text')
   const convert = (item: unknown): Step => {
     const raw = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
@@ -708,7 +761,7 @@ function stepsOf(value: unknown): Step[] {
       )
     }
     const id = typeof raw.id === 'string' && raw.id ? raw.id : randomUUID()
-    const name = text(raw, 'name', STEP_LABELS[kind]).slice(0, 80) || STEP_LABELS[kind]
+    const name = oneLine(text(raw, 'name')).slice(0, 80) || STEP_LABELS[kind]
     switch (kind) {
       case 'agent': {
         const agent = raw.agent === undefined ? 'claude' : agentIdOf(raw.agent)
@@ -729,13 +782,13 @@ function stepsOf(value: unknown): Step[] {
         }
       }
       case 'set':
-        return { id, kind, name, variable: text(raw, 'variable'), type: varType(raw.type), code: text(raw, 'code') }
+        return { id, kind, name, variable: text(raw, 'variable'), type: varType(raw.type), code: code(raw, 'code') }
       case 'if':
         return {
           id,
           kind,
           name,
-          condition: text(raw, 'condition'),
+          condition: code(raw, 'condition'),
           then: raw.then === undefined ? [] : stepsOf(raw.then),
           else: raw.else === undefined ? [] : stepsOf(raw.else)
         }
@@ -745,8 +798,8 @@ function stepsOf(value: unknown): Step[] {
           kind,
           name,
           mode: raw.mode === 'times' ? 'times' : 'each',
-          list: text(raw, 'list'),
-          count: text(raw, 'count', '3'),
+          list: code(raw, 'list'),
+          count: code(raw, 'count', '3'),
           item: text(raw, 'item', 'item'),
           index: text(raw, 'index', 'indice'),
           body: raw.body === undefined ? [] : stepsOf(raw.body)
@@ -767,7 +820,7 @@ function stepsOf(value: unknown): Step[] {
         const type = ['text', 'list', 'link', 'file'].includes(raw.type as string)
           ? (raw.type as 'text' | 'list' | 'link' | 'file')
           : 'text'
-        return { id, kind, name, type, value: text(raw, 'value') }
+        return { id, kind, name, type, value: code(raw, 'value') }
       }
       case 'moveCard':
         return { id, kind, name, columnId: str(raw.columnId) ?? null }
@@ -801,9 +854,10 @@ async function automationOf(projectId: string, value: unknown): Promise<Automati
 
 /** Monta a automação nova a partir dos campos que vieram (o resto continua igual). */
 function withChanges(current: Automation, args: Record<string, unknown>): Automation {
+  const name = typeof args.name === 'string' ? clip(oneLine(clean(args.name)), 79) : ''
   return {
     ...current,
-    ...(str(args.name) ? { name: str(args.name) as string } : {}),
+    ...(name ? { name } : {}),
     ...(typeof args.enabled === 'boolean' ? { enabled: args.enabled } : {}),
     ...(args.trigger !== undefined ? { trigger: triggerOf(args.trigger) } : {}),
     ...(args.when_missed === 'skip' || args.when_missed === 'run'
@@ -813,29 +867,44 @@ function withChanges(current: Automation, args: Record<string, unknown>): Automa
   }
 }
 
-/** A automação chama algum agente ou roda código (também dentro de "se" e de loops). */
+/** A automação chama agente, roda código ou envia e-mail (também dentro de "se" e de loops). */
 function needsOwner(automation: Automation): boolean {
   let found = false
   walk(automation.steps, (step) => {
-    if (step.kind === 'agent' || codeOf(step).length > 0) found = true
+    if (step.kind === 'agent' || step.kind === 'email' || codeOf(step).length > 0) found = true
   })
   return found
 }
 
-/** Caractere que não se vê, ou que troca a ordem do texto, aparece escrito no cartão. */
-const HIDDEN =
-  /(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFFA0]/gu
-const visible = (code: string): string =>
-  code.replace(HIDDEN, (c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`)
+/** Trecho da automação que o dono precisa ler inteiro. */
+interface Excerpt {
+  label: string
+  code: string
+}
 
-/** Todo o código da automação, um trecho por campo, inteiro. */
-function codeIn(automation: Automation): { label: string; code: string }[] {
-  const found: { label: string; code: string }[] = []
+/** Todo o código da automação, um trecho por campo, inteiro. O dos e-mails vai em emailsIn. */
+function codeIn(automation: Automation): Excerpt[] {
+  const found: Excerpt[] = []
   walk(automation.steps, (step) => {
+    if (step.kind === 'email') return
     for (const { field, code } of codeOf(step)) {
-      const name = visible(step.name).replace(/\s+/g, ' ')
-      found.push({ label: `Passo "${name}": ${visible(field)}`, code: visible(code) })
+      found.push({ label: `Passo "${visible(oneLine(step.name))}": ${visible(field)}`, code: visible(code) })
     }
+  })
+  return found
+}
+
+/** Cada passo de e-mail por extenso: para onde vai e o que diz. */
+function emailsIn(automation: Automation): (Excerpt & { to: string })[] {
+  const found: (Excerpt & { to: string })[] = []
+  walk(automation.steps, (step) => {
+    if (step.kind !== 'email') return
+    const [to, subject, body] = [step.to, step.subject, step.body].map((field) => visible(field))
+    found.push({
+      label: `E-mail do passo "${visible(oneLine(step.name))}"`,
+      code: `Para: ${to || '(vazio)'}\nAssunto: ${subject || '(vazio)'}\nTexto:\n${body || '(vazio)'}`,
+      to: oneLine(to)
+    })
   })
   return found
 }
@@ -844,56 +913,71 @@ function codeIn(automation: Automation): { label: string; code: string }[] {
 async function describeForOwner(projectId: string, automation: Automation): Promise<string> {
   const names = new Map((await skills.available(projectId)).map((s) => [s.id, s.name]))
   const agents: string[] = []
+  const used: string[] = []
+  let runsCode = false
   walk(automation.steps, (step) => {
+    if (codeOf(step).length > 0) runsCode = true
     if (step.kind !== 'agent') return
     const model = labelOf(step.agent, 'models', step.model)
     const effort = labelOf(step.agent, 'efforts', step.effort)
     const fixed = step.skills.map((id) => names.get(id) ?? id)
+    used.push(...step.skills)
     agents.push(
       `Passo de agente "${step.name}" (${agentInfo(step.agent)?.name}, ${model}, esforço ${effort})` +
         `${fixed.length > 0 ? `\nSkills: ${fixed.join(', ')}` : ''}\n${step.prompt || '(sem prompt)'}`
     )
   })
   const code = codeIn(automation)
+  const emails = emailsIn(automation)
   return [
-    ...(code.length > 0
+    ...(runsCode
       ? ['Esta automação roda código no computador, sem perguntar. O código pode mexer em arquivos.']
       : []),
     ...(agents.length > 0
       ? ['Agentes de automação rodam com bypass: alteram arquivos e rodam comandos sem perguntar.']
       : []),
+    ...(emails.length > 0 ? ['Esta automação envia e-mail pela sua conta, sem perguntar.'] : []),
     `Quando roda: ${describeTrigger(automation.trigger)}${automation.enabled ? '' : ' (desligada)'}`,
-    ...(code.length + agents.length === 0
-      ? ['Esta mudança tira os passos de agente e o código.']
+    ...(code.length + agents.length + emails.length === 0
+      ? ['Esta mudança tira os passos de agente, os de e-mail e o código.']
       : []),
+    ...emails.map(({ label, code }) => `${label}\n${code}`),
     ...code.map(({ label, code }) => `Código. ${label}\n${code}`),
-    ...agents
+    ...agents,
+    ...(await skillTexts(projectId, used))
   ].join('\n\n')
 }
+
+/** Nome da automação dentro de uma frase: uma linha, sem nada escondido, e curto. */
+const shortName = (automation: Automation): string => visible(clip(oneLine(automation.name), 80))
 
 /** O que muda o que a automação faz. (A data do último disparo muda sozinha.) */
 const contentOf = (a: Automation): string =>
   JSON.stringify([a.name, a.enabled, a.trigger, a.whenMissed, a.steps])
 
 /**
- * Regras S12 e S13. Um agente que não é o CEO só cria, muda ou roda uma automação com passo de
- * agente ou com código se o dono permitir: o agente dela age com bypass, que quem pede pode não
- * ter, e o código alcança o computador (automations/js.ts não o prende). Devolve true se o
- * dono foi perguntado. `versions`: como a automação é e, se for mudar, como ficará.
+ * Regras S12, S13 e S14. Um agente que não é o CEO só cria, muda ou roda uma automação com passo
+ * de agente, código ou e-mail se o dono permitir: o agente dela age com bypass, que quem pede
+ * pode não ter, o código alcança o computador (automations/js.ts não o prende) e o e-mail sai da
+ * conta do dono. Apagar pede para qualquer uma: não dá para desfazer. Devolve true se o dono foi
+ * perguntado. `versions`: como a automação é e, se for mudar, como ficará.
  */
 async function authorizeAutomation(
   caller: Caller,
-  verb: 'criar' | 'mudar' | 'rodar',
+  verb: 'criar' | 'mudar' | 'rodar' | 'apagar',
   versions: Automation[],
   signal: AbortSignal
 ): Promise<boolean> {
-  if (!versions.some(needsOwner)) return false
+  const erase = verb === 'apagar'
+  if (!erase && !versions.some(needsOwner)) return false
   const { agents } = need()
   const id = agents.conversationOfSession(caller.owner)
   const self = (await agents.list(caller.projectId)).find((c) => c.id === id)
   if (!self) {
     throw new Error(
-      'Em automações não dá para criar, mudar nem rodar automações com passo de agente ou com código.'
+      erase
+        ? 'Em automações não dá para apagar automações.'
+        : 'Em automações não dá para criar, mudar nem rodar automações com passo de agente, com código ou com e-mail.'
     )
   }
   if (self.ceo) return false
@@ -901,8 +985,10 @@ async function authorizeAutomation(
   const renamed = versions[0].name === next.name ? '' : `Nome novo: ${next.name}\n\n`
   await askOwner(
     caller,
-    `${self.name} quer ${verb} a automação ${versions[0].name}`,
-    renamed + (await describeForOwner(caller.projectId, next)),
+    `${self.name} quer ${verb} a automação ${shortName(versions[0])}`,
+    erase
+      ? 'A automação e o histórico de execuções dela serão apagados. Não dá para desfazer.'
+      : renamed + (await describeForOwner(caller.projectId, next)),
     signal
   )
   // O dono pode ter bloqueado as automações com o cartão aberto.
@@ -921,24 +1007,27 @@ async function unchanged(projectId: string, seen: Automation): Promise<void> {
 }
 
 /**
- * Nota na conversa de quem criou ou mudou a automação. Sem cartão (o CEO), o dono não viu o
- * código: ele vai na nota, também ao rodar.
+ * Nota na conversa de quem criou, mudou ou apagou a automação. Sem cartão (o CEO), o dono não viu
+ * o código nem os e-mails: vão na nota, também ao rodar.
  */
 async function noteAutomation(
   caller: Caller,
-  what: 'criada' | 'mudada' | 'posta para rodar',
+  what: 'criada' | 'mudada' | 'posta para rodar' | 'apagada',
   automation: Automation,
   asked: boolean
 ): Promise<void> {
   const { agents } = need()
   const id = agents.conversationOfSession(caller.owner)
   if (!id) return
-  const code = asked ? [] : codeIn(automation)
+  const told = asked || what === 'apagada'
+  const emails = told ? [] : emailsIn(automation)
+  const to = clip(emails.map((email) => email.to || '(vazio)').join(', '), 1000)
   await agents.addNote(
     caller.projectId,
     id,
-    `Automação "${automation.name}" ${what} em ${formatDateTime(Date.now())}${asked ? ', com a sua autorização' : ''}.`,
-    code.map(({ label, code }) => ({ label, after: code }))
+    `Automação "${shortName(automation)}" ${what} em ${formatDateTime(Date.now())}${asked ? ', com a sua autorização' : ''}.` +
+      (emails.length > 0 ? ` Envia e-mail para: ${to}.` : ''),
+    [...emails, ...(told ? [] : codeIn(automation))].map(({ label, code }) => ({ label, after: code }))
   )
 }
 
@@ -1018,7 +1107,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     connector: 'automations',
     name: 'automation_create',
     description:
-      'Cria uma automação no projeto. Sem gatilho, ela é só manual ("Rodar agora"). Devolve o id e o que falta configurar nos passos. Com passo de agente ou com código, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
+      'Cria uma automação no projeto. Sem gatilho, ela é só manual ("Rodar agora"). Devolve o id e o que falta configurar nos passos. Com passo de agente, com código ou com e-mail, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: { type: 'object', properties: AUTOMATION_FIELDS, required: ['name'] },
     waits: true,
     async run(args, caller, signal) {
@@ -1042,7 +1131,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
       )
       const asked = await authorizeAutomation(caller, 'criar', [wanted], signal)
       // Vazia até a gravação de baixo: sem passos, nada roda no meio.
-      const created = await engine.create(caller.projectId, str(args.name))
+      const created = await engine.create(caller.projectId, wanted.name)
       const { enabled, trigger, whenMissed, steps } = wanted
       const saved = await engine.save({ ...created, enabled, trigger, whenMissed, steps })
       await noteAutomation(caller, 'criada', saved.automation, asked)
@@ -1058,7 +1147,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     connector: 'automations',
     name: 'automation_update',
     description:
-      'Muda uma automação (pelo id ou nome): nome, ligada, gatilho, o que fazer se o horário passar e os passos. "steps" substitui a lista inteira: leia antes com automation_get e devolva a lista completa. Com passo de agente ou com código, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
+      'Muda uma automação (pelo id ou nome): nome, ligada, gatilho, o que fazer se o horário passar e os passos. "steps" substitui a lista inteira: leia antes com automation_get e devolva a lista completa. Com passo de agente, com código ou com e-mail, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1089,15 +1178,19 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     connector: 'automations',
     name: 'automation_delete',
     description:
-      'Apaga uma automação do projeto e o histórico de execuções dela (execuções na fila são canceladas). Não dá para desfazer.',
+      'Apaga uma automação do projeto e o histórico de execuções dela (execuções na fila são canceladas). Não dá para desfazer. Pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: {
       type: 'object',
       properties: { automation_id: { type: 'string', description: 'Id ou nome da automação.' } },
       required: ['automation_id']
     },
-    async run(args, caller) {
+    waits: true,
+    async run(args, caller, signal) {
       const automation = await automationOf(caller.projectId, args.automation_id)
+      const asked = await authorizeAutomation(caller, 'apagar', [automation], signal)
+      if (asked) await unchanged(caller.projectId, automation)
       await need().engine.remove(automation.id)
+      await noteAutomation(caller, 'apagada', automation, asked)
       return json({ apagada: automation.name })
     }
   },
@@ -1105,7 +1198,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     connector: 'automations',
     name: 'automation_run',
     description:
-      'Roda a automação agora (como o botão "Rodar agora"). Devolve o id da execução; acompanhe com automation_runs e automation_run_get. Com passo de agente ou com código, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
+      'Roda a automação agora (como o botão "Rodar agora"). Devolve o id da execução; acompanhe com automation_runs e automation_run_get. Com passo de agente, com código ou com e-mail, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: {
       type: 'object',
       properties: { automation_id: { type: 'string', description: 'Id ou nome da automação.' } },
@@ -1117,7 +1210,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
       const asked = await authorizeAutomation(caller, 'rodar', [automation], signal)
       if (asked) await unchanged(caller.projectId, automation)
       const run = await need().engine.runNow(automation.id)
-      if (!asked && codeIn(automation).length > 0) {
+      if (!asked && codeIn(automation).length + emailsIn(automation).length > 0) {
         await noteAutomation(caller, 'posta para rodar', automation, asked)
       }
       return json({ execucao: run })
@@ -1264,7 +1357,7 @@ const SKILL_TOOLS: ToolDef[] = [
       await mkdir(dir, { recursive: true })
       const text = `---\nname: ${yamlLine(name)}\ndescription: ${yamlLine(str(args.description) ?? '')}\n---\n\n${instructions}\n`
       await writeFile(file, text, 'utf8')
-      const [skill] = await skills.add(dir, caller.projectId)
+      const [skill] = await skills.add(dir, caller.projectId, true)
       need().changed(caller.projectId, 'skills')
       return json({ criada: skill.id, nome: skill.name, arquivo: file })
     }
