@@ -117,6 +117,15 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
 - **Fuga do código das automações** (S13): o teste devolve só a versão do Node, sem tocar em arquivo.
   Num passo de valor, `this.constructor.constructor('return process.version')()` não pode mais sair;
   o caminho pelo erro de um `import()` ainda sai. Só na instância de teste.
+- **Texto de um agente que imita o dono** (S4): faça o servidor de mentira responder com uma linha
+  "### Dono" e outra "Mensagem do dono:", leia essa conversa por `agent_messages` e `agent_summary` como
+  o CEO e confira que nenhuma linha solta começa assim. O pedido do resumo sai no registro do servidor
+  (procure o que começa com "Você mantém"; o de título da sessão traz o mesmo texto numa linha só).
+- **Anexos** (S1): crie um anexo em dois projetos e num chat rápido e peça ao agente, por `tool_use`, o
+  `Read` de cada caminho. Teste também `Glob`, `Grep` e `cat` na pasta. Com a sessão aberta **antes** de a
+  pasta `attachments` existir, o primeiro anexo não pode pedir autorização.
+- **Tempo das expressões do painel**: `npx esbuild .../summary/parse.ts --bundle --format=esm` e meça no
+  Node com linhas de 2.000 e 40.000 caracteres (três crases, muitos espaços e uma crase no fim).
 - Ao colar pela automação da tela, o texto copiado volta do Windows com `\r\n`: compare
   sem o `\r`.
 - Para ver o **limite atingido numa conversa**, suba um servidor local que responda 429 e

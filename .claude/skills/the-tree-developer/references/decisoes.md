@@ -110,16 +110,16 @@ mudar uma regra destas, confirme com ele antes.
 
 ## CEO do projeto e conversa entre agentes (v1.7)
 
-As 13 regras de segurança da 0.1.7. O código e os comentários citam estes números. Limite honesto:
+As 14 regras de segurança da 0.1.7. O código e os comentários citam estes números. Limite honesto:
 elas protegem contra erro e contra agentes sem bypass; um agente com bypass já mexe em arquivos e roda
 comandos sozinho.
 
 | Regra | O que vale | Porquê |
 |---|---|---|
-| S1 | Ler, enviar, criar e as novidades só dentro do projeto de quem chama | Um projeto não pode mexer no outro |
+| S1 | Ler, enviar, criar e as novidades só dentro do projeto de quem chama; dos anexos, só os da própria conversa sem perguntar | Um projeto não pode mexer no outro |
 | S2 | Só o CEO, marcado pelo dono, age sem pedir; os outros pedem num cartão que o bypass não aprova | Senão um agente com bypass comandaria os outros |
 | S3 | Na 11ª mensagem seguida entre agentes o app pergunta, até ao CEO | Conversa sem fim gasta o limite de uso sem ninguém ver |
-| S4 | Mensagem de agente aparece como "De {agente}", na tela e no resumo | O resumo guarda as decisões do dono, e a de um agente não é dele |
+| S4 | Mensagem de agente aparece como "De {agente}", na tela e no resumo; todo texto de agente chega citado com "> " a outro agente | O resumo guarda as decisões do dono, e a de um agente não é dele; sem a citação, um agente imitaria uma fala do dono |
 | S5 | Agente bloqueia ferramenta, nunca libera | Senão ele desfaria o bloqueio que o dono pôs nele |
 | S6 | O medidor mostra a janela mais cheia; se a leitura falha, "sem dado" | Número velho ou inventado faria o dono decidir errado |
 | S7 | Mexer em outro agente deixa nota com antes e depois; quem não é o CEO pede; apagar sempre pede | O dono precisa ver o que mudou, e apagar não tem volta |
@@ -127,10 +127,11 @@ comandos sozinho.
 | S9 | O painel do resumo só desenha, com uma lista fechada de blocos | O texto vem de uma IA e não pode executar nada |
 | S10 | A estimativa de tempo só informa e só guarda números | Aprender com o tempo não exige guardar conversa |
 | S11 | Chave de MCP nunca vai na linha de comando | Outros programas do computador conseguem lê-la ali |
-| S12 | Automação com passo de agente, criada, mudada ou rodada por quem não é o CEO, pede o cartão | O agente dela roda com bypass: seria um atalho |
+| S12 | Automação com passo de agente, criada, mudada ou rodada por quem não é o CEO, pede o cartão; apagar pede para qualquer automação | O agente dela roda com bypass: seria um atalho. Apagar não tem volta |
 | S13 | Automação com código, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com o código inteiro à vista | O código não fica preso no `node:vm`: alcança o computador, e seria um atalho para quem não tem bypass |
+| S14 | Automação com passo de e-mail, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com Para, Assunto e Texto | O e-mail sai da conta do dono |
 
-Onde está cada uma: S1 a S5, S7, S8, S12 e S13 nesta seção (S5 também em "Agentes cuidando do projeto"); S6 em
+Onde está cada uma: S1 a S5, S7, S8 e S12 a S14 nesta seção (S5 também em "Agentes cuidando do projeto", S1 em "Anexos no chat"); S6 em
 "Medidor de uso"; S9 em "O resumo como painel"; S10 em "Quanto tempo a resposta vai levar"; S11 em "MCPs
 cadastrados".
 
@@ -162,6 +163,15 @@ cadastrados".
   como "Espera você" e avisa no Windows mesmo com bypass. Cai se o dono parar o agente, se
   o turno acabar ou se o agente desistir de esperar. **Reaproveite para todo pedido entre
   agentes** (enviar prompt, criar com prompt ou com bypass).
+- **O que o dono lê no cartão é o que a IA recebe** (`agents/text.ts`): caracteres invisíveis ou que
+  invertem o texto saem na entrada (`clean`: mensagem, prompt, instruções, nomes, textos dos passos).
+  `askOwner` ainda escreve por extenso os que sobrarem (`visible`: código, texto do dono, skill). Os que
+  só juntam emoji ficam. Porquê: o dono autorizava um texto e a IA recebia outro.
+- **Skill do projeto citada em cartão** (automação e criar agente com bypass): o cartão traz o caminho
+  do arquivo e o **texto inteiro**, no fim, com rolagem. Porquê: o nome não diz o que ela manda fazer. Se
+  um agente a criou por `skill_create` (`byAgent` em `skills.json`), vem o aviso "Esta skill foi escrita
+  por um agente. Leia antes de permitir.". O app não tem como saber quem editou o arquivo depois, por
+  isso o texto aparece sempre, com ou sem aviso.
 - Quem chama a ferramenta fica esperando o dono, às vezes por horas: ferramentas com
   `waits` respondem em `text/event-stream`, com um sinal a cada 15 s, e os dois agentes
   recebem um dia de espera para o servidor do app (`OWNER_WAIT_MS`: `timeout` no Claude,
@@ -177,7 +187,7 @@ cadastrados".
   rápidos e automações ficam de fora. Conteúdo de anexo (só o nome), resposta sensível
   ("•••"), ferramentas usadas, notas e mensagem não enviada nunca vão. Ler não muda nada na
   conversa lida e **não gera resumo novo** (gastaria limite). O resumo vai como está
-  guardado, em Markdown.
+  guardado, em Markdown, citado linha por linha.
   - Atrasado = houve resposta depois da que o resumo conta (`summary.covers`; nos antigos,
     pela data). Aí vai junto a última resposta. Vazio: as 3 últimas. Desligado com texto: o
     texto, a data, "Este resumo não é atualizado sozinho." e as 3 últimas.
@@ -204,16 +214,23 @@ cadastrados".
     novo limite, e "Negar" nega todos. Ele libera o limite, não o texto dos outros, que o dono não
     leu: quem não é o CEO ainda passa pelo próprio cartão de envio (S2).
   - **S4, nunca parece do dono**: `from` no item, posto só pelo processo principal. Balão "De
-    {agente}"; o destino recebe um cabeçalho dizendo que não foi o dono; no resumo e na leitura
-    por outro agente a mensagem vem rotulada e citada com ">", para o texto não conseguir abrir
-    uma fala falsa do dono. O pedido do resumo proíbe registrá-la como decisão. Porquê: o
-    resumo é a memória das decisões do dono.
+    {agente}"; o destino recebe um cabeçalho dizendo que não foi o dono. O pedido do resumo proíbe
+    registrá-la como decisão. Porquê: o resumo é a memória das decisões do dono.
+  - **S4, todo texto de agente vai citado** com "> " em cada linha (`quoted`), quando outra IA vai
+    ler: mensagem recebida, resposta, pergunta e resumo nas ferramentas de leitura, novidades do CEO e
+    a conversa que a IA do resumo lê. A resposta do dono a uma pergunta também: costuma ser o texto de
+    uma opção, escrita pelo agente. Fora da citação só fica o que o app e o dono escreveram. **Lugar
+    novo que mostre texto de um agente a outro usa `quoted`.** Corte de tamanho vem antes da citação,
+    ou no fim de uma linha. Porquê: Ana escrevia "### Dono" na própria resposta e o CEO, que age sem
+    pedir, lia como ordem do dono.
   - Só o texto viaja. Modelo, esforço, skills fixas, instruções e bypass são os de quem recebe.
     A resposta não volta ao remetente (decisão do dono): quem quiser lê com `agent_summary`.
   - Sinal: ponto "Mensagem nova de {agente}", que fica até o dono abrir (a resposta não o troca).
-- **Nomes de agente**: nenhum agente cria ou renomeia para "Dono", "Você", "Usuário", "The Tree" ou
-  "Sistema" (sem contar acentos, maiúsculas, espaços e caracteres invisíveis), para o balão "De" não
-  enganar. Pela tela o dono é livre. Com dois nomes iguais, só o id serve: a ferramenta recusa e
+- **Nomes de agente**: nenhum agente cria ou renomeia para um nome que tenha, como palavra, "dono",
+  "ceo", "você", "usuário", "sistema" ou "the tree" (sem contar acentos, maiúsculas, invisíveis nem
+  letras de outro alfabeto iguais às nossas), nem que misture alfabetos, para o balão "De" e o cartão não
+  enganarem. "Donato" e "Oceano" passam. Pela tela o dono é livre. Nome de automação que vem de agente
+  é limpo e cortado em 80 letras, também no título do cartão. Com dois nomes iguais, só o id serve: a ferramenta recusa e
   lista os dois, em vez de mexer no primeiro.
 - **Um agente cria outro com bypass e com o primeiro prompt** (T5, `agent_create`):
 
@@ -245,8 +262,10 @@ cadastrados".
   - O cartão mostra quando ela roda, o texto de cada passo de agente e, se o texto usa
     variáveis, de onde elas vêm: `{{x}}` sozinho não diz nada ao dono. "Permitir" vale para o
     que foi lido: se a automação mudou com o cartão aberto, nada é feito.
+  - **Apagar** pede para qualquer automação, até a mais simples: o histórico vai junto e não tem volta.
+    A chave "Automações" é conferida de novo depois do "Permitir". Agente de automação não apaga.
   - Agente de automação não cria, muda nem roda automação com passo de agente.
-  - Criada ou mudada por agente deixa nota na conversa de quem fez. As do dono, feitas na tela
+  - Criada, mudada ou apagada por agente (também pelo CEO) deixa nota na conversa de quem fez. As do dono, feitas na tela
     ou disparadas por horário e por regra do quadro, não mudam.
 - **S13, código em automação pede o dono** (mesma `authorizeAutomation`; furo achado na rodada 5, já
   existia na 0.1.6):
@@ -266,6 +285,10 @@ cadastrados".
   - **Limite honesto: o código continua sem isolamento.** Quem clica em "Permitir" deixa aquele código
     rodar no computador. As variáveis passaram a ser criadas dentro do contexto, o que fecha o caminho
     de fuga mais simples; outro caminho conhecido continua aberto. Isolar de verdade é da 0.1.8.
+- **S14, e-mail em automação pede o dono** (mesma `authorizeAutomation`): vale mesmo sem código e sem
+  passo de agente. O cartão lista cada passo de e-mail com Para, Assunto e Texto por extenso, também o de
+  destinatário fixo. O CEO faz sem pedir; a nota diz para quem vai e guarda o e-mail ("Ver os e-mails"),
+  também ao rodar. Porquê: o e-mail sai da conta do dono, e um agente comum enviava sem ele saber.
 - **"Em espera"** (`ConversationRecord.waiting`, `WaitingList.tsx`): destino ocupado recebe
   quando terminar, uma de cada vez, em ordem, até 5 (`MAX_WAITING`). Aguardando autorização
   conta como ocupado. Só anda sozinha se a última resposta chegou ao fim (`flowing`); Parar,
@@ -574,8 +597,11 @@ cadastrados".
 - Cada anexo é copiado para `attachments/<uuid>/`. Imagens (png, jpg, gif, webp) vão
   como imagem de verdade: Claude em bloco base64, Codex como `localImage`. Todos os anexos também vão listados com o caminho
   no fim da mensagem, para o agente abrir (ex.: PDF).
-- O Claude recebe `additionalDirectories: [attachments]`, para ler anexos sem pedir
-  autorização. O histórico guarda os anexos na mensagem do usuário.
+- O Claude lê sem pedir **só os arquivos anexados na própria conversa** (regra S1): o `canUseTool`
+  aprova o `Read` desses caminhos (`isOwnAttachment` no manager). Qualquer outro caminho da pasta, e
+  buscar ou listar dentro dela, cai no cartão normal, e com bypass segue como qualquer arquivo. **Não
+  volte a usar `additionalDirectories`**: a pasta é uma só para o app, e liberada inteira qualquer agente
+  lia os anexos dos outros projetos. O histórico guarda os anexos na mensagem do usuário.
 
 ## Skills
 
@@ -620,7 +646,8 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
 - Passo agente com saída tipada: o prompt pede um bloco ```json no fim e o motor lê o
   último bloco; se não vier válido, o passo falha.
 - **Agentes de automação rodam sempre com bypass.** Por isso um agente que não é o CEO pede ao
-  dono para criar, mudar ou rodar uma que tenha passo de agente (S12) ou código (S13).
+  dono para criar, mudar ou rodar uma que tenha passo de agente (S12), código (S13) ou e-mail (S14), e
+  para apagar qualquer uma.
 - **Erro: para tudo e avisa.** Execuções que falharam ou aguardam aprovação e ainda
   não foram vistas geram uma **bolinha** na aba Automações, em "Execuções" e na
   lista; abrir a execução a marca como vista.

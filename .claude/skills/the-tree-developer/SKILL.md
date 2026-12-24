@@ -174,7 +174,7 @@ conseguimos ler).
 - **Bypass** por conversa: o manager aprova sozinho cada pedido de autorização
   (estado `'auto'`, mostrado em vermelho) e, ao ligar, aprova os pendentes. **Menos os
   cartões que só o dono responde** (`ownerOnly`): enviar a outro agente, criar com bypass,
-  mudar ou apagar outro agente e automação com passo de agente ou com código. As 13 regras (S1 a S13)
+  mudar ou apagar outro agente e automação com passo de agente, código ou e-mail, e apagar automação. As 14 regras (S1 a S14)
   estão em `references/decisoes.md`, "CEO do projeto e conversa entre agentes". Não
   afrouxe nenhuma sem o dono decidir.
 
