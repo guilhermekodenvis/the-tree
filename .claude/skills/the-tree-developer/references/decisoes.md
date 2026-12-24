@@ -289,6 +289,10 @@ mudar uma regra destas, confirme com ele antes.
 - **Seções livres** (v1.7): a IA escolhe as seções e os blocos. Só "Decisões" (a segunda
   seção) e "Decisões repensadas" têm nome fixo. Ela mantém títulos, ordem e tipo de bloco;
   o app não reordena nada.
+- **"Esta conversa" e "Projeto"** (v1.7, nos projetos, menos no painel do próprio CEO): "Projeto"
+  mostra o resumo do CEO, com o mesmo painel e a mesma edição; mudar ali muda o dele. É o geral do
+  projeto sem criar um segundo resumo, que gastaria limite a cada resposta e poderia contradizer o
+  primeiro. Por isso ele só atualiza quando o CEO responde.
 - As abas "Ver" e "Editar" saíram (v1.7): um clique edita o trecho, e o texto inteiro fica
   em "Mais opções". Um resumo por conversa, guardado em Markdown, como antes.
 

@@ -2,22 +2,25 @@
 // - "Resumo em tempo real": a IA reescreve o resumo depois de cada resposta (agregando,
 //   não começando do zero) e a tela o desenha como um painel de blocos (summary/). Um
 //   clique edita; a próxima atualização mantém as suas mudanças.
+//   Nos projetos, "Projeto" mostra ali mesmo o resumo do CEO, que é o geral de tudo.
 // - "Configurações": ajustes fixos da conversa (skills que vão em toda mensagem,
 //   instruções fixas, resumo automático) e, nos projetos, a marca de CEO.
 import { useEffect, useState } from 'react'
-import type { ConversationPreset, Skill } from '../../../shared/types'
+import type { Conversation, ConversationPreset, Skill } from '../../../shared/types'
 import { NewsLine } from './NewsList'
 import { SummaryTab } from './summary/SummaryTab'
 import { Button, IconButton } from './ui/Button'
 import { Tabs } from './ui/Tabs'
 
 type Tab = 'summary' | 'settings'
+/** De quem é o resumo à vista: o desta conversa ou o do CEO. */
+type View = 'own' | 'project'
 
 /** Marca de CEO do projeto, como a aba Configurações precisa. */
 export interface CeoChoice {
   on: boolean
-  /** Nome de outro agente que é o CEO agora; null = ninguém (ou este mesmo). */
-  current: string | null
+  /** Outro agente que é o CEO agora; null = ninguém (ou este mesmo). */
+  current: Conversation | null
   onChange(on: boolean): void
 }
 
@@ -39,11 +42,15 @@ interface Props {
 
 export function ConversationPanel(props: Props) {
   const [tab, setTab] = useState<Tab>('summary')
-  const { onSummaryShown } = props
+  const [view, setView] = useState<View>('own')
+  const { onSummaryShown, ceo } = props
+  // Na conversa do próprio CEO os dois seriam o mesmo; chats rápidos não têm CEO.
+  const choice = ceo !== undefined && !ceo.on
+  const own = !choice || view === 'own'
   useEffect(() => {
-    onSummaryShown(tab === 'summary')
+    onSummaryShown(tab === 'summary' && own)
     return () => onSummaryShown(false)
-  }, [tab, onSummaryShown])
+  }, [tab, own, onSummaryShown])
   return (
     <aside className="conv-panel" aria-label="Painel da conversa">
       <header className="conv-panel__header">
@@ -61,22 +68,59 @@ export function ConversationPanel(props: Props) {
       <div className="conv-panel__body">
         {tab === 'summary' ? (
           <>
-            {props.ceo?.on && (
+            {ceo?.on && (
               <NewsLine projectId={props.projectId} conversationId={props.conversationId} />
             )}
-            <SummaryTab
-              key={props.conversationId}
-              projectId={props.projectId}
-              conversationId={props.conversationId}
-              title={props.title}
-              auto={props.preset.autoSummary}
-            />
+            {choice && (
+              <Tabs<View>
+                label="Resumo de quem"
+                active={view}
+                onChange={setView}
+                tabs={[
+                  { id: 'own', label: 'Esta conversa' },
+                  { id: 'project', label: 'Projeto' }
+                ]}
+              />
+            )}
+            {own ? (
+              <SummaryTab
+                key={props.conversationId}
+                projectId={props.projectId}
+                conversationId={props.conversationId}
+                title={props.title}
+                auto={props.preset.autoSummary}
+              />
+            ) : (
+              <ProjectSummary projectId={props.projectId} ceo={ceo?.current ?? null} />
+            )}
           </>
         ) : (
           <SettingsTab {...props} />
         )}
       </div>
     </aside>
+  )
+}
+
+/** O geral do projeto: o resumo do CEO, com o mesmo painel. O que muda aqui muda lá. */
+function ProjectSummary({ projectId, ceo }: { projectId: string; ceo: Conversation | null }) {
+  if (!ceo) {
+    return (
+      <p className="step-panel__note">
+        Este projeto ainda não tem um CEO. Abra a conversa dele e ligue &quot;CEO deste
+        projeto&quot; em Configurações.
+      </p>
+    )
+  }
+  return (
+    <SummaryTab
+      key={ceo.id}
+      projectId={projectId}
+      conversationId={ceo.id}
+      title={ceo.name}
+      auto={ceo.preset.autoSummary}
+      ofCeo
+    />
   )
 }
 
@@ -117,7 +161,7 @@ function CeoSection({ ceo, title }: { ceo: CeoChoice; title: string }) {
       {asking && (
         <div className="settings-confirm" role="alert">
           <p className="text-caption">
-            Hoje o CEO é {ceo.current}. Passar para {title}?
+            Hoje o CEO é {ceo.current?.name}. Passar para {title}?
           </p>
           <div className="key-form__actions">
             <Button

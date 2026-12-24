@@ -59,7 +59,7 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
             onPresetChange={(change) => void state.setPreset(project.id, conversation.id, change)}
             ceo={{
               on: conversation.ceo,
-              current: list?.find((c) => c.ceo && c.id !== conversation.id)?.name ?? null,
+              current: list?.find((c) => c.ceo && c.id !== conversation.id) ?? null,
               onChange: (on) => void state.setCeo(project.id, conversation.id, on)
             }}
             chat={state.chatOf(conversation.id) ?? emptyChat()}

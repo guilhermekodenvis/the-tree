@@ -20,9 +20,11 @@ interface Props {
   /** Nome da conversa, para o título da janela maior. */
   title: string
   auto: boolean
+  /** É o resumo do CEO, visto de outra conversa (a vista "Projeto"). */
+  ofCeo?: boolean
 }
 
-export function SummaryTab({ projectId, conversationId, title, auto }: Props) {
+export function SummaryTab({ projectId, conversationId, title, auto, ofCeo = false }: Props) {
   const [store] = useState(() => new SummaryStore(projectId, conversationId))
   useSyncExternalStore(store.subscribe, store.snapshot)
   useEffect(() => store.start(), [store])
@@ -37,11 +39,13 @@ export function SummaryTab({ projectId, conversationId, title, auto }: Props) {
       <p className="text-caption">Carregando…</p>
     )
   }
+  const ceoName = ofCeo ? title : undefined
   return (
     <>
       <SummaryPanel
         store={store}
         conversationId={conversationId}
+        ceoName={ceoName}
         auto={auto}
         readOnly={large}
         onEnlarge={() => setLarge(true)}
@@ -51,6 +55,7 @@ export function SummaryTab({ projectId, conversationId, title, auto }: Props) {
           store={store}
           conversationId={conversationId}
           title={title}
+          ceoName={ceoName}
           auto={auto}
           onClose={() => setLarge(false)}
         />
@@ -64,12 +69,14 @@ function LargePanel({
   store,
   conversationId,
   title,
+  ceoName,
   auto,
   onClose
 }: {
   store: SummaryStore
   conversationId: string
   title: string
+  ceoName?: string
   auto: boolean
   onClose(): void
 }) {
@@ -116,6 +123,7 @@ function LargePanel({
           <SummaryPanel
             store={store}
             conversationId={conversationId}
+            ceoName={ceoName}
             auto={auto}
             readOnly={false}
           />
@@ -136,12 +144,15 @@ function timeOf(ms: number): string {
 function SummaryPanel({
   store,
   conversationId,
+  ceoName,
   auto,
   readOnly,
   onEnlarge
 }: {
   store: SummaryStore
   conversationId: string
+  /** Nome do CEO, quando o resumo dele é visto de outra conversa. */
+  ceoName?: string
   auto: boolean
   readOnly: boolean
   /** Ausente dentro da própria janela maior. */
@@ -199,7 +210,16 @@ function SummaryPanel({
             )}
             <MoreMenu names={names.filter(Boolean)} />
           </div>
-          <TimingLine conversationId={conversationId} />
+          {/* O relógio é de quem está respondendo: fora da conversa dele, confundiria. */}
+          {ceoName === undefined ? (
+            <TimingLine conversationId={conversationId} />
+          ) : (
+            text.trim() && (
+              <p className="text-caption">
+                Este é o resumo do CEO, {ceoName}. Atualiza quando ele responde.
+              </p>
+            )
+          )}
           {store.waiting && (
             <p className="text-caption" role="status">
               Há uma versão nova. Ela entra quando você terminar.
@@ -235,7 +255,9 @@ function SummaryPanel({
           <PanelBody panel={panel} names={names} />
         ) : (
           <p className="step-panel__note">
-            O painel aparece aqui depois da primeira resposta do agente.
+            {ceoName === undefined
+              ? 'O painel aparece aqui depois da primeira resposta do agente.'
+              : 'O CEO ainda não tem resumo. Ele aparece depois da primeira resposta.'}
           </p>
         )}
 
