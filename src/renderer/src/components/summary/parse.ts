@@ -73,11 +73,17 @@ export interface Panel {
 
 interface Line extends Span {
   text: string
+  /** O que decide o tipo da linha: o texto dela, ou só uma letra se ela for longa demais. */
+  look: string
 }
+
+/** Linha maior que isto é sempre texto: um agente pode ter escrito uma só para travar o painel. */
+const MAX_LINE = 2000
 
 const MARKER = /^(\s*)([-*+]|\d{1,9}[.)])(?:(\s+)(.*)|\s*)$/
 const HEADING = /^( {0,3}(#{1,6})\s+)(.*)$/
-const FENCE = /^(\s*)(`{3,}|~{3,})\s*([^\s`]*)[ \t]*([^`]*)$/
+/** O resto da linha numa parte só: separar nome e título aqui faria a busca voltar demais. */
+const FENCE = /^(\s*)(`{3,}|~{3,})([^`]*)$/
 const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/
 const DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 const QUOTE = /^ {0,3}> ?/
@@ -93,7 +99,8 @@ function linesOf(text: string): Line[] {
     const at = text.indexOf('\n', start)
     const stop = at === -1 ? text.length : at
     const end = stop > start && text[stop - 1] === '\r' ? stop - 1 : stop
-    lines.push({ start, end, text: text.slice(start, end) })
+    const line = text.slice(start, end)
+    lines.push({ start, end, text: line, look: line.length > MAX_LINE ? 'x' : line })
     if (at === -1) break
     start = at + 1
   }
@@ -176,16 +183,16 @@ export function parseBlocks(text: string): Block[] {
   let i = 0
 
   const isTable = (at: number): boolean =>
-    lines[at].text.includes('|') &&
+    lines[at].look.includes('|') &&
     lines[at + 1] !== undefined &&
-    lines[at + 1].text.includes('-') &&
-    lines[at + 1].text.includes('|') &&
-    DIVIDER.test(lines[at + 1].text)
+    lines[at + 1].look.includes('-') &&
+    lines[at + 1].look.includes('|') &&
+    DIVIDER.test(lines[at + 1].look)
   const isMarker = (at: number): boolean =>
-    MARKER.test(lines[at].text) && !RULE.test(lines[at].text)
+    MARKER.test(lines[at].look) && !RULE.test(lines[at].look)
   /** A linha começa algo que não é continuação de parágrafo nem de item. */
   const breaks = (at: number): boolean => {
-    const line = lines[at].text
+    const line = lines[at].look
     return (
       HEADING.test(line) || FENCE.test(line) || RULE.test(line) || QUOTE.test(line) || isTable(at)
     )
@@ -198,7 +205,7 @@ export function parseBlocks(text: string): Block[] {
       continue
     }
 
-    const heading = HEADING.exec(line.text)
+    const heading = HEADING.exec(line.look)
     if (heading) {
       const start = line.start + heading[1].length
       blocks.push({
@@ -211,12 +218,14 @@ export function parseBlocks(text: string): Block[] {
       continue
     }
 
-    const fence = FENCE.exec(line.text)
+    const fence = FENCE.exec(line.look)
     if (fence) {
-      const [, indent, mark, name, title] = fence
+      const [, indent, mark, rest] = fence
+      const label = rest.trim()
+      const name = /^\S*/.exec(label)?.[0] ?? ''
       const closes = new RegExp(`^\\s*\\${mark[0]}{${mark.length},}\\s*$`)
       let last = i + 1
-      while (last < lines.length && !closes.test(lines[last].text)) last++
+      while (last < lines.length && !closes.test(lines[last].look)) last++
       const open = last >= lines.length
       const from = i + 1 < lines.length ? lines[i + 1].start : line.end
       const until = last > i + 1 ? lines[last - 1].end : from
@@ -224,7 +233,7 @@ export function parseBlocks(text: string): Block[] {
         type: 'fence',
         span: { start: line.start, end: open ? text.length : lines[last].end },
         name,
-        title: title.trim(),
+        title: label.slice(name.length).trim(),
         content: { start: from, end: until },
         fence: mark,
         indent,
@@ -234,18 +243,18 @@ export function parseBlocks(text: string): Block[] {
       continue
     }
 
-    if (RULE.test(line.text)) {
+    if (RULE.test(line.look)) {
       blocks.push({ type: 'rule', span: { start: line.start, end: line.end } })
       i++
       continue
     }
 
-    if (QUOTE.test(line.text)) {
+    if (QUOTE.test(line.look)) {
       let last = i
       while (
         last + 1 < lines.length &&
-        QUOTE.test(lines[last + 1].text) &&
-        !/^ {0,3}>\s*\[!/.test(lines[last + 1].text)
+        QUOTE.test(lines[last + 1].look) &&
+        !/^ {0,3}>\s*\[!/.test(lines[last + 1].look)
       ) {
         last++
       }
@@ -269,7 +278,7 @@ export function parseBlocks(text: string): Block[] {
     if (isTable(i)) {
       const rows: Row[] = []
       let last = i + 1
-      while (last + 1 < lines.length && lines[last + 1].text.includes('|') && !breaks(last + 1)) {
+      while (last + 1 < lines.length && lines[last + 1].look.includes('|') && !breaks(last + 1)) {
         last++
         rows.push(rowOf(lines[last]))
       }
@@ -382,7 +391,7 @@ export function parseBlocks(text: string): Block[] {
     }
     while (at < lines.length && lines[at].text.trim()) {
       if (at > from && (breaks(at) || isMarker(at))) break
-      if (at > start && FIELD.test(lines[at].text.trimStart())) close(at)
+      if (at > start && FIELD.test(lines[at].look.trimStart())) close(at)
       at++
     }
     close(at)
