@@ -402,7 +402,7 @@ const GROUP_NAMES: Record<ToolGroup, string> = {
   web: 'Navegador com login',
   board: 'Atividades (o quadro kanban do projeto)',
   agents: 'Agentes (as conversas da aba Agentes do projeto)',
-  'agents-talk': 'Conversa entre agentes (ler o que outros agentes do projeto decidiram)',
+  'agents-talk': 'Conversa entre agentes (ler o que outros agentes do projeto decidiram e escrever para eles)',
   automations: 'Automações do projeto',
   skills: 'Skills do projeto',
   settings: 'Configurações do projeto'
@@ -546,7 +546,7 @@ function callerCode(caller: Caller): string {
   return code
 }
 
-const WAITING_TOOLS = new Set(PROJECT_TOOLS.filter((t) => t.waits).map((t) => t.name))
+const WAITING_TOOLS = new Set(ALL_TOOLS.filter((t) => t.waits).map((t) => t.name))
 
 /** A resposta pode depender do dono: precisa ir em partes (ver keepOpen). */
 const mayWait = (message: RpcMessage): boolean =>

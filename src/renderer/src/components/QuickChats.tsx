@@ -4,7 +4,7 @@
 // têm o mesmo chat das conversas de projeto (modelo, bypass, skills globais, anexos).
 import { useEffect, useRef, useState } from 'react'
 import { agentName } from '../../../shared/agents'
-import { ACTIVITY_LABEL, type ConversationActivity } from '../../../shared/activity'
+import { signalLabel, type ConversationActivity } from '../../../shared/activity'
 import { QUICK_PROJECT_ID, type AgentId, type Conversation } from '../../../shared/types'
 import { emptyChat, type ConversationsState } from '../hooks/useConversations'
 import { refreshAgentStatus, useReadyAgents } from '../hooks/useReadyAgents'
@@ -158,7 +158,7 @@ function QuickItem(props: {
             aria-current={selected ? 'page' : undefined}
             title={
               collapsed
-                ? `${conversation.name}${signal ? `\n${ACTIVITY_LABEL[signal]}` : ''}`
+                ? `${conversation.name}${signal ? `\n${signalLabel(signal, activity?.from)}` : ''}`
                 : `${conversation.name} · ${agentName(conversation.agent)}`
             }
             onClick={props.onOpen}
@@ -254,6 +254,8 @@ export function QuickChatScreen({ state }: { state: ConversationsState }) {
       }}
       onRetry={(id) => void state.retry(QUICK_PROJECT_ID, conversation.id, id)}
       onEditUnsent={(id) => void state.editUnsent(QUICK_PROJECT_ID, conversation.id, id)}
+      onSendWaiting={(id) => void state.sendWaiting(QUICK_PROJECT_ID, conversation.id, id)}
+      onCancelWaiting={(id) => void state.cancelWaiting(QUICK_PROJECT_ID, conversation.id, id)}
       onRespond={(requestId, allow) => void state.respond(conversation.id, requestId, allow)}
       onAnswer={(requestId, answers) => void state.answer(conversation.id, requestId, answers)}
       onInterrupt={() => void state.interrupt(conversation.id)}

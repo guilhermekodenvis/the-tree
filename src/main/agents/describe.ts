@@ -29,6 +29,7 @@ const TREE_TOOLS: Record<string, string> = {
   agent_delete: 'Agentes',
   agent_summary: 'Agentes',
   agent_messages: 'Agentes',
+  agent_send: 'Agentes',
   automations_list: 'Automações',
   automation_get: 'Automações',
   automation_create: 'Automações',
@@ -61,16 +62,17 @@ export function treeToolLabel(name: string): string | null {
   return short !== name || name in TREE_TOOLS ? (TREE_TOOLS[short] ?? null) : null
 }
 
-/** Ler outro agente aparece como frase; o manager troca o id pelo nome do agente. */
-const READ_LINES: Record<string, string> = {
+/** Ler outro agente, ou escrever para ele, aparece como frase; o manager troca o id pelo nome do agente. */
+const AGENT_LINES: Record<string, string> = {
   agent_summary: 'Leu o resumo de ',
-  agent_messages: 'Leu as mensagens de '
+  agent_messages: 'Leu as mensagens de ',
+  agent_send: 'Mensagem para '
 }
 
 /** Frase da linha para as ferramentas do app que têm uma; null = a linha de sempre. */
 export function treeToolDetail(name: string, input: unknown): string | null {
   const short = name.replace(/^mcp__the-tree__/, '')
-  const line = READ_LINES[short]
+  const line = AGENT_LINES[short]
   if (!line || treeToolLabel(name) === null) return null
   const id = (input as { agent_id?: unknown } | null)?.agent_id
   return line + (typeof id === 'string' ? id : '?')
@@ -81,7 +83,7 @@ export function withAgentName(
   detail: string,
   nameOf: (value: string) => string | undefined
 ): string {
-  for (const line of Object.values(READ_LINES)) {
+  for (const line of Object.values(AGENT_LINES)) {
     if (!detail.startsWith(line)) continue
     const value = detail.slice(line.length)
     return line + (nameOf(value) ?? value)

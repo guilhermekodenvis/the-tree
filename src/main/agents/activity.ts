@@ -24,7 +24,10 @@ interface Hooks {
   notify(target: ConversationTarget, title: string, body: string): { close(): void } | null
 }
 
-type Unseen = Record<string, { projectId: string; kind: 'new' | 'error' }>
+type Unseen = Record<
+  string,
+  { projectId: string; kind: 'new' | 'error' | 'message'; from?: string }
+>
 
 /** Tamanho máximo do texto de um aviso do Windows. */
 const MAX_BODY = 100
@@ -76,7 +79,8 @@ export function activityList(): ConversationActivity[] {
     projectId: (live.get(conversationId) ?? unseen[conversationId]).projectId,
     conversationId,
     live: live.get(conversationId)?.state ?? null,
-    unseen: unseen[conversationId]?.kind ?? null
+    unseen: unseen[conversationId]?.kind ?? null,
+    from: unseen[conversationId]?.from
   }))
 }
 
@@ -113,7 +117,9 @@ export function tell(
 ): void {
   const { projectId, conversationId } = target
   if (viewing === conversationId && hooks.inUse()) return
-  if (mark) {
+  // A mensagem de outro agente continua sendo a novidade até você abrir: a resposta a ela
+  // vem junto. Só um erro é mais importante.
+  if (mark && !(mark === 'new' && unseen[conversationId]?.kind === 'message')) {
     unseen = { ...unseen, [conversationId]: { projectId, kind: mark } }
     save()
     changed()
@@ -122,6 +128,15 @@ export function tell(
   shown.delete(conversationId)
   const note = hooks.notify(target, message.title, bodyText(message.project, message.detail))
   if (note) shown.set(conversationId, note)
+}
+
+/** Outro agente mandou mensagem para esta conversa. Sem aviso do Windows: ele vem no fim. */
+export function markMessage(target: ConversationTarget, from: string): void {
+  const { projectId, conversationId } = target
+  if (viewing === conversationId && hooks.inUse()) return
+  unseen = { ...unseen, [conversationId]: { projectId, kind: 'message', from } }
+  save()
+  changed()
 }
 
 /** Você viu a conversa: o que era novidade deixa de ser, e o aviso dela sai do Windows. */

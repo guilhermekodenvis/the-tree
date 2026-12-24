@@ -98,6 +98,11 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   pedidos de autorização juntos), um servidor local que fale o formato de streaming da API
   serve, aberto como no item do limite atingido. Apague o `resumeId` das conversas da pasta
   de teste antes: a sessão antiga não existe na pasta de login inventada.
+- Para testar **conversa entre agentes sem gastar o limite**, o servidor local do item acima
+  pode responder com `tool_use` de `mcp__the-tree__agent_send`: a mensagem percorre o app de
+  verdade. Para chamar o servidor de ferramentas direto, como um agente tentando furar uma
+  regra, guarde os endereços pelo inspetor (envolva `http.Server.prototype.emit` e anote
+  `req.url`) e mande o JSON-RPC com o endereço da sessão que quer imitar.
 - Ao colar pela automação da tela, o texto copiado volta do Windows com `\r\n`: compare
   sem o `\r`.
 - Para ver o **limite atingido numa conversa**, suba um servidor local que responda 429 e

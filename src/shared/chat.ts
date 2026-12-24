@@ -6,11 +6,15 @@ import type {
   Attachment,
   ChatDraft,
   ChatItem,
+  MessageAuthor,
   PermissionState,
   QuestionAnswers,
   QuestionPartial,
   QuestionState
 } from './types'
+
+/** Mensagens em espera por conversa, no máximo (do dono e de outros agentes, somadas). */
+export const MAX_WAITING = 5
 
 const newId = (): string => crypto.randomUUID()
 
@@ -34,15 +38,23 @@ export function addUserMessage(
 
 /**
  * Põe a mensagem no fim da conversa, a caminho do agente. Se já estava lá como "Não
- * enviada" ("Tentar de novo"), é a mesma: muda de lugar em vez de duplicar.
+ * enviada" ("Tentar de novo"), é a mesma: muda de lugar em vez de duplicar, e continua sendo
+ * de quem a escreveu.
  */
-export function addUnsent(items: ChatItem[], id: string, message: ChatDraft): ChatItem[] {
+export function addUnsent(
+  items: ChatItem[],
+  id: string,
+  message: ChatDraft & { from?: MessageAuthor }
+): ChatItem[] {
+  const before = items.find((item) => item.id === id)
+  const from = message.from ?? (before?.kind === 'user' ? before.from : undefined)
   return [
     ...removeUnsent(items, id),
     {
       kind: 'user',
       id,
       text: message.text,
+      ...(from ? { from } : {}),
       ...(message.skills.length > 0 ? { skills: message.skills.map((s) => s.name) } : {}),
       ...(message.attachments.length > 0 ? { attachments: message.attachments } : {}),
       unsent: { state: 'sending', skills: message.skills }

@@ -356,6 +356,8 @@ export type ChatItem =
       kind: 'user'
       id: string
       text: string
+      /** Outro agente do projeto escreveu, não o dono. Só o processo principal marca. */
+      from?: MessageAuthor
       skills?: string[]
       attachments?: Attachment[]
       /**
@@ -401,6 +403,22 @@ export interface ConversationLive {
   starting: boolean
   /** Por que a última mensagem não chegou ao agente. */
   error: string | null
+  /** "Em espera": vão uma de cada vez, em ordem, quando o agente terminar. */
+  waiting: WaitingMessage[]
+  /** Por que a espera está parada (aí só "Enviar agora" a faz andar); null = anda sozinha. */
+  paused: string | null
+}
+
+/** Agente que escreveu uma mensagem para outro. O nome é o daquele momento. */
+export interface MessageAuthor {
+  id: string
+  name: string
+}
+
+/** Mensagem esperando o agente terminar. Sem `from`, é do dono. */
+export interface WaitingMessage extends ChatDraft {
+  id: string
+  from?: MessageAuthor
 }
 
 /** O que mudou numa conversa. */
@@ -443,6 +461,8 @@ export interface ConversationRecord {
   bypass?: boolean
   /** CEO do projeto (ver Conversation.ceo). */
   ceo?: boolean
+  /** Mensagens em espera (ver ConversationLive.waiting). */
+  waiting?: WaitingMessage[]
   /** Modelo e esforço escolhidos. Ausente em conversas antigas = padrão do agente. */
   settings?: Partial<AgentSettings>
   /** Ajustes fixos. Ausente = DEFAULT_PRESET. */
@@ -723,6 +743,10 @@ export interface TreeApi {
       messageId: string,
       message: ChatDraft
     ): Promise<void>
+    /** Manda já uma mensagem em espera; as outras seguem quando o agente terminar. */
+    sendWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
+    /** Tira uma mensagem da espera, sem enviar. */
+    cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
     /** Tira da conversa uma mensagem que não foi enviada ("Editar"). */
     removeUnsent(projectId: string, conversationId: string, messageId: string): Promise<void>
     /** Cria uma conversa vazia; o agente só é iniciado na primeira mensagem. */

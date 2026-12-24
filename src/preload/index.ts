@@ -168,6 +168,10 @@ const api: TreeApi = {
       ipcRenderer.invoke('conversations:send', projectId, conversationId, messageId, message),
     removeUnsent: (projectId, conversationId, messageId) =>
       ipcRenderer.invoke('conversations:removeUnsent', projectId, conversationId, messageId),
+    sendWaiting: (projectId, conversationId, messageId) =>
+      ipcRenderer.invoke('conversations:sendWaiting', projectId, conversationId, messageId),
+    cancelWaiting: (projectId, conversationId, messageId) =>
+      ipcRenderer.invoke('conversations:cancelWaiting', projectId, conversationId, messageId),
     create: (projectId, agent) => ipcRenderer.invoke('conversations:create', projectId, agent),
     rename: (projectId, id, name) => ipcRenderer.invoke('conversations:rename', projectId, id, name),
     remove: (projectId, id) => ipcRenderer.invoke('conversations:remove', projectId, id),

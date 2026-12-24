@@ -7,7 +7,9 @@ export interface ConversationActivity {
   /** O que está acontecendo agora; null = parada. */
   live: 'working' | 'waiting' | null
   /** O que aconteceu e você ainda não viu; some ao abrir a conversa. */
-  unseen: 'new' | 'error' | null
+  unseen: 'new' | 'error' | 'message' | null
+  /** Quem mandou a mensagem, quando `unseen` é 'message'. */
+  from?: string
 }
 
 /** Dica de cada sinal, igual em todos os lugares. */
@@ -15,18 +17,26 @@ export const ACTIVITY_LABEL = {
   working: 'Trabalhando',
   waiting: 'Aguardando você',
   new: 'Resposta nova',
-  error: 'Parou com erro'
+  error: 'Parou com erro',
+  message: 'Mensagem nova'
 } as const
 
 export type ActivitySignal = keyof typeof ACTIVITY_LABEL
 
+/** A dica do sinal numa conversa: a mensagem de outro agente diz de quem é. */
+export function signalLabel(signal: ActivitySignal, from?: string): string {
+  const label = ACTIVITY_LABEL[signal]
+  return signal === 'message' && from ? `${label} de ${from}` : label
+}
+
 /** Do mais urgente ao menos: é o que decide o sinal único da aba do projeto. */
-const URGENCY: ActivitySignal[] = ['waiting', 'error', 'new', 'working']
+const URGENCY: ActivitySignal[] = ['waiting', 'error', 'new', 'message', 'working']
 
 const COUNT_TEXT: Record<ActivitySignal, (n: number) => string> = {
   waiting: () => 'aguardando você',
   error: (n) => (n === 1 ? 'parou com erro' : 'pararam com erro'),
   new: () => 'com resposta nova',
+  message: () => 'com mensagem nova',
   working: () => 'trabalhando'
 }
 

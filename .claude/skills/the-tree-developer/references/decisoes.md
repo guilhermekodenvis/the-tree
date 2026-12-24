@@ -85,8 +85,8 @@ mudar uma regra destas, confirme com ele antes.
   ChatGPT; modelo/esforço pelo nome da tela), `agent_update` (nome, modelo, esforço,
   instruções fixas, skills fixas, resumo automático), `agent_delete`. Limites: o agente
   **não liga bypass** em conversa que já existe (aprovar tudo sozinho é decisão do dono; a
-  ferramenta recusa) e **não apaga a própria conversa** (`conversationOfSession`). Mandar mensagem para outro agente ficou de fora
-  (a tela só acompanha sessões que ela mesma iniciou).
+  ferramenta recusa) e **não apaga a própria conversa** (`conversationOfSession`). Mandar mensagem para outro
+  agente é da "Conversa entre agentes" (v1.7, abaixo).
 - **Automações**: `automations_list`, `automation_get`, `automation_create`,
   `automation_update` (`steps` substitui a lista inteira), `automation_delete`,
   `automation_run`, `automation_runs`, `automation_run_get`. Os passos vindos do agente
@@ -158,6 +158,39 @@ mudar uma regra destas, confirme com ele antes.
     texto, a data, "Este resumo não é atualizado sozinho." e as 3 últimas.
   - Na conversa de quem leu: "Agentes · Leu o resumo de {agente}", com o nome atual mesmo
     quando a IA usa o id (`withAgentName`).
+- **Um agente manda mensagem a outro** (T4, `agent_send` em `tools/talk.ts`):
+  - **S1, só o próprio projeto**: vem do endereço de quem chama; qualquer parâmetro além de
+    `agent_id` e `message` é recusado. Chats rápidos não têm a ferramenta e automações são
+    recusadas. Porquê: um projeto não pode mexer no outro, e automação roda sem ninguém ver.
+  - **S2, quem precisa pedir**: só o CEO marcado envia direto, mesmo sem bypass. Os outros
+    passam por `askOwner`, que o bypass não aprova. Sem CEO, todos pedem. Porquê: senão um
+    agente com bypass comandaria os outros por conta própria. O nome não vale nada: chamar-se
+    "CEO" não muda a regra. Depois do "Permitir" tudo é conferido de novo (chave, destino,
+    vaga, limite).
+  - **S3, limite de 10 seguidas** por projeto (`agents/exchange.ts`): conta a mensagem aceita,
+    entregue ou em espera, mesmo que cancelada depois. Na 11ª o app pergunta, até ao CEO, com
+    aviso do Windows; "Permitir" libera mais 10, contando ela (a próxima pergunta é na 21ª).
+    Se quem envia também precisaria pedir, é um cartão só. Mensagem **escrita pelo dono** em
+    qualquer conversa do projeto zera; "Enviar agora", "Tentar de novo" e "Permitir" não. O
+    contador vive só na memória do processo principal, e nenhuma ferramenta o lê ou muda. Entre
+    a conferência e a contagem não há `await`: envios simultâneos não passam juntos.
+    Porquê: dois agentes em conversa sem fim gastariam o limite de uso sem ninguém ver.
+  - **S4, nunca parece do dono**: `from` no item, posto só pelo processo principal. Balão "De
+    {agente}"; o destino recebe um cabeçalho dizendo que não foi o dono; no resumo e na leitura
+    por outro agente a mensagem vem rotulada e citada com ">", para o texto não conseguir abrir
+    uma fala falsa do dono. O pedido do resumo proíbe registrá-la como decisão. Porquê: o
+    resumo é a memória das decisões do dono.
+  - Só o texto viaja. Modelo, esforço, skills fixas, instruções e bypass são os de quem recebe.
+    A resposta não volta ao remetente (decisão do dono): quem quiser lê com `agent_summary`.
+  - Sinal: ponto "Mensagem nova de {agente}", que fica até o dono abrir (a resposta não o troca).
+- **"Em espera"** (`ConversationRecord.waiting`, `WaitingList.tsx`): destino ocupado recebe
+  quando terminar, uma de cada vez, em ordem, até 5 (`MAX_WAITING`). Aguardando autorização
+  conta como ocupado. Só anda sozinha se a última resposta chegou ao fim (`flowing`); Parar,
+  erro, limite e reabrir o app a pausam, e aí "Enviar agora" manda aquela e destrava as outras.
+  Chegando mensagem com a espera pausada, ela entra no fim. O aviso do Windows sai só ao
+  terminar a última. Mensagem de agente não tem "Editar" ali.
+- Pedido feito com a resposta já terminada (tarefa em segundo plano do agente) devolve a
+  conversa a "Pronto" (`askedIdle`), senão ela ficaria "Trabalhando" para sempre.
 - Ferramenta bloqueada some da lista do agente; se ele chamar mesmo assim (conversa já
   aberta), recebe "Esta ferramenta está bloqueada neste projeto.".
 

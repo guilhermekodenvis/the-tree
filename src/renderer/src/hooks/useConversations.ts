@@ -84,6 +84,9 @@ export interface ConversationsState {
   retry(projectId: string, conversationId: string, messageId: string): Promise<void>
   /** "Editar" numa mensagem não enviada: volta para a caixa e sai da conversa. */
   editUnsent(projectId: string, conversationId: string, messageId: string): Promise<void>
+  /** Botões de uma mensagem em espera. */
+  sendWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
+  cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
   respond(conversationId: string, requestId: string, allow: boolean): Promise<void>
   /** Responde a uma pergunta com opções (null = fechar sem responder). */
   answer(conversationId: string, requestId: string, answers: QuestionAnswers | null): Promise<void>
@@ -102,6 +105,8 @@ export const emptyChat = (): Chat => ({
   status: 'idle',
   starting: false,
   error: null,
+  waiting: [],
+  paused: null,
   items: [],
   loaded: false,
   seq: 0,
@@ -475,6 +480,26 @@ export function useConversations(): ConversationsState {
     [updateChat, addError]
   )
 
+  // A tela só pede: a espera nova chega por onUpdate. Se a mensagem não chegar ao agente, ela
+  // vira "Não enviada" na conversa, com o motivo.
+  const sendWaiting = useCallback(
+    (projectId: string, conversationId: string, messageId: string) =>
+      window.api.conversations
+        .sendWaiting(projectId, conversationId, messageId)
+        .catch((err) =>
+          updateChat(conversationId, (chat) => ({ ...chat, error: messageOf(err) }))
+        ),
+    [updateChat]
+  )
+
+  const cancelWaiting = useCallback(
+    (projectId: string, conversationId: string, messageId: string) =>
+      window.api.conversations
+        .cancelWaiting(projectId, conversationId, messageId)
+        .catch((err) => addError(conversationId, err)),
+    [addError]
+  )
+
   const respond = useCallback(
     async (conversationId: string, requestId: string, allow: boolean) => {
       const sessionId = chatsRef.current[conversationId]?.sessionId
@@ -542,6 +567,8 @@ export function useConversations(): ConversationsState {
     send,
     retry,
     editUnsent,
+    sendWaiting,
+    cancelWaiting,
     respond,
     answer,
     interrupt

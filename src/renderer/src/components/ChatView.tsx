@@ -22,6 +22,7 @@ import { ConversationPanel, type CeoChoice } from './ConversationPanel'
 import { Markdown } from './Markdown'
 import { MarkdownReader } from './MarkdownReader'
 import { QuestionCard } from './QuestionCard'
+import { WaitingList } from './WaitingList'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 
@@ -57,6 +58,9 @@ interface Props {
   /** Botões de uma mensagem "Não enviada". */
   onRetry(messageId: string): void
   onEditUnsent(messageId: string): void
+  /** Botões de uma mensagem "Em espera". */
+  onSendWaiting(messageId: string): void
+  onCancelWaiting(messageId: string): void
   onRespond(requestId: string, allow: boolean): void
   onAnswer(requestId: string, answers: QuestionAnswers | null): void
   onInterrupt(): void
@@ -115,6 +119,8 @@ export function ChatView(props: Props) {
     onSend,
     onRetry,
     onEditUnsent,
+    onSendWaiting,
+    onCancelWaiting,
     onRespond,
     onAnswer,
     onInterrupt
@@ -277,6 +283,15 @@ export function ChatView(props: Props) {
           )}
         </div>
 
+        <WaitingList
+          messages={chat.waiting}
+          paused={chat.paused}
+          onSendNow={(id) => {
+            stickToBottom.current = true
+            onSendWaiting(id)
+          }}
+          onCancel={onCancelWaiting}
+        />
         <Composer
           projectId={projectId}
           conversationId={conversationId}
@@ -442,7 +457,8 @@ export function ChatItemView({
   switch (item.kind) {
     case 'user': {
       const bubble = (
-        <div className="bubble bubble--user">
+        <div className={`bubble ${item.from ? 'bubble--agent' : 'bubble--user'}`}>
+          {item.from && <div className="bubble__from">De {item.from.name}</div>}
           {item.skills && item.skills.length > 0 && (
             <div className="chip-row">
               {item.skills.map((name) => (

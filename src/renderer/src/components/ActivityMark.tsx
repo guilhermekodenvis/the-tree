@@ -1,6 +1,6 @@
 // Sinais de uma conversa numa lista: o ponto do agente (pulsa enquanto ele trabalha) e o
 // que vem depois do nome ("Espera você", resposta nova, parou com erro).
-import { ACTIVITY_LABEL, type ActivitySignal } from '../../../shared/activity'
+import { ACTIVITY_LABEL, signalLabel, type ActivitySignal } from '../../../shared/activity'
 import type { ConversationActivity } from '../../../shared/activity'
 import type { AgentId } from '../../../shared/types'
 
@@ -42,7 +42,7 @@ export function AgentDot({ agent, activity, corner = false }: Props) {
           title: ACTIVITY_LABEL.working
         })}
       />
-      {signal && <SignalDot signal={signal} />}
+      {signal && <SignalDot signal={signal} hint={signalLabel(signal, activity?.from)} />}
     </span>
   )
 }
@@ -55,7 +55,7 @@ export function ActivityMark({ activity }: { activity: ConversationActivity | un
           Espera você
         </span>
       )}
-      {activity?.unseen && <SignalDot signal={activity.unseen} />}
+      {activity?.unseen && <SignalDot signal={activity.unseen} hint={signalLabel(activity.unseen, activity.from)} />}
     </>
   )
 }

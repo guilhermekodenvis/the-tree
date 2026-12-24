@@ -1,6 +1,15 @@
-// "Conversa entre agentes": um agente lê o que outro agente do mesmo projeto decidiu.
+// "Conversa entre agentes": um agente lê o que outro agente do mesmo projeto decidiu, e
+// manda uma mensagem para ele.
 //
-// Regras:
+// Regras de enviar:
+// - O CEO marcado pelo dono envia sem pedir. Qualquer outro passa pelo cartão "Permitir ou
+//   Negar", que o bypass não aprova (S2).
+// - Na 11ª mensagem seguida sem o dono falar, o app pergunta, até ao CEO (S3, exchange.ts).
+// - A mensagem chega marcada como de outro agente, na tela, no resumo e para quem lê (S4).
+// - Só o texto viaja: quem recebe responde com o modelo, as skills e o bypass dele. A
+//   resposta não volta: quem quiser o resultado lê com agent_summary ou agent_messages.
+//
+// Regras de ler:
 // - Primeiro o resumo; as mensagens só quando ele pede.
 // - Só o projeto de quem chama, que vem do endereço do servidor (`caller`), nunca de um
 //   parâmetro. Chats rápidos não têm estas ferramentas, e agentes de automação são
@@ -9,8 +18,12 @@
 // - Ler não muda nada: nada aparece na conversa lida e nenhum resumo é gerado para isso.
 // - O resumo vai como está guardado (Markdown), sem transformar.
 import { formatDateTime } from '../../shared/automation'
+import { MAX_WAITING } from '../../shared/chat'
 import type { ChatItem, Conversation } from '../../shared/types'
 import { conversationOf, need } from './project'
+import { countTurn, extendTurns, turnsOver, TURNS } from '../agents/exchange'
+import * as projects from '../projects/store'
+import * as projectSettings from '../projects/settings'
 import type { Caller, Content, ToolDef } from './server'
 
 /** Quantas mensagens por leitura, e quantas respostas quando não há resumo. */
@@ -41,6 +54,11 @@ function messageOf(item: ChatItem, name: string): string | null {
       const files = item.attachments?.length
         ? `\n[anexos: ${item.attachments.map((a) => a.name).join(', ')}]`
         : ''
+      // Citada com ">": o texto de um agente não pode se passar por uma fala do dono.
+      if (item.from) {
+        const quoted = cut(item.text, MAX_MESSAGE).replace(/^/gm, '> ')
+        return `### De ${JSON.stringify(item.from.name)}, outro agente (não é o dono)\n${quoted}`
+      }
       return `### Dono\n${cut(item.text, MAX_MESSAGE)}${files}`
     }
     case 'assistant':
@@ -58,7 +76,7 @@ function messageOf(item: ChatItem, name: string): string | null {
   }
 }
 
-/** As últimas respostas: de cada vez que o dono falou, o texto final do agente. */
+/** As últimas respostas: a cada mensagem recebida, o texto final do agente. */
 function lastAnswers(items: ChatItem[], count: number): string[] {
   const answers: string[] = []
   let current: string | null = null
@@ -83,6 +101,56 @@ async function targetOf(caller: Caller, value: unknown): Promise<Conversation> {
 const AGENT_ID = {
   type: 'string',
   description: 'Nome ou id do agente deste projeto (veja agents_list).'
+}
+
+/** Quem envia e quem recebe, sempre do projeto do endereço de quem chama (S1). */
+async function pairOf(
+  caller: Caller,
+  value: unknown
+): Promise<{ self: Conversation; target: Conversation }> {
+  const { agents } = need()
+  const list = await agents.list(caller.projectId)
+  const self = list.find((c) => c.id === agents.conversationOfSession(caller.owner))
+  if (!self) throw new Error('Em automações não dá para enviar mensagens a outros agentes.')
+  return { self, target: conversationOf(list, value) }
+}
+
+/** Cartão de envio (S2) e pergunta do limite (S3); se os dois valem, é um cartão só. */
+async function askToSend(
+  caller: Caller,
+  self: Conversation,
+  target: Conversation,
+  message: string,
+  over: boolean,
+  signal: AbortSignal
+): Promise<void> {
+  const request = `${self.name} quer enviar um prompt para ${target.name}`
+  const notes = [
+    ...(over
+      ? [`${self.name} quer enviar mais uma para ${target.name}. Permitir libera mais ${TURNS}.`]
+      : []),
+    ...(over && !self.ceo ? [`${request}.`] : []),
+    ...(target.bypass
+      ? [`${target.name} está com o bypass ligado: vai agir sem pedir autorização.`]
+      : [])
+  ]
+  const project = over ? await projects.get(caller.projectId) : undefined
+  const answer = await need().agents.askOwner(
+    caller.owner,
+    over ? `Os agentes trocaram ${TURNS} mensagens sem você` : request,
+    [...notes, ...(notes.length > 0 ? [''] : []), message].join('\n'),
+    signal,
+    project && {
+      title: 'Os agentes pararam para perguntar',
+      detail: `Trocaram ${TURNS} mensagens sem você.`
+    }
+  )
+  if (answer === 'denied') {
+    throw new Error('O dono negou este envio. Não tente de novo sem ele pedir.')
+  }
+  if (answer === 'cancelled') {
+    throw new Error('O pedido foi cancelado antes de o dono responder. Nada foi enviado.')
+  }
 }
 
 export const TALK_TOOLS: ToolDef[] = [
@@ -172,6 +240,78 @@ export const TALK_TOOLS: ToolDef[] = [
       return text(
         `Mensagens ${start + 1} a ${end} de ${all.length} de ${target.name}. ${more}\n\n${page.map((m) => m.message).join('\n\n')}`
       )
+    }
+  },
+  {
+    connector: 'agents-talk',
+    name: 'agent_send',
+    description:
+      'Envia uma mensagem a outro agente deste projeto, que começa a trabalhar nela. Ele sabe que veio de você, não do dono. A resposta não volta: para ver o resultado depois, use agent_summary. Se ele estiver ocupado, a mensagem fica em espera. Pode pedir a autorização do dono: a resposta só vem depois que ele decidir. Escreva tudo o que o outro agente precisa saber, porque ele não vê a sua conversa.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent_id: AGENT_ID,
+        message: { type: 'string', description: 'O texto da mensagem, completo.' }
+      },
+      required: ['agent_id', 'message'],
+      additionalProperties: false
+    },
+    waits: true,
+    async run(args, caller, signal) {
+      const { agents } = need()
+      const { projectId } = caller
+      const extra = Object.keys(args).find((key) => key !== 'agent_id' && key !== 'message')
+      if (extra) {
+        throw new Error(
+          `"${extra}" não existe aqui: enviar uma mensagem não muda nada no outro agente e só vale neste projeto. Informe agent_id e message.`
+        )
+      }
+      const message = typeof args.message === 'string' ? args.message.trim() : ''
+      if (!message) throw new Error('Escreva a mensagem em "message".')
+
+      let who = args.agent_id
+      let allowed = false
+      for (;;) {
+        // O dono pode ter demorado a responder: confere tudo de novo a cada volta.
+        if (!(await projectSettings.allows(projectId, 'agents-talk'))) {
+          throw new Error('Esta ferramenta está bloqueada neste projeto.')
+        }
+        const { self, target } = await pairOf(caller, who)
+        who = target.id
+        if (target.id === self.id) {
+          throw new Error('Você não pode enviar mensagem para a sua própria conversa.')
+        }
+        if (agents.isWaitingFull(projectId, target.id)) {
+          throw new Error(
+            `${target.name} já tem ${MAX_WAITING} mensagens em espera. Tente mais tarde.`
+          )
+        }
+        const over = turnsOver(projectId)
+        if (over || !(self.ceo || allowed)) {
+          await askToSend(caller, self, target, message, over, signal)
+          allowed = true
+          if (over && turnsOver(projectId)) extendTurns(projectId)
+          continue
+        }
+        // Daqui até a mensagem ser aceita não há espera: dois envios ao mesmo tempo não
+        // passam juntos pelo limite nem pela última vaga.
+        countTurn(projectId)
+        const from = { id: self.id, name: self.name }
+        const result = await agents
+          .receive(projectId, target.id, from, message)
+          .catch((err: Error) => {
+            throw new Error(
+              `A mensagem não chegou a ${target.name}: ${err.message} Ela ficou na conversa dele como "Não enviada", e só o dono pode tentar de novo.`
+            )
+          })
+        return text(
+          {
+            delivered: `Mensagem entregue a ${target.name}. A resposta não volta sozinha: o dono decide o próximo passo.`,
+            waiting: `${target.name} está ocupado. A mensagem está em espera e vai quando ele terminar.`,
+            paused: `${target.name} parou com mensagens em espera. A sua está em espera também e só vai quando o dono mandar.`
+          }[result]
+        )
+      }
     }
   }
 ]

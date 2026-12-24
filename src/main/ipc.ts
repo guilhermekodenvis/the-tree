@@ -425,6 +425,12 @@ export function registerIpc(hooks: {
     (_e, p: unknown, id: unknown, messageId: unknown, message: unknown) =>
       agents.send(text(p), text(id), text(messageId), message)
   )
+  ipcMain.handle('conversations:sendWaiting', (_e, p: unknown, id: unknown, m: unknown) =>
+    agents.sendWaiting(text(p), text(id), text(m))
+  )
+  ipcMain.handle('conversations:cancelWaiting', (_e, p: unknown, id: unknown, m: unknown) =>
+    agents.cancelWaiting(text(p), text(id), text(m))
+  )
   ipcMain.handle('conversations:removeUnsent', (_e, p: unknown, id: unknown, m: unknown) =>
     agents.removeUnsent(text(p), text(id), text(m))
   )
