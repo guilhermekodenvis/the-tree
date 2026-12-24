@@ -4,7 +4,7 @@
 // ChatGPT em paralelo.
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isKnownAgent, resolveSettings } from '../../shared/agents'
 import {
@@ -87,6 +87,13 @@ async function workFolder(projectId: string): Promise<string> {
   if (projectId === QUICK_PROJECT_ID) return quickFolder()
   const project = await projects.get(projectId)
   if (!project) throw new Error(`Projeto não encontrado: ${projectId}`)
+  // Sem isto, o agente falharia ao iniciar com um erro que fala de outra coisa.
+  const found = await stat(project.path).catch(() => null)
+  if (!found?.isDirectory()) {
+    throw new Error(
+      `A pasta deste projeto não foi encontrada: ${project.path}. Ela foi movida, renomeada ou apagada?`
+    )
+  }
   return project.path
 }
 

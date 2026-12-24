@@ -104,7 +104,7 @@ export const TALK_TOOLS: ToolDef[] = [
         lastAnswers(items, count)
           .map((answer) => `### Resposta de ${target.name}\n${answer}`)
           .join('\n\n') || '(ainda não respondeu)'
-      if (!summary.auto || !written) {
+      if (!written) {
         const why = summary.auto
           ? 'Esta conversa ainda não tem resumo.'
           : 'O resumo automático desta conversa está desligado.'
@@ -113,6 +113,11 @@ export const TALK_TOOLS: ToolDef[] = [
       const when =
         summary.updatedAt === null ? 'data desconhecida' : formatDateTime(summary.updatedAt)
       const body = cut(summary.text, MAX_READING)
+      if (!summary.auto) {
+        return text(
+          `${head}\nResumo de ${when}. Este resumo não é atualizado sozinho. Depois dele vêm as 3 últimas respostas.\n\n${body}\n\n${answers(LAST_ANSWERS)}`
+        )
+      }
       return text(
         summary.late
           ? `${head}\nEste resumo é de ${when}. Depois disso houve respostas novas; a última vem abaixo.\n\n${body}\n\n${answers(1)}`

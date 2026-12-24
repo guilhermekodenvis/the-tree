@@ -154,7 +154,8 @@ mudar uma regra destas, confirme com ele antes.
   conversa lida e **não gera resumo novo** (gastaria limite). O resumo vai como está
   guardado, em Markdown.
   - Atrasado = houve resposta depois da que o resumo conta (`summary.covers`; nos antigos,
-    pela data). Aí vai junto a última resposta. Desligado ou vazio: as 3 últimas.
+    pela data). Aí vai junto a última resposta. Vazio: as 3 últimas. Desligado com texto: o
+    texto, a data, "Este resumo não é atualizado sozinho." e as 3 últimas.
   - Na conversa de quem leu: "Agentes · Leu o resumo de {agente}", com o nome atual mesmo
     quando a IA usa o id (`withAgentName`).
 - Ferramenta bloqueada some da lista do agente; se ele chamar mesmo assim (conversa já
@@ -395,6 +396,10 @@ mudar uma regra destas, confirme com ele antes.
   se ela foi excluída, abre a lista de agentes do projeto. Texto de até 100 caracteres, sem
   Markdown. Fechar a aba do projeto não para o agente nem os avisos. Sem som próprio nem
   central de avisos.
+- **Motivo de "Não enviada" em português** (v1.7): a pasta do projeto é conferida antes de
+  iniciar o agente (`workFolder`: o Claude Code dizia que faltava um "native binary"), e um
+  Claude Code antigo demais para receber os MCPs pela entrada do processo diz para atualizar
+  o app (`failureText`, em `claude.ts`).
 
 ## Chats rápidos
 

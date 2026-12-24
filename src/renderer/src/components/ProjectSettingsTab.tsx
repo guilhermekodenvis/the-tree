@@ -213,7 +213,7 @@ async function loadToolOptions(): Promise<ToolOption[]> {
       key: 'settings',
       name: 'Configurações',
       description:
-        'Mudar o nome, o grupo, os padrões das conversas novas e as ferramentas liberadas (menos esta).',
+        'Mudar o nome, o grupo e os padrões das conversas novas, e bloquear ferramentas (menos esta). Liberar, só você.',
       connected: true
     },
     ...mcps.map(

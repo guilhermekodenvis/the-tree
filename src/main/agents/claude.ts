@@ -144,6 +144,19 @@ const ERROR_HELP: Record<string, string> = {
   overloaded: 'O serviço do Claude está sobrecarregado. Tente de novo em instantes.'
 }
 
+/**
+ * Um Claude Code antigo demais para receber os MCPs pela entrada do processo (ver
+ * mcpServersDelivery) falha com uma explicação para programadores, em inglês.
+ */
+const TOO_OLD = /mcpServersDelivery|too old to read MCP servers/i
+
+function failureText(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err)
+  return TOO_OLD.test(text)
+    ? 'O Claude Code deste computador é antigo demais para usar os seus MCPs com segurança. Atualize o The Tree.'
+    : text
+}
+
 const PATH_FIELDS = new Set(['file_path', 'path', 'notebook_path'])
 
 /** Resumo de uma linha do que a ferramenta vai fazer, para mostrar na conversa. */
@@ -284,7 +297,7 @@ async function consume(sessionId: string, session: Live): Promise<void> {
       session.emit({ type: 'status', sessionId, status: 'error' })
     }
   } catch (err) {
-    const text = err instanceof Error ? err.message : String(err)
+    const text = failureText(err)
     // Não chegou a iniciar: quem está enviando fica sabendo e a mensagem não se perde.
     session.setReady(new Error(text))
     if (session.stopped || !session.started) return
