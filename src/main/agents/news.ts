@@ -14,6 +14,7 @@ import { formatDateTime } from '../../shared/automation'
 import type { NewsEntry } from '../../shared/news'
 import type { ChatItem, ConversationRecord, MessageAuthor } from '../../shared/types'
 import { summaryIsLate } from './summary'
+import { quoted } from './text'
 
 /** Algo que aconteceu com um agente do projeto, sem ser uma resposta dele. */
 export interface AgentChangeLog {
@@ -167,8 +168,6 @@ export function newsEntries(news: News): NewsEntry[] {
   })
 }
 
-const quoted = (text: string): string => text.trim().replace(/^/gm, '> ')
-
 const cut = (text: string, max: number, tool: string): string =>
   text.length > max ? `${text.slice(0, max)}\n(cortado; o resto está em ${tool})` : text
 
@@ -201,7 +200,7 @@ function describe(
       : said?.kind === 'question'
         ? 'Perguntou ao dono'
         : 'Última resposta'
-  lines.push(`${label}:`, quoted(cut(answer, answerMax, 'agent_messages')))
+  lines.push(`${label}:`, quoted(cut(answer.trim(), answerMax, 'agent_messages')))
   return lines.join('\n')
 }
 

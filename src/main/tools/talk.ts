@@ -16,13 +16,15 @@
 //   recusados: não são uma conversa do projeto.
 // - Nunca vai: conteúdo de anexo (só o nome) nem resposta de pergunta sensível.
 // - Ler não muda nada: nada aparece na conversa lida e nenhum resumo é gerado para isso.
-// - O resumo vai como está guardado (Markdown), sem transformar.
+// - Tudo o que um agente escreveu (mensagem, resposta, pergunta, resumo) vai citado com "> " (S4):
+//   sem isso, um agente escreveria "### Dono" na própria resposta e quem lê acharia que é ordem.
 import { formatDateTime } from '../../shared/automation'
 import { MAX_WAITING } from '../../shared/chat'
 import type { ChatItem, Conversation } from '../../shared/types'
-import { conversationOf, need } from './project'
+import { bypassWarning, conversationOf, need } from './project'
 import { askTurns, countTurn, turnsOver, TURNS } from '../agents/exchange'
 import type { OwnerAnswer } from '../agents/manager'
+import { clean, quoted } from '../agents/text'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
 import type { Caller, Content, ToolDef } from './server'
@@ -46,8 +48,13 @@ const text = (value: string): Content[] => [{ type: 'text', text: value }]
 const cut = (value: string, max: number): string =>
   value.length > max ? `${value.slice(0, max)}\n${CUT}` : value
 
+/** Texto de agente, cortado se preciso e citado. */
+const quote = (value: string, max = MAX_MESSAGE): string => quoted(cut(value, max))
+
 /** Uma mensagem da conversa em texto, ou null para o que não é conversa (ferramentas, notas). */
 function messageOf(item: ChatItem, name: string): string | null {
+  // Entre aspas: o dono pode dar a um agente o nome que quiser, até "Dono".
+  const agent = `Agente ${JSON.stringify(name)}`
   switch (item.kind) {
     case 'user': {
       // Não chegou ao agente: não faz parte da conversa.
@@ -55,22 +62,21 @@ function messageOf(item: ChatItem, name: string): string | null {
       const files = item.attachments?.length
         ? `\n[anexos: ${item.attachments.map((a) => a.name).join(', ')}]`
         : ''
-      // Citada com ">": o texto de um agente não pode se passar por uma fala do dono.
       if (item.from) {
-        const quoted = cut(item.text, MAX_MESSAGE).replace(/^/gm, '> ')
-        return `### De ${JSON.stringify(item.from.name)}, outro agente (não é o dono)\n${quoted}`
+        return `### De ${JSON.stringify(item.from.name)}, outro agente (não é o dono)\n${quote(item.text)}`
       }
       return `### Dono\n${cut(item.text, MAX_MESSAGE)}${files}`
     }
     case 'assistant':
-      return item.text.trim() ? `### ${name}\n${cut(item.text, MAX_MESSAGE)}` : null
+      return item.text.trim() ? `### ${agent}\n${quote(item.text)}` : null
     case 'question': {
       const lines = item.questions.map((q) => {
         const given = item.answers?.[q.id]
         const answer = !given ? '(sem resposta)' : q.secret ? '•••' : given.join(', ')
-        return `${q.question}\nResposta do dono: ${answer}`
+        // A resposta costuma ser o texto de uma opção, que também foi o agente quem escreveu.
+        return `${quote(q.question)}\nO dono respondeu:\n${quote(answer)}`
       })
-      return `### ${name} perguntou\n${cut(lines.join('\n'), MAX_MESSAGE)}`
+      return `### ${agent} perguntou\n${lines.join('\n')}`
     }
     default:
       return null
@@ -88,7 +94,7 @@ function lastAnswers(items: ChatItem[], count: number): string[] {
     } else if (item.kind === 'assistant' && item.text.trim()) current = item.text
   }
   if (current) answers.push(current)
-  return answers.slice(-count).map((answer) => cut(answer, MAX_MESSAGE))
+  return answers.slice(-count).map((answer) => quote(answer))
 }
 
 async function targetOf(caller: Caller, value: unknown): Promise<Conversation> {
@@ -132,7 +138,7 @@ async function askToSend(
       : []),
     ...(over && !self.ceo ? [`${request}.`] : []),
     ...(target.bypass
-      ? [`${target.name} está com o bypass ligado: vai agir sem pedir autorização.`]
+      ? [bypassWarning(target.name)]
       : [])
   ]
   const project = over ? await projects.get(caller.projectId) : undefined
@@ -165,7 +171,7 @@ export const TALK_TOOLS: ToolDef[] = [
       const written = summary.text.trim()
       const answers = (count: number): string =>
         lastAnswers(items, count)
-          .map((answer) => `### Resposta de ${target.name}\n${answer}`)
+          .map((answer) => `### Resposta do agente ${JSON.stringify(target.name)}\n${answer}`)
           .join('\n\n') || '(ainda não respondeu)'
       if (!written) {
         const why = summary.auto
@@ -175,7 +181,7 @@ export const TALK_TOOLS: ToolDef[] = [
       }
       const when =
         summary.updatedAt === null ? 'data desconhecida' : formatDateTime(summary.updatedAt)
-      const body = cut(summary.text, MAX_READING)
+      const body = `### Resumo\n${quote(summary.text, MAX_READING)}`
       if (!summary.auto) {
         return text(
           `${head}\nResumo de ${when}. Este resumo não é atualizado sozinho. Depois dele vêm as 3 últimas respostas.\n\n${body}\n\n${answers(LAST_ANSWERS)}`
@@ -261,7 +267,7 @@ export const TALK_TOOLS: ToolDef[] = [
           `"${extra}" não existe aqui: enviar uma mensagem não muda nada no outro agente e só vale neste projeto. Informe agent_id e message.`
         )
       }
-      const message = typeof args.message === 'string' ? args.message.trim() : ''
+      const message = typeof args.message === 'string' ? clean(args.message).trim() : ''
       if (!message) throw new Error('Escreva a mensagem em "message".')
 
       let who = args.agent_id
