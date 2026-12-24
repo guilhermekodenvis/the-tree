@@ -42,6 +42,8 @@ src/shared/      contrato entre processos (os dois lados importam daqui)
   timing.ts        quanto tempo a resposta vai levar: a conta (percentuais e limites, só aqui)
                    e os textos
   summary.ts       limite do resumo e como as suas edições entram na versão nova da IA
+  usage.ts         medidor de uso: tipos e textos do limite
+  news.ts          novidades que o CEO recebe: tipos e textos da tela
   theme.ts         cores da moldura da janela (espelham tokens.css; o main não lê CSS)
 src/main/        processo principal (Node)
   index.ts         janela, bandeja, single-instance, início escondido, avisos do Windows
@@ -53,7 +55,8 @@ src/main/        processo principal (Node)
                    manager.ts (sessões, bypass, histórico, ajustes fixos), history.ts
                    (chats/<projeto>.json), drafts.ts (texto não enviado), summary.ts (resumo em tempo real;
                    summary-sim.ts simula a IA em desenvolvimento), activity.ts
-                   (sinais e avisos de cada conversa), timing.ts (relógio das respostas e o
+                   (sinais e avisos de cada conversa), exchange.ts (limite de mensagens entre
+                   agentes), news.ts (o relato que vai junto da mensagem do dono ao CEO), timing.ts (relógio das respostas e o
                    arquivo de tempos; timing-sim.ts simula), catalog.ts
                    (modelos de cada IA, lidos dos agentes), engines.ts (Claude Code
                    atualizado sozinho pelo npm)
@@ -65,7 +68,8 @@ src/main/        processo principal (Node)
                    (Places API), browser.ts (navegador invisível), web.ts (Navegador com
                    login: Chrome do Windows com perfil do The Tree), board.ts (ferramentas
                    "Atividades" do quadro), project.ts (agentes cuidando das abas Agentes,
-                   Automações, Skills e Configurações do projeto), agent-tools.ts (o que cada agente recebe ao
+                   Automações, Skills e Configurações do projeto), talk.ts (um agente lê e escreve a
+                   outro), agent-tools.ts (o que cada agente recebe ao
                    iniciar: servidor do app + MCPs liberados)
   mcp/             MCPs cadastrados: store.ts (mcp-servers.json + segredos), test.ts
                    ("Testar" com @modelcontextprotocol/sdk), command.ts (achar o comando)
@@ -115,7 +119,7 @@ app instalado e o `npm run dev` compartilharem os mesmos dados):
 | Arquivo | Conteúdo |
 |---|---|
 | `projects.json` | `{ projects, groups }` (formato antigo era só a lista; há migração) |
-| `chats/<projectId>.json` | conversas do projeto, ordem, histórico, resumeId, bypass, modelo/esforço |
+| `chats/<projectId>.json` | conversas do projeto, ordem, histórico, resumeId, bypass, modelo/esforço, marca de CEO, mensagens em espera |
 | `drafts/<projectId>.json` | o que ainda não foi enviado em cada conversa: texto, skills e anexos da caixa |
 | `unseen.json` | conversas com resposta ou erro que o dono ainda não viu |
 | `response-times.json` | tempo das 1.000 respostas mais novas: só números e categorias, nunca texto |
@@ -168,7 +172,11 @@ conseguimos ler).
 - Uma conversa só inicia o processo do agente na primeira mensagem; depois de
   reabrir o app ela retoma pelo `resumeId`.
 - **Bypass** por conversa: o manager aprova sozinho cada pedido de autorização
-  (estado `'auto'`, mostrado em vermelho) e, ao ligar, aprova os pendentes.
+  (estado `'auto'`, mostrado em vermelho) e, ao ligar, aprova os pendentes. **Menos os
+  cartões que só o dono responde** (`ownerOnly`): enviar a outro agente, criar com bypass,
+  mudar ou apagar outro agente e automação com passo de agente. As 12 regras (S1 a S12)
+  estão em `references/decisoes.md`, "CEO do projeto e conversa entre agentes". Não
+  afrouxe nenhuma sem o dono decidir.
 
 ## Regras que valem para o app todo
 

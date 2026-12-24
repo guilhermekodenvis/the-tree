@@ -103,6 +103,17 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   verdade. Para chamar o servidor de ferramentas direto, como um agente tentando furar uma
   regra, guarde os endereços pelo inspetor (envolva `http.Server.prototype.emit` e anote
   `req.url`) e mande o JSON-RPC com o endereço da sessão que quer imitar.
+- Um servidor de mentira que devolve erro **logo depois de uma ferramenta** deixa a sessão com essa
+  mensagem no meio, e a retomada junta tudo: a conversa repete o erro para sempre. Apague o
+  `resumeId` dela com a instância fechada antes de seguir.
+- Trocar o **CEO** por `window.api` não atualiza a lista na tela (só o dono troca, e pela chave do
+  painel). No teste, clique na chave.
+- Para ver o **relato de novidades** que o CEO recebe, leia no servidor de mentira a última mensagem
+  do pedido. Para medir o custo com a IA de verdade, compare `usage` da primeira resposta no registro
+  da sessão (`~/.claude/projects/<cwd-escapado>`), com e sem novidades, sempre em sessão nova. Cada
+  mensagem também gera um pedido do próprio Claude Code para dar título à sessão: não conte.
+- Resumo grande, muitos agentes ou dado estragado: edite `chats/<projeto>.json` da pasta de teste com
+  a instância fechada (`summary.text` com um número no lugar do texto faz o relato falhar).
 - Ao colar pela automação da tela, o texto copiado volta do Windows com `\r\n`: compare
   sem o `\r`.
 - Para ver o **limite atingido numa conversa**, suba um servidor local que responda 429 e

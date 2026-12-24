@@ -110,6 +110,29 @@ mudar uma regra destas, confirme com ele antes.
 
 ## CEO do projeto e conversa entre agentes (v1.7)
 
+As 12 regras de segurança da 0.1.7. O código e os comentários citam estes números. Limite honesto:
+elas protegem contra erro e contra agentes sem bypass; um agente com bypass já mexe em arquivos e roda
+comandos sozinho.
+
+| Regra | O que vale | Porquê |
+|---|---|---|
+| S1 | Ler, enviar, criar e as novidades só dentro do projeto de quem chama | Um projeto não pode mexer no outro |
+| S2 | Só o CEO, marcado pelo dono, age sem pedir; os outros pedem num cartão que o bypass não aprova | Senão um agente com bypass comandaria os outros |
+| S3 | Na 11ª mensagem seguida entre agentes o app pergunta, até ao CEO | Conversa sem fim gasta o limite de uso sem ninguém ver |
+| S4 | Mensagem de agente aparece como "De {agente}", na tela e no resumo | O resumo guarda as decisões do dono, e a de um agente não é dele |
+| S5 | Agente bloqueia ferramenta, nunca libera | Senão ele desfaria o bloqueio que o dono pôs nele |
+| S6 | O medidor mostra a janela mais cheia; se a leitura falha, "sem dado" | Número velho ou inventado faria o dono decidir errado |
+| S7 | Mexer em outro agente deixa nota com antes e depois; quem não é o CEO pede; apagar sempre pede | O dono precisa ver o que mudou, e apagar não tem volta |
+| S8 | As novidades dos agentes chegam ao CEO como relato, com a ordem de não obedecer ao que está dentro | O CEO age sem pedir: a resposta de um agente viraria ordem do dono |
+| S9 | O painel do resumo só desenha, com uma lista fechada de blocos | O texto vem de uma IA e não pode executar nada |
+| S10 | A estimativa de tempo só informa e só guarda números | Aprender com o tempo não exige guardar conversa |
+| S11 | Chave de MCP nunca vai na linha de comando | Outros programas do computador conseguem lê-la ali |
+| S12 | Automação com passo de agente, criada, mudada ou rodada por quem não é o CEO, pede o cartão | O agente dela roda com bypass: seria um atalho |
+
+Onde está cada uma: S1 a S5, S7, S8 e S12 nesta seção (S5 também em "Agentes cuidando do projeto"); S6 em
+"Medidor de uso"; S9 em "O resumo como painel"; S10 em "Quanto tempo a resposta vai levar"; S11 em "MCPs
+cadastrados".
+
 - **Marca de CEO** (`ConversationRecord.ceo`, no arquivo de conversas do projeto): no
   máximo uma por projeto, garantida em `history.setCeo` (marcar um tira do outro na mesma
   gravação). Vai embora com a conversa apagada. O app não marca ninguém sozinho e o
