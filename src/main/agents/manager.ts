@@ -68,6 +68,16 @@ import { refreshUsage } from '../usage/service'
 import { waitingLimitText } from '../../shared/usage'
 import { claudeAdapter } from './claude'
 import { codexAdapter } from './codex'
+import {
+  collectNews,
+  NEWS_FAILED,
+  newsEntries,
+  newsReport,
+  withNews,
+  type AgentChangeLog,
+  type News
+} from './news'
+import type { ProjectNews } from '../../shared/news'
 import * as drafts from './drafts'
 import * as history from './history'
 import * as projects from '../projects/store'
@@ -220,9 +230,44 @@ export class AgentManager {
 
   constructor(
     private readonly onUpdate: (update: ConversationUpdate) => void,
-    onSummary: ConstructorParameters<typeof SummaryService>[0]
+    onSummary: ConstructorParameters<typeof SummaryService>[0],
+    private readonly onNews: (projectId: string) => void
   ) {
     this.summaries = new SummaryService(onSummary)
+  }
+
+  private newsTimers = new Map<string, NodeJS.Timeout>()
+
+  /** O que o CEO tem de novo pode ter mudado. Vários avisos seguidos viram um. */
+  newsChanged(projectId: string): void {
+    if (projectId === QUICK_PROJECT_ID || this.newsTimers.has(projectId)) return
+    this.newsTimers.set(
+      projectId,
+      setTimeout(() => {
+        this.newsTimers.delete(projectId)
+        this.onNews(projectId)
+      }, 200)
+    )
+  }
+
+  /** Um agente foi criado, mudado ou apagado. `by` null = o dono, na tela. */
+  private logChange(
+    projectId: string,
+    agent: { id: string; name: string },
+    kind: AgentChangeLog['kind'],
+    by: MessageAuthor | null,
+    what?: string[]
+  ): void {
+    if (projectId === QUICK_PROJECT_ID) return
+    history.logChange(projectId, {
+      agent: agent.id,
+      name: agent.name,
+      kind,
+      by,
+      ...(what ? { what } : {}),
+      at: Date.now()
+    })
+    this.newsChanged(projectId)
   }
 
   /** Conta à tela o que mudou numa conversa, tenha ela pedido a resposta ou não. */
@@ -297,7 +342,9 @@ export class AgentManager {
     if (!isKnownAgent(agent)) throw new Error('Escolha o Claude ou o ChatGPT.')
     // Começa com o modelo e o esforço padrão do projeto (aba Configurações), se houver.
     const settings = await projectSettings.newConversationSettings(projectId, agent)
-    return summary(projectId, await history.create(projectId, agent, settings))
+    const record = await history.create(projectId, agent, settings)
+    this.logChange(projectId, record, 'created', null)
+    return summary(projectId, record)
   }
 
   /**
@@ -305,7 +352,7 @@ export class AgentManager {
    * de quem criou. `ceo` não existe aqui: a marca é só do dono.
    */
   async createBy(
-    author: string,
+    author: MessageAuthor,
     projectId: string,
     agent: AgentId,
     born: {
@@ -320,7 +367,7 @@ export class AgentManager {
     const note: ChatItem = {
       kind: 'note',
       id: randomUUID(),
-      text: `Criado por ${author} em ${formatDateTime(Date.now())}.${bypass ? ' Bypass ligado: age sem pedir autorização.' : ''}`
+      text: `Criado por ${author.name} em ${formatDateTime(Date.now())}.${bypass ? ' Bypass ligado: age sem pedir autorização.' : ''}`
     }
     const record = await history.create(
       projectId,
@@ -328,15 +375,27 @@ export class AgentManager {
       { ...defaults, ...born.settings },
       { ...(name ? { name } : {}), preset, bypass, items: [note] }
     )
-    markCreated({ projectId, conversationId: record.id }, author)
+    markCreated({ projectId, conversationId: record.id }, author.name)
+    this.logChange(projectId, record, 'created', author)
     return summary(projectId, record)
   }
 
-  rename(projectId: string, conversationId: string, name: string): Promise<void> {
-    return history.renameConversation(projectId, conversationId, name)
+  async rename(projectId: string, conversationId: string, name: string): Promise<void> {
+    const before = (await history.get(projectId, conversationId)).name
+    await history.renameConversation(projectId, conversationId, name)
+    const now = history.cached(projectId, conversationId)
+    if (now && now.name !== before) this.logChange(projectId, now, 'changed', null, ['o nome'])
   }
 
-  async remove(projectId: string, conversationId: string): Promise<void> {
+  /** `by`: o agente que apagou, com a autorização do dono; null = o dono, na tela. */
+  async remove(
+    projectId: string,
+    conversationId: string,
+    by: MessageAuthor | null = null
+  ): Promise<void> {
+    const record = (await history.load(projectId)).conversations.find(
+      (c) => c.id === conversationId
+    )
     await this.stopWhere((s) => s.conversationId === conversationId)
     this.summaries.forget(conversationId)
     this.failures.delete(conversationId)
@@ -344,6 +403,7 @@ export class AgentManager {
     this.limits.delete(conversationId)
     timingForgotten(conversationId)
     await history.remove(projectId, conversationId)
+    if (record) this.logChange(projectId, record, 'deleted', by)
     await drafts.remove(projectId, conversationId)
     forgetActivity(conversationId)
   }
@@ -368,6 +428,12 @@ export class AgentManager {
         typeof change.autoSummary === 'boolean' ? change.autoSummary : current.autoSummary
     }
     await history.setPreset(projectId, conversationId, next)
+    const what = [
+      ...(next.instructions !== current.instructions ? ['as instruções fixas'] : []),
+      ...(next.skills.join('\n') !== current.skills.join('\n') ? ['as skills fixas'] : []),
+      ...(next.autoSummary !== current.autoSummary ? ['o resumo automático'] : [])
+    ]
+    if (what.length > 0) this.logChange(projectId, record, 'changed', null, what)
     return next
   }
 
@@ -397,7 +463,11 @@ export class AgentManager {
   }
 
   async setBypass(projectId: string, conversationId: string, on: boolean): Promise<void> {
+    const record = await history.get(projectId, conversationId)
     await history.setBypass(projectId, conversationId, on)
+    if ((record.bypass === true) !== on) {
+      this.logChange(projectId, record, 'changed', null, [`o bypass, agora ${on ? 'ligado' : 'desligado'}`])
+    }
     if (!on) return
     // Pedidos que já estavam na tela esperando você também são aprovados.
     const session = this.sessionFor(conversationId)
@@ -414,6 +484,7 @@ export class AgentManager {
   async setCeo(projectId: string, conversationId: string, on: boolean): Promise<void> {
     if (projectId === QUICK_PROJECT_ID) throw new Error('Os chats rápidos não têm CEO.')
     await history.setCeo(projectId, conversationId, on)
+    this.newsChanged(projectId)
   }
 
   async setSettings(
@@ -428,6 +499,10 @@ export class AgentManager {
       ...change
     })
     await history.setSettings(projectId, conversationId, settings)
+    const before = resolveSettings(record.agent, record.settings)
+    if (before.model !== settings.model || before.effort !== settings.effort) {
+      this.logChange(projectId, record, 'changed', null, ['o modelo ou o esforço'])
+    }
     const session = this.sessionFor(conversationId)
     if (session) await adapters[session.agent].configure(session.id, settings)
     return settings
@@ -441,7 +516,9 @@ export class AgentManager {
     projectId: string,
     conversationId: string,
     change: { name?: string; settings?: AgentSettings; preset?: ConversationPreset },
-    note?: ChatItem
+    note?: ChatItem,
+    /** Quem mudou e o quê, para as novidades do CEO. */
+    author?: { by: MessageAuthor; what: string[] }
   ): Promise<void> {
     await history.get(projectId, conversationId)
     const session = this.sessionFor(conversationId)
@@ -455,6 +532,8 @@ export class AgentManager {
       items: note ? putItem(c.items, note) : c.items
     }))
     if (note) this.push(conversationId, { kind: 'item', item: note })
+    const now = history.cached(projectId, conversationId)
+    if (author && now) this.logChange(projectId, now, 'changed', author.by, author.what)
   }
 
   /** Põe uma nota do app na conversa (com ou sem agente rodando). */
@@ -625,8 +704,15 @@ export class AgentManager {
     history.update(session.projectId, session.conversationId, (current) =>
       event.type === 'resume-id'
         ? { ...current, resumeId: event.resumeId }
-        : { ...current, items: applyEvent(current.items, event) }
+        : {
+            ...current,
+            items: applyEvent(current.items, event),
+            ...(event.type === 'text' || event.type === 'error' || event.type === 'question'
+              ? { answeredAt: Date.now() }
+              : {})
+          }
     )
+    if (event.type === 'status' || event.type === 'question') this.newsChanged(session.projectId)
     this.emit(session, event)
     this.announce(session, event, wasBusy)
   }
@@ -992,6 +1078,65 @@ export class AgentManager {
     }))
   }
 
+  // ---- Novidades do CEO -----------------------------------------------------------
+
+  /** O que vai junto da próxima mensagem do dono a esta conversa (só se ela for o CEO). */
+  async news(projectId: string, conversationId: string): Promise<ProjectNews> {
+    const blocked = !(await projectSettings.allows(projectId, 'agents-talk'))
+    const news = blocked ? null : await this.gatherNews(projectId, conversationId)
+    return { blocked, entries: news ? newsEntries(news) : [] }
+  }
+
+  private async gatherNews(projectId: string, conversationId: string): Promise<News | null> {
+    const { conversations, changes } = await history.load(projectId)
+    const ceo = conversations.find((c) => c.id === conversationId)
+    if (!ceo?.ceo || projectId === QUICK_PROJECT_ID) return null
+    return collectNews(ceo, conversations, changes ?? [])
+  }
+
+  /**
+   * O relato para a mensagem que o DONO escreveu ao CEO; '' em qualquer outra. Se não der para
+   * montar, a mensagem vai do mesmo jeito, e o CEO fica sabendo que precisa ler os outros.
+   */
+  private async briefing(
+    projectId: string,
+    conversationId: string,
+    from: MessageAuthor | undefined
+  ): Promise<{ report: string; news: News | null; failed: boolean }> {
+    const nothing = { report: '', news: null, failed: false }
+    const ceo = history.cached(projectId, conversationId)?.ceo === true
+    if (from || !ceo || projectId === QUICK_PROJECT_ID) return nothing
+    try {
+      // A chave do dono desliga tudo entre agentes, inclusive isto.
+      if (!(await projectSettings.allows(projectId, 'agents-talk'))) return nothing
+      const news = await this.gatherNews(projectId, conversationId)
+      if (!news) return nothing
+      const report = newsReport(news, (id) => {
+        const session = this.sessionFor(id)
+        return (session && this.liveOf(session)) ?? 'stopped'
+      })
+      return { report, news, failed: false }
+    } catch (err) {
+      console.error('Falha ao juntar as novidades do CEO:', err)
+      return { report: NEWS_FAILED, news: null, failed: true }
+    }
+  }
+
+  /** O CEO recebeu o relato: a mensagem ganha a etiqueta e o próximo parte daqui. */
+  private briefed(projectId: string, conversationId: string, messageId: string, news: News): void {
+    const entries = newsEntries(news)
+    history.update(projectId, conversationId, (c) => ({
+      ...c,
+      briefed: { at: news.at, seen: news.seen },
+      items: c.items.map((item) =>
+        item.kind === 'user' && item.id === messageId && entries.length > 0
+          ? { ...item, news: entries }
+          : item
+      )
+    }))
+    this.newsChanged(projectId)
+  }
+
   /**
    * Monta a mensagem e entrega ao agente. Com skills, o texto delas vai junto; o histórico
    * guarda só a sua mensagem e os nomes. Devolve quantas skills fixas ficaram de fora.
@@ -1027,13 +1172,25 @@ export class AgentManager {
       .filter((a) => a.kind === 'image')
       .map((a) => ({ path: a.path, mime: a.mime }))
     const text = withInstructions(withSkills(withAuthor(item.text, item.from), [...skills, ...fixed]), preset.instructions)
+    // Por último: o relato conta o que há de novo na hora em que a mensagem sai.
+    const { report, news, failed } = await this.briefing(projectId, conversationId, item.from)
     timingDelivering(conversationId, session.id)
     try {
-      await adapters[session.agent].send(session.id, withAttachments(text, attachments), images)
+      const message = withNews(report, withAttachments(text, attachments))
+      await adapters[session.agent].send(session.id, message, images)
     } catch (err) {
       // O agente não recebeu: a próxima mensagem inicia outro, que retoma a conversa.
       this.emit(session, { type: 'status', sessionId: session.id, status: 'error' })
       throw err
+    }
+    if (news) this.briefed(projectId, conversationId, messageId, news)
+    if (failed) {
+      this.record(session, {
+        type: 'note',
+        sessionId: session.id,
+        message:
+          'Não deu para juntar as novidades desta vez. O CEO pode ler os outros agentes se precisar.'
+      })
     }
     return missing
   }

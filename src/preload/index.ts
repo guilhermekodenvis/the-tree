@@ -166,6 +166,9 @@ const api: TreeApi = {
     onUpdate: (listener) => listen<ConversationUpdate>('conversations:update', listener),
     send: (projectId, conversationId, messageId, message) =>
       ipcRenderer.invoke('conversations:send', projectId, conversationId, messageId, message),
+    news: (projectId, conversationId) =>
+      ipcRenderer.invoke('conversations:news', projectId, conversationId),
+    onNews: (listener) => listen<string>('conversations:newsChanged', listener),
     removeUnsent: (projectId, conversationId, messageId) =>
       ipcRenderer.invoke('conversations:removeUnsent', projectId, conversationId, messageId),
     sendWaiting: (projectId, conversationId, messageId) =>

@@ -463,7 +463,10 @@ const AGENT_TOOLS: ToolDef[] = [
       const agent = agentIdOf(args.agent)
       // Confere modelo, esforço e skills antes de criar, para não sobrar conversa pela metade.
       const wanted = await wantedOf(projectId, agent, args)
-      let author = caller.actor
+      let author =
+        (await agents.list(projectId)).find(
+          (c) => c.id === agents.conversationOfSession(caller.owner)
+        )?.name ?? caller.actor
       let allowed = false
       // Só com bypass ou prompt há o que autorizar. O dono pode demorar: confere tudo de novo
       // a cada volta.
@@ -497,12 +500,14 @@ const AGENT_TOOLS: ToolDef[] = [
         if (over && turnsOver(projectId)) extendTurns(projectId)
       }
       const self = agents.conversationOfSession(caller.owner)
-      const conversation = await agents.createBy(author, projectId, agent, { ...wanted, bypass })
+      // Agente de automação não é uma conversa do projeto: só o nome dele aparece.
+      const by = { id: self ?? 'automation', name: author }
+      const conversation = await agents.createBy(by, projectId, agent, { ...wanted, bypass })
       changed(projectId, 'agents')
       let sent: string | undefined
       if (prompt && self) {
         sent = await agents
-          .receive(projectId, conversation.id, { id: self, name: author }, prompt)
+          .receive(projectId, conversation.id, by, prompt)
           .then(
             () =>
               'Primeiro prompt entregue. A resposta não volta sozinha: o dono decide o próximo passo.',
@@ -554,7 +559,10 @@ const AGENT_TOOLS: ToolDef[] = [
         ;({ changes, next } = await changesOf(projectId, now, wanted))
       }
       if (changes.length > 0) {
-        await agents.change(projectId, target.id, next, noteOf(self.name, own, changes))
+        await agents.change(projectId, target.id, next, noteOf(self.name, own, changes), {
+          by: { id: self.id, name: self.name },
+          what: changes.map((c) => c.what)
+        })
         changed(projectId, 'agents')
       }
       return json({
@@ -592,7 +600,7 @@ const AGENT_TOOLS: ToolDef[] = [
       )
       const now = (await agents.list(projectId)).find((c) => c.id === target.id)
       if (!now) throw new Error('Esta conversa não existe mais.')
-      await agents.remove(projectId, now.id)
+      await agents.remove(projectId, now.id, { id: self.id, name: self.name })
       await agents.addNote(
         projectId,
         self.id,

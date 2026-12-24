@@ -99,7 +99,8 @@ export function registerIpc(hooks: {
 
   const agents = new AgentManager(
     (update) => broadcast('conversations:update', update),
-    (change) => broadcast('conversations:summary', change)
+    (change) => broadcast('conversations:summary', change),
+    (projectId) => broadcast('conversations:newsChanged', projectId)
   )
   // O motor e as regras do quadro se conhecem: a execução avisa o quadro (estado no
   // card, mover ao terminar) e o passo "Mover card" passa pelas regras.
@@ -125,7 +126,11 @@ export function registerIpc(hooks: {
   setProjectActions({
     agents,
     engine,
-    changed: (projectId, area) => broadcast('projects:changed', { projectId, area })
+    changed: (projectId, area) => {
+      broadcast('projects:changed', { projectId, area })
+      // Bloquear a conversa entre agentes desliga as novidades do CEO.
+      if (area === 'settings') agents.newsChanged(projectId)
+    }
   })
 
   ipcMain.handle('projects:list', () => projects.list())
@@ -152,9 +157,12 @@ export function registerIpc(hooks: {
   ipcMain.handle('projects:getSettings', async (_e, id: unknown) =>
     projectSettings.get((await projectOf(id)).id)
   )
-  ipcMain.handle('projects:saveSettings', async (_e, id: unknown, settings: unknown) =>
-    projectSettings.save((await projectOf(id)).id, settings)
-  )
+  ipcMain.handle('projects:saveSettings', async (_e, id: unknown, settings: unknown) => {
+    const project = await projectOf(id)
+    const saved = await projectSettings.save(project.id, settings)
+    agents.newsChanged(project.id)
+    return saved
+  })
   ipcMain.handle('projects:rename', (_e, id: string, name: string) =>
     projects.renameProject(id, name)
   )
@@ -430,6 +438,9 @@ export function registerIpc(hooks: {
   )
   ipcMain.handle('conversations:cancelWaiting', (_e, p: unknown, id: unknown, m: unknown) =>
     agents.cancelWaiting(text(p), text(id), text(m))
+  )
+  ipcMain.handle('conversations:news', (_e, p: unknown, id: unknown) =>
+    agents.news(text(p), text(id))
   )
   ipcMain.handle('conversations:removeUnsent', (_e, p: unknown, id: unknown, m: unknown) =>
     agents.removeUnsent(text(p), text(id), text(m))

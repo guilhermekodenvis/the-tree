@@ -1,4 +1,5 @@
 // Tipos compartilhados entre o processo principal e a interface.
+import type { NewsEntry, ProjectNews } from './news'
 import type {
   Automation,
   AutomationRun,
@@ -358,6 +359,8 @@ export type ChatItem =
       text: string
       /** Outro agente do projeto escreveu, não o dono. Só o processo principal marca. */
       from?: MessageAuthor
+      /** Novidades dos outros agentes que foram junto (só na mensagem do dono ao CEO). */
+      news?: NewsEntry[]
       skills?: string[]
       attachments?: Attachment[]
       /**
@@ -461,6 +464,13 @@ export interface ConversationRecord {
   bypass?: boolean
   /** CEO do projeto (ver Conversation.ceo). */
   ceo?: boolean
+  /** Última vez que o agente disse algo. Ausente em conversas antigas. */
+  answeredAt?: number
+  /**
+   * Só no CEO: quando foi o último relato das outras conversas e até onde ele contava cada
+   * uma (ver agents/news.ts). Ausente = nunca recebeu um desde que foi marcado.
+   */
+  briefed?: { at: number; seen: Record<string, string> }
   /** Mensagens em espera (ver ConversationLive.waiting). */
   waiting?: WaitingMessage[]
   /** Modelo e esforço escolhidos. Ausente em conversas antigas = padrão do agente. */
@@ -748,6 +758,10 @@ export interface TreeApi {
     sendWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
     /** Tira uma mensagem da espera, sem enviar. false = ela já tinha ido para o agente. */
     cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<boolean>
+    /** O que vai junto da próxima mensagem do dono a este agente, se ele for o CEO. */
+    news(projectId: string, conversationId: string): Promise<ProjectNews>
+    /** Pode ter mudado o que o CEO deste projeto tem de novo para saber. */
+    onNews(listener: (projectId: string) => void): () => void
     /** Tira da conversa uma mensagem que não foi enviada ("Editar"). */
     removeUnsent(projectId: string, conversationId: string, messageId: string): Promise<void>
     /** Cria uma conversa vazia; o agente só é iniciado na primeira mensagem. */

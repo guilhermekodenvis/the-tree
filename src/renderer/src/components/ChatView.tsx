@@ -22,6 +22,7 @@ import { Composer } from './Composer'
 import { ConversationPanel, type CeoChoice } from './ConversationPanel'
 import { Markdown } from './Markdown'
 import { MarkdownReader } from './MarkdownReader'
+import { NewsTag } from './NewsList'
 import { QuestionCard } from './QuestionCard'
 import { WaitingList } from './WaitingList'
 import { Button, IconButton } from './ui/Button'
@@ -465,6 +466,7 @@ export function ChatItemView({
       const bubble = (
         <div className={`bubble ${item.from ? 'bubble--agent' : 'bubble--user'}`}>
           {item.from && <div className="bubble__from">De {item.from.name}</div>}
+          {item.news && item.news.length > 0 && <NewsTag entries={item.news} />}
           {item.skills && item.skills.length > 0 && (
             <div className="chip-row">
               {item.skills.map((name) => (

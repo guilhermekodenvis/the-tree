@@ -6,6 +6,7 @@
 //   instruções fixas, resumo automático) e, nos projetos, a marca de CEO.
 import { useEffect, useState } from 'react'
 import type { ConversationPreset, Skill } from '../../../shared/types'
+import { NewsLine } from './NewsList'
 import { SummaryTab } from './summary/SummaryTab'
 import { Button, IconButton } from './ui/Button'
 import { Tabs } from './ui/Tabs'
@@ -59,13 +60,18 @@ export function ConversationPanel(props: Props) {
       </header>
       <div className="conv-panel__body">
         {tab === 'summary' ? (
-          <SummaryTab
-            key={props.conversationId}
-            projectId={props.projectId}
-            conversationId={props.conversationId}
-            title={props.title}
-            auto={props.preset.autoSummary}
-          />
+          <>
+            {props.ceo?.on && (
+              <NewsLine projectId={props.projectId} conversationId={props.conversationId} />
+            )}
+            <SummaryTab
+              key={props.conversationId}
+              projectId={props.projectId}
+              conversationId={props.conversationId}
+              title={props.title}
+              auto={props.preset.autoSummary}
+            />
+          </>
         ) : (
           <SettingsTab {...props} />
         )}

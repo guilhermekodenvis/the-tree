@@ -1482,6 +1482,38 @@ button.group__title:hover {
   background: var(--color-bg-card);
 }
 
+/* Etiqueta que abre uma lista (novidades que o CEO recebeu). */
+.chip--button {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.chip--button:hover {
+  text-decoration: underline;
+}
+
+.news {
+  margin: 0 0 var(--space-2);
+}
+
+.news .link {
+  text-align: left;
+}
+
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .chip__remove {
   display: inline-flex;
   align-items: center;

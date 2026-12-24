@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { agentName } from '../../shared/agents'
 import { settleSaved } from '../../shared/chat'
 import * as drafts from './drafts'
+import type { AgentChangeLog } from './news'
 import type {
   AgentId,
   AgentSettings,
@@ -20,7 +21,11 @@ const SAVE_DELAY_MS = 500
 
 interface ProjectChats {
   conversations: ConversationRecord[]
+  /** Quem foi criado, mudado ou apagado, para as novidades do CEO. Só o mais recente. */
+  changes?: AgentChangeLog[]
 }
+
+const MAX_CHANGES = 200
 
 const cache = new Map<string, ProjectChats>()
 const timers = new Map<string, NodeJS.Timeout>()
@@ -37,7 +42,10 @@ function fileOf(projectId: string): string {
  */
 function migrate(parsed: unknown): ProjectChats {
   const data = parsed as Partial<ProjectChats> & Partial<ConversationRecord>
-  if (Array.isArray(data.conversations)) return { conversations: data.conversations }
+  if (Array.isArray(data.conversations)) {
+    const { conversations, changes } = data
+    return { conversations, ...(Array.isArray(changes) ? { changes } : {}) }
+  }
   if (data.agent && Array.isArray(data.items)) {
     const now = Date.now()
     return {
@@ -153,7 +161,15 @@ function scheduleSave(projectId: string): void {
 }
 
 function setConversations(projectId: string, conversations: ConversationRecord[]): void {
-  cache.set(projectId, { conversations })
+  cache.set(projectId, { ...cache.get(projectId), conversations })
+  scheduleSave(projectId)
+}
+
+export function logChange(projectId: string, change: AgentChangeLog): void {
+  const data = cache.get(projectId)
+  if (!data) return
+  const changes = [...(data.changes ?? []), change].slice(-MAX_CHANGES)
+  cache.set(projectId, { ...data, changes })
   scheduleSave(projectId)
 }
 
@@ -263,7 +279,8 @@ export async function setCeo(
     projectId,
     data.conversations.map((c) => {
       const ceo = c.id === conversationId ? on : on ? false : c.ceo === true
-      return ceo === (c.ceo === true) ? c : { ...c, ceo }
+      // Quem vira CEO ainda não sabe de nada: a primeira mensagem conta como todos estão.
+      return ceo === (c.ceo === true) ? c : { ...c, ceo, briefed: undefined }
     })
   )
 }
