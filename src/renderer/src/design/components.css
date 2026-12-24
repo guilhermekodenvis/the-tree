@@ -1198,10 +1198,14 @@ button.group__title:hover {
   opacity: 1;
 }
 
-/* Com os botões à vista, a etiqueta cede o lugar dela antes de o nome sumir. */
-.agent-item:hover .agent-item__open:has(.waiting-mark) .badge,
-.agent-item:has(.agent-item__actions:focus-within) .agent-item__open:has(.waiting-mark) .badge {
-  display: none;
+/* Com os botões à vista não cabem os dois: a etiqueta fica e "Espera você" vira a bolinha. */
+.agent-item:hover .badge ~ .waiting-mark,
+.agent-item:has(.agent-item__actions:focus-within) .badge ~ .waiting-mark {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-warning);
+  font-size: 0;
 }
 
 .agent-item__input {
