@@ -48,8 +48,8 @@ import type {
   ProjectChange,
   ProjectToolKey
 } from '../../shared/types'
-import type { AgentManager } from '../agents/manager'
-import { countTurn, extendTurns, turnsOver, TURNS } from '../agents/exchange'
+import type { AgentManager, OwnerAnswer } from '../agents/manager'
+import { askTurns, countTurn, turnsOver, TURNS } from '../agents/exchange'
 import type { AutomationEngine } from '../automations/engine'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
@@ -140,11 +140,17 @@ async function skillIdsOf(projectId: string, value: unknown): Promise<string[] |
   })
 }
 
+/** Agente pelo id ou pelo nome. Com nomes iguais só o id serve: adivinhar mexeria no errado. */
 export function conversationOf(list: Conversation[], value: unknown): Conversation {
   const text = str(value) ?? ''
-  const found =
-    list.find((c) => c.id === text) ??
-    list.find((c) => c.name.toLowerCase() === text.toLowerCase())
+  const byId = list.find((c) => c.id === text)
+  const named = list.filter((c) => c.name.trim().toLowerCase() === text.toLowerCase())
+  if (!byId && named.length > 1) {
+    throw new Error(
+      `Há ${named.length} agentes com o nome "${text}". Use o id: ${named.map((c) => `"${c.name}" (${agentInfo(c.agent)?.name}), id ${c.id}`).join('; ')}.`
+    )
+  }
+  const found = byId ?? named[0]
   if (!found) {
     throw new Error(
       `Agente não encontrado: "${text}". Agentes do projeto: ${list.map((c) => c.name).join(', ') || 'nenhum'}.`
@@ -171,6 +177,26 @@ async function viewAgents(projectId: string, caller: Caller) {
   }))
 }
 
+/** Nomes que fariam uma mensagem de agente parecer do dono ou do app. */
+const RESERVED = ['dono', 'voce', 'usuario', 'the tree', 'sistema']
+
+/** Nome pedido por um agente, já arrumado. Pela tela, o dono dá o nome que quiser. */
+function agentNameOf(value: unknown): string | undefined {
+  const name = str(value)
+  if (!name) return undefined
+  // Sem acentos e sem caracteres que não se veem: "Dóno" enganaria igual.
+  const plain = name
+    .normalize('NFKD')
+    .replace(/[\p{M}\p{Cf}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+  if (RESERVED.includes(plain)) {
+    throw new Error(`Um agente não pode se chamar "${name}": o dono confundiria. Use outro nome.`)
+  }
+  return clip(name.replace(/\s+/g, ' '), 79)
+}
+
 /** O que a ferramenta pediu, já conferido (nada é mudado se algo não valer). */
 interface WantedChanges {
   name?: string
@@ -183,12 +209,12 @@ async function wantedOf(
   agent: AgentId,
   args: Record<string, unknown>
 ): Promise<WantedChanges> {
-  const name = str(args.name)
+  const name = agentNameOf(args.name)
   const model = choiceOf(agent, 'models', args.model)
   const effort = choiceOf(agent, 'efforts', args.effort)
   const skillIds = await skillIdsOf(projectId, args.skills)
   return {
-    ...(name ? { name: clip(name.replace(/\s+/g, ' '), 79) } : {}),
+    ...(name ? { name } : {}),
     settings: { ...(model ? { model } : {}), ...(effort ? { effort } : {}) },
     preset: {
       ...(skillIds ? { skills: [...new Set(skillIds)].slice(0, 20) } : {}),
@@ -335,7 +361,7 @@ async function askToCreate(
   prompt: string,
   over: boolean,
   signal: AbortSignal
-): Promise<void> {
+): Promise<OwnerAnswer> {
   const defaults = await projectSettings.newConversationSettings(caller.projectId, agent)
   const settings = resolveSettings(agent, { ...defaults, ...wanted.settings })
   const names = new Map((await skills.available(caller.projectId)).map((s) => [s.id, s.name]))
@@ -354,7 +380,7 @@ async function askToCreate(
     ...(wanted.preset.instructions ? [`Instruções fixas: ${wanted.preset.instructions}`] : []),
     ...(prompt ? [`Primeiro prompt: ${prompt}`] : [])
   ]
-  const answer = await need().agents.askOwner(
+  return need().agents.askOwner(
     caller.owner,
     over ? `Os agentes trocaram ${TURNS} mensagens sem você` : request,
     lines.join('\n'),
@@ -366,12 +392,6 @@ async function askToCreate(
         }
       : undefined
   )
-  if (answer === 'denied') {
-    throw new Error('O dono negou a criação. Não tente de novo sem ele pedir.')
-  }
-  if (answer === 'cancelled') {
-    throw new Error('O pedido foi cancelado antes de o dono responder. Nada foi criado.')
-  }
 }
 
 const AGENT_FIELDS = {
@@ -497,9 +517,19 @@ const AGENT_TOOLS: ToolDef[] = [
           if (prompt) countTurn(projectId)
           break
         }
-        await askToCreate(caller, self, agent, wanted, bypass, prompt, over, signal)
-        allowed = true
-        if (over && turnsOver(projectId)) extendTurns(projectId)
+        const ask = (): Promise<OwnerAnswer> =>
+          askToCreate(caller, self, agent, wanted, bypass, prompt, over, signal)
+        const { answer, mine } = over
+          ? await askTurns(projectId, signal, ask)
+          : { answer: await ask(), mine: true }
+        if (answer === 'denied') {
+          throw new Error('O dono negou a criação. Não tente de novo sem ele pedir.')
+        }
+        if (answer === 'cancelled' && (mine || signal.aborted)) {
+          throw new Error('O pedido foi cancelado antes de o dono responder. Nada foi criado.')
+        }
+        // Se o cartão era de outro agente, o dono liberou o limite, não esta criação.
+        if (answer === 'allowed' && mine) allowed = true
       }
       const self = agents.conversationOfSession(caller.owner)
       // Agente de automação não é uma conversa do projeto: só o nome dele aparece.
@@ -555,7 +585,11 @@ const AGENT_TOOLS: ToolDef[] = [
           .map((c) => `${c.label}\nAntes: ${c.before || 'Nenhuma'}\nDepois: ${c.after || 'Nenhuma'}`)
           .join('\n\n')
         await askOwner(caller, `${self.name} quer mudar ${target.name}`, detail, signal)
-        // O dono pode ter demorado: compara com o que a conversa tem agora.
+        // O dono pode ter bloqueado as ferramentas de agentes com o cartão aberto.
+        if (!(await projectSettings.allows(projectId, 'agents'))) {
+          throw new Error('Esta ferramenta está bloqueada neste projeto. Nada mudou.')
+        }
+        // E pode ter demorado: compara com o que a conversa tem agora.
         const now = (await agents.list(projectId)).find((c) => c.id === target.id)
         if (!now) throw new Error('Esta conversa não existe mais.')
         ;({ changes, next } = await changesOf(projectId, now, wanted))

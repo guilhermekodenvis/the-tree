@@ -884,7 +884,7 @@ export class AgentManager {
     conversationId: string,
     messageId: string,
     message: unknown
-  ): Promise<'delivered' | 'waiting'> {
+  ): Promise<'delivered' | 'waiting' | 'full'> {
     if (!/^[\w-]{1,64}$/.test(messageId)) throw new Error('Mensagem inválida.')
     const { items } = await history.get(projectId, conversationId)
     // "Tentar de novo" na mensagem de outro agente: continua sendo dele, como ele escreveu.
@@ -893,7 +893,8 @@ export class AgentManager {
     const sent: WaitingMessage = { id: messageId, ...cleanDraft(message), ...theirs }
     const waiting = this.waitingOf(projectId, conversationId)
     if (waiting.some((m) => m.id === messageId)) throw new Error('Esta mensagem já está em espera.')
-    if (!old && this.isBusy(conversationId) && waiting.length < MAX_WAITING) {
+    if (!old && this.isBusy(conversationId)) {
+      if (waiting.length >= MAX_WAITING) return 'full'
       this.setWaiting(projectId, conversationId, [...waiting, sent])
       return 'waiting'
     }

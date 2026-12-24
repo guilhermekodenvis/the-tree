@@ -264,7 +264,9 @@ function SummaryPanel({
         <p className="step-panel__note">
           {auto
             ? 'Atualiza sozinho depois de cada resposta. Clique em qualquer item para editar: as suas mudanças são mantidas.'
-            : 'A atualização automática está desligada (aba Configurações). Use "Atualizar agora".'}
+            : ceoName === undefined
+              ? 'A atualização automática está desligada (aba Configurações). Use "Atualizar agora".'
+              : 'A atualização automática está desligada na conversa do CEO: a chave fica lá, em Configurações. Use "Atualizar agora".'}
         </p>
       </div>
     </PanelContext.Provider>

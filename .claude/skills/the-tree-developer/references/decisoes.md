@@ -155,7 +155,7 @@ cadastrados".
 
   Agentes de **automação** não mudam nem apagam ninguém (só listam e criam agente simples). Os argumentos
   são conferidos antes do cartão; depois do "Permitir" a comparação é refeita com o que a
-  conversa tem naquela hora. Se nada muda de fato, não há cartão nem nota.
+  conversa tem naquela hora, e a chave `agents` também. Se nada muda de fato, não há cartão nem nota.
 - **Cartão que só o dono responde** (`AgentManager.askOwner`, item `permission` com
   `ownerOnly`): o **bypass não aprova**. O pedido vive no manager, fora do adaptador, e só
   `respond` (a tela) o resolve; ligar o bypass com ele aberto também não o aprova. Conta
@@ -200,6 +200,9 @@ cadastrados".
     contador vive só na memória do processo principal, e nenhuma ferramenta o lê ou muda. Entre
     a conferência e a contagem não há `await`: envios simultâneos não passam juntos.
     Porquê: dois agentes em conversa sem fim gastariam o limite de uso sem ninguém ver.
+    Vários na 11ª ao mesmo tempo abrem **um cartão só** (`askTurns`): "Permitir" libera todos, até o
+    novo limite, e "Negar" nega todos. Ele libera o limite, não o texto dos outros, que o dono não
+    leu: quem não é o CEO ainda passa pelo próprio cartão de envio (S2).
   - **S4, nunca parece do dono**: `from` no item, posto só pelo processo principal. Balão "De
     {agente}"; o destino recebe um cabeçalho dizendo que não foi o dono; no resumo e na leitura
     por outro agente a mensagem vem rotulada e citada com ">", para o texto não conseguir abrir
@@ -208,6 +211,10 @@ cadastrados".
   - Só o texto viaja. Modelo, esforço, skills fixas, instruções e bypass são os de quem recebe.
     A resposta não volta ao remetente (decisão do dono): quem quiser lê com `agent_summary`.
   - Sinal: ponto "Mensagem nova de {agente}", que fica até o dono abrir (a resposta não o troca).
+- **Nomes de agente**: nenhum agente cria ou renomeia para "Dono", "Você", "Usuário", "The Tree" ou
+  "Sistema" (sem contar acentos, maiúsculas, espaços e caracteres invisíveis), para o balão "De" não
+  enganar. Pela tela o dono é livre. Com dois nomes iguais, só o id serve: a ferramenta recusa e
+  lista os dois, em vez de mexer no primeiro.
 - **Um agente cria outro com bypass e com o primeiro prompt** (T5, `agent_create`):
 
   | Quem cria | Sem bypass e sem prompt | Com bypass ou com prompt |
@@ -269,7 +276,8 @@ cadastrados".
   Enter e "Deixar em espera" põem a mensagem na mesma fila, com skills e anexos. É a mesma
   `conversations.send`: quem decide se vai agora ou espera é o processo principal, que sabe se
   o agente está ocupado. "Editar" a devolve à caixa (só com ela vazia) e só se ela ainda estava
-  na fila. Não responde pedido de autorização nem pergunta. Fila cheia: o texto fica na caixa.
+  na fila. Não responde pedido de autorização nem pergunta. Fila cheia: o texto fica na caixa,
+  e volta para ela com aviso se a fila encheu no instante do envio (`'full'`).
   Zera o limite de 10 (S3) quando **vai para o agente**, não quando é escrita: até lá o dono
   ainda pode cancelá-la. Parada por limite de uso, a fila diz quando ele renova.
 - **Novidades do CEO** (N3, `agents/news.ts`): quando o **dono** escreve ao CEO, vai junto o que

@@ -1183,14 +1183,25 @@ button.group__title:hover {
   text-align: left;
 }
 
+/* Escondidos não ocupam lugar: o nome precisa dele, ainda mais com "Espera você" ao lado. */
 .agent-item__actions {
   display: flex;
+  width: 0;
+  overflow: hidden;
   opacity: 0;
 }
 
 .agent-item:hover .agent-item__actions,
 .agent-item__actions:focus-within {
+  width: auto;
+  overflow: visible;
   opacity: 1;
+}
+
+/* Com os botões à vista, a etiqueta cede o lugar dela antes de o nome sumir. */
+.agent-item:hover .agent-item__open:has(.waiting-mark) .badge,
+.agent-item:has(.agent-item__actions:focus-within) .agent-item__open:has(.waiting-mark) .badge {
+  display: none;
 }
 
 .agent-item__input {

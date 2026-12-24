@@ -5,6 +5,7 @@
 // Cada mudança vai na hora para o processo principal, que guarda no disco
 // (main/agents/drafts.ts).
 import { useEffect, useSyncExternalStore } from 'react'
+import { MAX_WAITING } from '../../../shared/chat'
 import type { Attachment, ChatDraft, QuestionPartial } from '../../../shared/types'
 import { messageOf } from './errors'
 
@@ -119,6 +120,30 @@ export function updateDraft(
 export function clearDraft(projectId: string, conversationId: string): void {
   updateDraft(projectId, conversationId, () => EMPTY)
   set(conversationId, { notices: [], fileError: null })
+}
+
+/**
+ * A mensagem não coube em espera: volta para a caixa, com aviso. Se o dono já escreveu outra
+ * coisa ali, as duas ficam, a que voltou primeiro.
+ */
+export function returnToDraft(
+  projectId: string,
+  conversationId: string,
+  message: ChatDraft
+): void {
+  updateDraft(projectId, conversationId, (draft) => ({
+    text: [message.text, draft.text].filter((t) => t.trim()).join('\n\n'),
+    skills: [
+      ...message.skills,
+      ...draft.skills.filter((s) => !message.skills.some((m) => m.id === s.id))
+    ],
+    attachments: [...message.attachments, ...draft.attachments]
+  }))
+  set(conversationId, {
+    notices: [
+      `Já há ${MAX_WAITING} mensagens em espera. O seu texto voltou para a caixa. Cancele uma para enviar.`
+    ]
+  })
 }
 
 /** Conversa excluída (o processo principal apaga o rascunho guardado). */

@@ -21,7 +21,8 @@ import { formatDateTime } from '../../shared/automation'
 import { MAX_WAITING } from '../../shared/chat'
 import type { ChatItem, Conversation } from '../../shared/types'
 import { conversationOf, need } from './project'
-import { countTurn, extendTurns, turnsOver, TURNS } from '../agents/exchange'
+import { askTurns, countTurn, turnsOver, TURNS } from '../agents/exchange'
+import type { OwnerAnswer } from '../agents/manager'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
 import type { Caller, Content, ToolDef } from './server'
@@ -123,7 +124,7 @@ async function askToSend(
   message: string,
   over: boolean,
   signal: AbortSignal
-): Promise<void> {
+): Promise<OwnerAnswer> {
   const request = `${self.name} quer enviar um prompt para ${target.name}`
   const notes = [
     ...(over
@@ -135,7 +136,7 @@ async function askToSend(
       : [])
   ]
   const project = over ? await projects.get(caller.projectId) : undefined
-  const answer = await need().agents.askOwner(
+  return need().agents.askOwner(
     caller.owner,
     over ? `Os agentes trocaram ${TURNS} mensagens sem você` : request,
     [...notes, ...(notes.length > 0 ? [''] : []), message].join('\n'),
@@ -145,12 +146,6 @@ async function askToSend(
       detail: `Trocaram ${TURNS} mensagens sem você.`
     }
   )
-  if (answer === 'denied') {
-    throw new Error('O dono negou este envio. Não tente de novo sem ele pedir.')
-  }
-  if (answer === 'cancelled') {
-    throw new Error('O pedido foi cancelado antes de o dono responder. Nada foi enviado.')
-  }
 }
 
 export const TALK_TOOLS: ToolDef[] = [
@@ -288,9 +283,20 @@ export const TALK_TOOLS: ToolDef[] = [
         }
         const over = turnsOver(projectId)
         if (over || !(self.ceo || allowed)) {
-          await askToSend(caller, self, target, message, over, signal)
-          allowed = true
-          if (over && turnsOver(projectId)) extendTurns(projectId)
+          const ask = (): Promise<OwnerAnswer> =>
+            askToSend(caller, self, target, message, over, signal)
+          const { answer, mine } = over
+            ? await askTurns(projectId, signal, ask)
+            : { answer: await ask(), mine: true }
+          if (answer === 'denied') {
+            throw new Error('O dono negou este envio. Não tente de novo sem ele pedir.')
+          }
+          if (answer === 'cancelled' && (mine || signal.aborted)) {
+            throw new Error('O pedido foi cancelado antes de o dono responder. Nada foi enviado.')
+          }
+          // Se o cartão era de outro envio, o dono liberou o limite, não este texto, que ele
+          // não leu: quem não é o CEO ainda passa pelo próprio cartão (S2).
+          if (answer === 'allowed' && mine) allowed = true
           continue
         }
         // Daqui até a mensagem ser aceita não há espera: dois envios ao mesmo tempo não

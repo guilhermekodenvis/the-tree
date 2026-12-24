@@ -6,6 +6,8 @@
 // dispatch). Reabrir o app também começa do zero: o que ficou em espera só volta a andar
 // quando o dono manda.
 
+import type { OwnerAnswer } from './manager'
+
 /** Mensagens seguidas até o app perguntar, e quantas cada "Permitir" libera. */
 export const TURNS = 10
 
@@ -27,9 +29,50 @@ export function countTurn(projectId: string): void {
 }
 
 /** O dono permitiu: mais 10, já contando a que perguntou. */
-export function extendTurns(projectId: string): void {
+function extendTurns(projectId: string): void {
   const { count } = talkOf(projectId)
   talks.set(projectId, { count, limit: count + TURNS })
+}
+
+/** A pergunta do limite que está aberta em cada projeto. */
+const asking = new Map<string, Promise<OwnerAnswer>>()
+
+/**
+ * Pergunta do limite: um cartão só por projeto. Quem chega com ele aberto espera a mesma
+ * resposta: "Permitir" libera todos, até o novo limite; "Negar" nega todos. `mine`: o cartão
+ * era deste pedido. 'cancelled' de um cartão alheio não é resposta: tente de novo.
+ */
+export async function askTurns(
+  projectId: string,
+  signal: AbortSignal,
+  ask: () => Promise<OwnerAnswer>
+): Promise<{ answer: OwnerAnswer; mine: boolean }> {
+  const open = asking.get(projectId)
+  if (open) return { answer: await orAborted(open, signal), mine: false }
+  const mine = ask()
+    .then((answer) => {
+      if (answer === 'allowed' && turnsOver(projectId)) extendTurns(projectId)
+      return answer
+    })
+    .finally(() => asking.delete(projectId))
+  asking.set(projectId, mine)
+  // Se abrir o cartão falhar, quem espera tenta com o próprio.
+  return { answer: await mine, mine: true }
+}
+
+/** A resposta do cartão de outro, ou 'cancelled' se quem espera desistir antes. */
+function orAborted(open: Promise<OwnerAnswer>, signal: AbortSignal): Promise<OwnerAnswer> {
+  if (signal.aborted) return Promise.resolve('cancelled')
+  return new Promise((resolve) => {
+    const onAbort = (): void => resolve('cancelled')
+    signal.addEventListener('abort', onAbort, { once: true })
+    open
+      .catch((): OwnerAnswer => 'cancelled')
+      .then((answer) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(answer)
+      })
+  })
 }
 
 /** O dono falou com um agente do projeto (ou o projeto saiu do app). */

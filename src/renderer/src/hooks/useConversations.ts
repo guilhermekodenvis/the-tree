@@ -27,7 +27,7 @@ import type {
   QuestionAnswers,
   PickedSkill
 } from '../../../shared/types'
-import { forgetDraft, forgetQuestion, openDraft, updateDraft } from '../lib/drafts'
+import { forgetDraft, forgetQuestion, openDraft, returnToDraft, updateDraft } from '../lib/drafts'
 import { messageOf } from '../lib/errors'
 
 export interface Chat extends ConversationLive {
@@ -430,9 +430,11 @@ export function useConversations(): ConversationsState {
       try {
         const how = await window.api.conversations.send(projectId, conversationId, id, message)
         // O agente ficou ocupado neste instante: a mensagem está em espera, não na conversa.
-        if (how === 'waiting') {
+        if (how !== 'delivered') {
           updateChat(conversationId, (chat) => ({ ...chat, items: removeUnsent(chat.items, id) }))
         }
+        // A espera encheu neste instante: o que o dono escreveu volta para a caixa.
+        if (how === 'full') returnToDraft(projectId, conversationId, message)
       } catch (err) {
         updateChat(conversationId, (chat) => ({
           ...chat,
