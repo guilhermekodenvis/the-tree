@@ -348,6 +348,16 @@ cadastrados".
 - As instruções do servidor citam só as ferramentas ativas: citar as desligadas fazia
   o ChatGPT achar que elas existiam.
 
+### Parar todos (v1.8)
+
+- O botão aparece no alto da lista de agentes quando alguém do projeto trabalha ou aguarda o dono. A
+  confirmação diz quantos são e o número acompanha quem termina no meio.
+- **Só o dono, só pela tela** (`manager.interruptAll`): nenhuma ferramenta de agente faz isso.
+- É o Parar de cada conversa, em todas ao mesmo tempo: as conversas ficam, os cartões abertos são cancelados
+  e a mensagem em espera não vai sozinha. Mensagem ainda a caminho não chega ao agente e fica "Não enviada".
+  Recado de agente que chega nesse instante espera, para não acordar quem acabou de parar.
+- As automações não param (não são agentes da lista); a confirmação diz isso.
+
 ## Painel ao lado da conversa (v1.2)
 
 - Metade da área da conversa (projetos e chats rápidos), com as abas "Resumo em tempo

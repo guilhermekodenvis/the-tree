@@ -212,6 +212,10 @@ export class AgentManager {
   /** Conversas com uma mensagem a caminho do agente (ele pode ainda estar iniciando). */
   private sending = new Set<string>()
   private starting = new Set<string>()
+  /** "Parar todos" chegou antes de a mensagem chegar ao agente: ela não vai mais. */
+  private halted = new Set<string>()
+  /** Projetos em que "Parar todos" está em andamento: recado entre agentes espera. */
+  private halting = new Set<string>()
   /** Por que a última mensagem de cada conversa não chegou ao agente. */
   private failures = new Map<string, string>()
   /**
@@ -944,7 +948,8 @@ export class AgentManager {
     const message: WaitingMessage = { id: randomUUID(), from, text, skills: [], attachments: [] }
     markMessage({ projectId, conversationId }, from.name)
     const waiting = this.waitingOf(projectId, conversationId)
-    if (this.isBusy(conversationId) || waiting.length > 0) {
+    if (this.isBusy(conversationId) || waiting.length > 0 || this.halting.has(projectId)) {
+      // Um recado de quem ainda não parou acordaria de novo quem o dono acabou de parar.
       this.setWaiting(projectId, conversationId, [...waiting, message])
       return this.flowing.has(conversationId) ? 'waiting' : 'paused'
     }
@@ -1046,6 +1051,7 @@ export class AgentManager {
     this.sending.add(conversationId)
     this.flowing.add(conversationId)
     this.limits.delete(conversationId)
+    this.halted.delete(conversationId)
     this.failures.delete(conversationId)
     // O relógio começa já: iniciar o agente também é tempo de espera.
     timingSent(conversationId, {
@@ -1069,6 +1075,8 @@ export class AgentManager {
       this.pushState(projectId, conversationId)
       const missing = await this.deliver(session, messageId)
       setItems((items) => setDelivered(items, messageId))
+      // Pararam todos enquanto ela era entregue: o agente já a tem, então para agora.
+      if (this.halted.delete(conversationId)) await this.interrupt(session.id)
       if (missing > 0) {
         this.record(session, {
           type: 'note',
@@ -1090,7 +1098,10 @@ export class AgentManager {
       timingDropped({ messageId })
       this.failures.set(conversationId, (err as Error).message)
       this.flowing.delete(conversationId)
-      void this.tell({ projectId, conversationId }, 'error', 'parou', (err as Error).message)
+      // Parado pelo dono: ele já sabe.
+      if (!this.halted.delete(conversationId)) {
+        void this.tell({ projectId, conversationId }, 'error', 'parou', (err as Error).message)
+      }
       throw err
     } finally {
       this.sending.delete(conversationId)
@@ -1205,6 +1216,9 @@ export class AgentManager {
     const text = withInstructions(withSkills(withAuthor(item.text, item.from), [...skills, ...fixed]), preset.instructions)
     // Por último: o relato conta o que há de novo na hora em que a mensagem sai.
     const { report, news, failed } = await this.briefing(projectId, conversationId, item.from)
+    if (this.halted.has(conversationId)) {
+      throw new Error('Você parou o agente antes de esta mensagem chegar a ele.')
+    }
     timingDelivering(conversationId, session.id)
     try {
       const message = withNews(report, withAttachments(text, attachments))
@@ -1281,6 +1295,37 @@ export class AgentManager {
     }
     this.cancelAsks(sessionId)
     await adapters[session.agent].interrupt(sessionId)
+  }
+
+  /**
+   * "Parar todos": só o dono, pela tela; nenhuma ferramenta de agente chega aqui. Vale para
+   * quem está trabalhando ou esperando o dono. As conversas continuam abertas, e as mensagens
+   * em espera ficam paradas, como no Parar de cada uma.
+   */
+  async interruptAll(projectId: string): Promise<void> {
+    const { conversations } = await history.load(projectId)
+    const working = conversations
+      .map(({ id }) => ({ id, session: this.sessionFor(id) }))
+      .filter(({ id, session }) => this.isBusy(id) || (session && this.liveOf(session) !== null))
+    this.halting.add(projectId)
+    try {
+      // Primeiro todos seguram a espera; só então param, ao mesmo tempo.
+      for (const { id } of working) this.hold(projectId, id)
+      const results = await Promise.allSettled(
+        working.map(async ({ id, session }) => {
+          // A mensagem ainda está a caminho: quem a leva vê a marca (dispatch e deliver).
+          if (this.sending.has(id)) this.halted.add(id)
+          else if (session) await this.interrupt(session.id)
+        })
+      )
+      const failed = working.filter((_, i) => results[i].status === 'rejected')
+      if (failed.length > 0) {
+        const names = failed.map(({ id }) => history.nameOf(projectId, id) ?? 'um agente')
+        throw new Error(`Não deu para parar: ${names.join(', ')}. Tente de novo na conversa.`)
+      }
+    } finally {
+      this.halting.delete(projectId)
+    }
   }
 
   async stop(sessionId: string): Promise<void> {

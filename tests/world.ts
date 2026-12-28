@@ -27,6 +27,8 @@ setProjectActions({ agents: manager, engine, changed: () => undefined })
 
 const TOOLS = [...PROJECT_TOOLS, ...TALK_TOOLS, ...BOARD_TOOLS]
 
+export const toolNames = TOOLS.map((t) => t.name)
+
 type Card = Extract<ChatItem, { kind: 'permission' }>
 
 /** Espera algo que o app faz em seguida, sem dormir um tempo fixo. */

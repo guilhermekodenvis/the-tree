@@ -28,6 +28,7 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
   return (
     <div className="split">
       <AgentList
+        projectId={project.id}
         conversations={list ?? []}
         selected={selectedId}
         error={state.listError}

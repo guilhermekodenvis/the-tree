@@ -1295,6 +1295,16 @@ button.group__title:hover {
   margin-top: var(--space-1);
 }
 
+/* "Parar todos": a confirmação fica no alto da lista, sem cobrir quem está trabalhando. */
+.stop-all {
+  display: flex;
+  border-radius: var(--radius-control);
+}
+
+.stop-all__open {
+  font-weight: var(--weight-regular);
+}
+
 /* Ponto do agente numa lista. Com o menu recolhido, o sinal fica no canto dele. */
 .dot-anchor {
   position: relative;

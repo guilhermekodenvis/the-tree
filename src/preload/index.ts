@@ -218,6 +218,7 @@ const api: TreeApi = {
     answer: (sessionId, requestId, answers) =>
       ipcRenderer.invoke('agents:answer', sessionId, requestId, answers),
     interrupt: (sessionId) => ipcRenderer.invoke('agents:interrupt', sessionId),
+    interruptAll: (projectId) => ipcRenderer.invoke('agents:interruptAll', projectId),
     stop: (sessionId) => ipcRenderer.invoke('agents:stop', sessionId)
   }
 }

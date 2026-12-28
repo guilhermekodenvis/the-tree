@@ -514,6 +514,9 @@ export function registerIpc(hooks: {
     return agents.answer(String(sessionId), String(requestId), clean)
   })
   ipcMain.handle('agents:interrupt', (_e, sessionId: string) => agents.interrupt(sessionId))
+  ipcMain.handle('agents:interruptAll', (_e, projectId: unknown) =>
+    agents.interruptAll(String(projectId))
+  )
   ipcMain.handle('agents:stop', (_e, sessionId: string) => agents.stop(sessionId))
 
   return { agents, engine }
