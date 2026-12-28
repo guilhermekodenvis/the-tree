@@ -832,9 +832,11 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
 
 - Decisões do dono: repositório **público** (por enquanto), atualização **perguntando**
   antes de reiniciar, instalador **sem assinatura** (por enquanto).
-- Push na `main` → GitHub Actions (Windows) → `npm ci`, versão `0.1.<run_number>`,
-  typecheck, build, `electron-builder --publish always` com `releaseType: release`
-  (rascunhos seriam ignorados pelo atualizador).
+- **Push na `main` não publica.** Cada versão sai uma vez só, com tudo junto, quando o dono decide:
+  o agente DevOps roda `npm run release` no computador (versão, build, instalador e Release). A
+  Action `release.yml` faz o mesmo, mas só quando alguém a manda rodar ("Run workflow").
+- A versão é sempre a da última Release mais um (`0.1.N`, em `scripts/release.mjs`), venha de onde
+  vier. A Release sai como `release`: rascunhos seriam ignorados pelo atualizador.
 - No app: `electron-updater` só no app instalado; confere ao abrir e a cada 1 h,
   baixa em segundo plano, avisa (faixa no topo + aviso do Windows) e instala com
   "Reiniciar agora" ou ao fechar. O menu do ícone mostra a versão e "Procurar

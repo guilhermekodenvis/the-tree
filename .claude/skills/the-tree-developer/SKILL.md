@@ -225,9 +225,8 @@ conseguimos ler).
   `npm run release`. Card pronto vai para a coluna "Testes", não para "Concluído".
 - **Publicar é só do agente DevOps, uma vez por versão**, com tudo junto: junta o ramo
   na `main` e roda `npm run release` (build, instalador e Release em
-  `guilhermekodenvis/the-tree`, público). Cuidado: um push na `main` também dispara a
-  Action `.github/workflows/release.yml`, que publica sozinha (hoje parada por cobrança
-  da conta). O app instalado confere ao abrir e a cada hora, baixa sozinho e pergunta se
+  `guilhermekodenvis/the-tree`, público). Push na `main` não publica: a Action
+  `.github/workflows/release.yml` só roda quando alguém manda. O app instalado confere ao abrir e a cada hora, baixa sozinho e pergunta se
   pode reiniciar. `npm run dist` gera um instalador local e nunca publica.
 - Quando ele pedir só para planejar ou conversar, não altere código; respeite limites
   de tamanho de resposta que ele pedir.
