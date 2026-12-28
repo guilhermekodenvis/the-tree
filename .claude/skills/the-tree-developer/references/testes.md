@@ -25,24 +25,19 @@ dele** (`The Tree.exe`), porque isso derruba você junto. Teste numa **segunda i
 com pasta de dados própria**, ao lado da dele. A trava de instância única é por pasta de
 dados, então as duas convivem.
 
-1. Confira que a porta 9222 está livre: `netstat -ano | grep 9222`. Se estiver ocupada,
-   use outra no comando.
-2. Abra pelo **Git Bash**, na raiz do projeto, em segundo plano:
-
-   ```bash
-   unset $(env | cut -d= -f1 | grep -E '^(ANTHROPIC|CLAUDE|OPENAI|CODEX|GOOGLE)'); npm run dev -- --remoteDebuggingPort 9222 -- --user-data-dir="$(cygpath -m "$TEMP")/the-tree-teste"
-   ```
-
-   O `unset` tira as variáveis de chave, para os agentes usarem o login normal da
-   máquina. Os dois `--` são necessários: o primeiro é do npm, o segundo separa as opções
-   do electron-vite das do Electron.
+1. Abra em segundo plano, na raiz do projeto: `npm run teste`. Os dados ficam em
+   `%TEMP%\the-tree-teste` e a depuração na porta 9222. O comando recusa a pasta do dono e uma
+   porta ocupada, e não passa adiante as variáveis de conta de quem o chamou (dentro de um agente,
+   elas fariam a instância usar a conta errada).
+2. Opções, depois de `--`: `--dados=C:/pasta`, `--porta=9223`, `--sem-watch` (editar `src/main` não
+   reinicia o app no meio do teste) e `--conta=NOME=valor` (variável de conta de mentira, pode
+   repetir). As outras vão para o app: `npm run teste -- --sem-watch --inspect=9233`.
 3. A porta leva até uns 30 s para responder. Antes de mexer em algo, confirme que é a
    instância de teste: na primeira vez, `window.api.projects.list()` vem sem projetos. Se
    aparecerem projetos do dono, pare.
 
-Os dados de teste ficam em `%TEMP%\the-tree-teste` e continuam lá entre uma abertura e
-outra (e quando o modo watch reinicia o app). **Sem o `--user-data-dir`, o app usa a pasta
-do dono** (`%APPDATA%\the-tree`): nunca abra sem ele.
+Os dados de teste continuam lá entre uma abertura e outra (e quando o modo watch reinicia o app).
+**Nunca abra com `npm run dev`**: sem a pasta própria, ele usa a do dono (`%APPDATA%\the-tree`).
 
 A pasta separada isola só os dados do The Tree. Continuam sendo os de verdade: o login e os
 registros dos agentes (`~/.claude`, `~/.codex`), o limite de uso das assinaturas e qualquer
@@ -96,7 +91,7 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   dono (`com.thetree.app` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
   Anote o valor antes e **devolva o mesmo valor** depois do teste; não apague a entrada.
 - Para ver a **faixa de atualização** (só aparece no app instalado), abra a instância de
-  teste com mais uma opção depois do segundo `--`: `--simular-atualizacao=0.1.7`. Vale só
+  teste com mais uma opção depois do `--`: `--simular-atualizacao=0.1.7`. Vale só
   em desenvolvimento, e "Reiniciar agora" não faz nada.
 - Para ver o **medidor de uso** em outros estados sem gastar o limite:
   `--simular-uso=claude:86:65,codex:100:42` (percentual e minutos para renovar), ou
@@ -144,11 +139,11 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
 - Ao colar pela automação da tela, o texto copiado volta do Windows com `\r\n`: compare
   sem o `\r`.
 - Para ver o **limite atingido numa conversa**, suba um servidor local que responda 429 e
-  abra a instância com contas inventadas (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` e
+  abra a instância com contas inventadas, por `--conta` (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` e
   `CLAUDE_CONFIG_DIR`; no Codex, `CODEX_HOME` com um `model_provider` apontando para ele).
   Sem as pastas próprias, o login do dono iria para o servidor falso.
 - Para **sair como pelo menu "Sair do The Tree"** sem mexer na bandeja (lá também está o
-  ícone do app do dono), abra com `--inspect=9233` depois do segundo `--`, ligue no
+  ícone do app do dono), abra com `--inspect=9233` depois do `--`, ligue no
   inspetor (`http://127.0.0.1:9233/json`) e rode
   `process.mainModule.require('electron').app.quit()`, que é o que o item do menu chama.
   Confira antes em `app.getPath('userData')` que é a instância de teste.
@@ -160,10 +155,7 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
 - Para testar horário perdido: agende para daqui a 2 min, encerre o app, espere passar
   2 min do horário e abra de novo; a execução deve aparecer como "missed".
 - O typecheck às vezes leva minutos; rode em segundo plano se precisar.
-- `npx electron-vite dev` **sem `--watch` não recompila**: depois de editar `src/main`,
-  encerre e abra de novo (ou use `npm run dev`, que tem `--watch`). As opções do
-  electron-vite (`--remoteDebuggingPort`) vão **antes** do `--`; depois dele vão as do
-  Electron (`--user-data-dir=...` para uma cópia com dados próprios).
+- **Com `--sem-watch` o app não recompila `src/main`**: depois de editar, encerre e abra de novo.
 - **Navegador com login**: teste com um site local de login inventado (cookie
   `HttpOnly; Secure` em `http://localhost` funciona no Chrome), nunca com a conta do
   dono. Para "entrar" como o dono, ligue o `playwright-core` na porta de

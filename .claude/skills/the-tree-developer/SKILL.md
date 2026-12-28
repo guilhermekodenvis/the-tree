@@ -215,8 +215,8 @@ conseguimos ler).
   funcionalidade testada, com o trailer de coautoria pedido pelo ambiente.
 - **Você roda dentro do The Tree do dono: nunca feche, reinicie nem peça para fechar o
   app dele** (isso derruba você junto). Teste numa **segunda instância, com pasta de
-  dados própria** (`--user-data-dir`), ao lado da dele: a trava de instância única é por
-  pasta de dados. O comando está em `references/testes.md`.
+  dados própria** (`npm run teste`), ao lado da dele: a trava de instância única é por
+  pasta de dados. Os detalhes estão em `references/testes.md`.
 - `%APPDATA%\the-tree` é a pasta **de verdade** do dono: não escreva nela. (O AppData só é
   virtualizado quando o agente roda no Claude Desktop.) Teste com projetos de teste
   criados por você e limpe tudo no fim.
