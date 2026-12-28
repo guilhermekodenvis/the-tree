@@ -319,6 +319,7 @@ export type AgentEvent =
       detail: string
       /** Só o dono responde: o bypass da conversa não aprova (ver AgentManager.askOwner). */
       ownerOnly?: true
+      more?: LongText[]
     }
   /**
    * Um pedido de autorização (ou uma pergunta) deixou de valer sem resposta (ex.: o
@@ -381,6 +382,8 @@ export type ChatItem =
       state: PermissionState
       /** Só o dono responde: o bypass não aprova. */
       ownerOnly?: true
+      /** Textos longos do pedido, recolhidos no cartão com "Ver tudo". */
+      more?: LongText[]
     }
   /** Pergunta com opções. `answers` guarda o que você respondeu (sensíveis viram •••). */
   | {
@@ -445,6 +448,12 @@ export interface ConversationSnapshot {
   seq: number
   items: ChatItem[]
   live: ConversationLive
+}
+
+/** Um texto longo de um cartão (o de uma skill), que começa recolhido. */
+export interface LongText {
+  label: string
+  text: string
 }
 
 /** Um campo que mudou, como o dono lê. Vazio = "Nenhuma". */

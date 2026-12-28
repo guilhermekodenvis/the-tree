@@ -153,7 +153,8 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
           title: event.title,
           detail: event.detail,
           state: 'pending',
-          ...(event.ownerOnly ? { ownerOnly: true as const } : {})
+          ...(event.ownerOnly ? { ownerOnly: true as const } : {}),
+          ...(event.more?.length ? { more: event.more } : {})
         }
       ]
     case 'permission-cancelled':

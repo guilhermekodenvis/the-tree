@@ -45,6 +45,7 @@ import type {
   ChatItem,
   Conversation,
   ConversationPreset,
+  LongText,
   NoteChange,
   ProjectChange,
   ProjectToolKey
@@ -315,9 +316,10 @@ async function askOwner(
   caller: Caller,
   title: string,
   detail: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  more: LongText[] = []
 ): Promise<void> {
-  const answer = await need().agents.askOwner(caller.owner, title, detail, signal)
+  const answer = await need().agents.askOwner(caller.owner, title, detail, signal, undefined, more)
   if (answer === 'denied') {
     throw new Error('O dono negou este pedido. Nada mudou. Não tente de novo sem ele pedir.')
   }
@@ -356,6 +358,29 @@ async function skillTexts(projectId: string, ids: string[]): Promise<string[]> {
         ].join('\n')
       })
   )
+}
+
+/**
+ * O mesmo para o cartão de mudar um agente, que pode trazer várias: cada texto inteiro vai
+ * recolhido, e o que o dono não pode deixar de ver (quem escreveu, arquivo ilegível) à vista.
+ */
+async function newSkills(
+  projectId: string,
+  ids: string[]
+): Promise<{ warnings: string[]; more: LongText[] }> {
+  const warnings: string[] = []
+  const more: LongText[] = []
+  for (const skill of (await skills.available(projectId)).filter((s) => ids.includes(s.id))) {
+    const [content] = await skills.contents(projectId, [skill.id]).catch(() => [])
+    if (skill.byAgent) {
+      warnings.push(`A skill "${skill.name}" foi escrita por um agente. Leia antes de permitir.`)
+    }
+    if (content) {
+      const text = `Arquivo: ${content.file}\n\n${content.body || '(vazia)'}`
+      more.push({ label: `Texto da skill "${skill.name}"`, text })
+    } else warnings.push(`Não deu para ler o arquivo da skill "${skill.name}": ${skill.path}`)
+  }
+  return { warnings, more }
 }
 
 /**
@@ -594,13 +619,16 @@ const AGENT_TOOLS: ToolDef[] = [
       const wanted = await wantedOf(projectId, target.agent, args)
       let { changes, next } = await changesOf(projectId, target, wanted)
       if (changes.length > 0 && !own && !self.ceo) {
+        const added = (next.preset?.skills ?? []).filter((id) => !target.preset.skills.includes(id))
+        const { warnings, more } = await newSkills(projectId, added)
         const detail = [
           ...(target.bypass ? [bypassWarning(target.name)] : []),
+          ...warnings,
           ...changes.map(
             (c) => `${c.label}\nAntes: ${c.before || 'Nenhuma'}\nDepois: ${c.after || 'Nenhuma'}`
           )
         ].join('\n\n')
-        await askOwner(caller, `${self.name} quer mudar ${target.name}`, detail, signal)
+        await askOwner(caller, `${self.name} quer mudar ${target.name}`, detail, signal, more)
         // O dono pode ter bloqueado as ferramentas de agentes com o cartão aberto.
         if (!(await projectSettings.allows(projectId, 'agents'))) {
           throw new Error('Esta ferramenta está bloqueada neste projeto. Nada mudou.')

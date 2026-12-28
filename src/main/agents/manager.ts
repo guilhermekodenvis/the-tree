@@ -34,6 +34,7 @@ import type {
   ConversationRecord,
   ConversationSnapshot,
   ConversationUpdate,
+  LongText,
   MessageAuthor,
   NoteChange,
   PickedSkill,
@@ -749,14 +750,16 @@ export class AgentManager {
    * O bypass NÃO o aprova, e não há caminho para isso: o pedido vive aqui, fora do
    * adaptador (que é quem o bypass responde), e só `respond`, chamado pela tela, o resolve.
    * Cai (cancelled) se a conversa for parada, se o turno acabar ou se `signal` abortar
-   * (o agente desistiu de esperar). `notice`: outro texto para o aviso do Windows.
+   * (o agente desistiu de esperar). `notice`: outro texto para o aviso do Windows. `more`:
+   * textos longos, que o cartão mostra recolhidos.
    */
   askOwner(
     sessionId: string,
     title: string,
     detail: string,
     signal?: AbortSignal,
-    notice?: { title: string; detail: string }
+    notice?: { title: string; detail: string },
+    more: LongText[] = []
   ): Promise<OwnerAnswer> {
     const session = this.sessionOf(sessionId)
     if (signal?.aborted) return Promise.resolve('cancelled')
@@ -784,7 +787,8 @@ export class AgentManager {
         // O que não se vê aparece escrito: o dono decide sobre o que está mesmo ali.
         title: visible(oneLine(title)),
         detail: visible(detail),
-        ownerOnly: true
+        ownerOnly: true,
+        more: more.map(({ label, text }) => ({ label: visible(oneLine(label)), text: visible(text) }))
       })
       this.record(session, { type: 'status', sessionId, status: 'waiting' })
     })

@@ -601,6 +601,16 @@
   user-select: text;
 }
 
+.permission__long {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.permission__detail--long {
+  max-height: 50vh;
+}
+
 .permission__actions {
   display: flex;
   gap: var(--space-2);

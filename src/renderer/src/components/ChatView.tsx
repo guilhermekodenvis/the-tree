@@ -8,6 +8,7 @@ import type {
   Attachment,
   ChatItem,
   ConversationPreset,
+  LongText,
   NoteChange,
   PickedSkill,
   QuestionAnswers,
@@ -452,6 +453,28 @@ function ChangeNote({ text, changes }: { text: string; changes: NoteChange[] }) 
   )
 }
 
+/** Texto longo de um cartão: começa recolhido, com o tamanho dele à vista. */
+function LongDetail({ label, text }: LongText) {
+  const [open, setOpen] = useState(false)
+  const lines = text.split('\n').length
+  return (
+    <div className="permission__long">
+      <p className="text-caption">
+        {label} ({lines === 1 ? '1 linha' : `${lines} linhas`}).{' '}
+        <button
+          type="button"
+          className="link"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? 'Esconder' : 'Ver tudo'}
+        </button>
+      </p>
+      {open && <pre className="permission__detail permission__detail--long">{text}</pre>}
+    </div>
+  )
+}
+
 export function ChatItemView({
   item,
   conversation,
@@ -545,6 +568,7 @@ export function ChatItemView({
         <div className="permission">
           <div className="permission__title">{item.title}</div>
           <pre className="permission__detail">{item.detail}</pre>
+          {item.more?.map((long, index) => <LongDetail key={index} {...long} />)}
           {item.state === 'pending' ? (
             <div className="permission__actions">
               <Button variant="accent" onClick={() => onRespond(item.id, true)}>

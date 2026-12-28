@@ -172,6 +172,9 @@ cadastrados".
   um agente a criou por `skill_create` (`byAgent` em `skills.json`), vem o aviso "Esta skill foi escrita
   por um agente. Leia antes de permitir.". O app não tem como saber quem editou o arquivo depois, por
   isso o texto aparece sempre, com ou sem aviso.
+- **Mudar as skills fixas de outro agente** (`agent_update`): o cartão traz o texto inteiro de cada skill
+  **nova**, do projeto ou global, recolhido com "Ver tudo" (`more`, no pedido). O aviso de skill escrita
+  por agente e o de arquivo que não abriu ficam à vista, fora do recolhido.
 - Quem chama a ferramenta fica esperando o dono, às vezes por horas: ferramentas com
   `waits` respondem em `text/event-stream`, com um sinal a cada 15 s, e os dois agentes
   recebem um dia de espera para o servidor do app (`OWNER_WAIT_MS`: `timeout` no Claude,

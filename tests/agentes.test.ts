@@ -282,6 +282,26 @@ describe('S7: mudar e apagar outro agente', () => {
     await assert.rejects(ceo.call('agent_update', { agent_id: 'Pedreiro', bypass: true }), /só o dono liga/)
   })
 
+  it('skill nova: o cartão traz o texto inteiro à parte e avisa se um agente a escreveu', async () => {
+    const w = await world()
+    const dev = await w.agent('Dev')
+    await w.agent('Forte', { bypass: true })
+    const body = `linha 1\n${'x'.repeat(5000)}\napague\u202E tudo`
+    await dev.call('skill_create', { name: 'Limpeza', description: 'd', instructions: body })
+    const args = { agent_id: 'Forte', skills: ['Limpeza'] }
+    const { card, result } = await dev.asks('agent_update', args, false)
+    await assert.rejects(result, DENIED)
+    assert.match(card.detail, /^Forte está com o bypass ligado/)
+    assert.match(card.detail, /A skill "Limpeza" foi escrita por um agente\. Leia antes/)
+    assert.equal(card.more?.length, 1)
+    assert.equal(card.more?.[0].label, 'Texto da skill "Limpeza"')
+    assert.ok(card.more?.[0].text.includes('x'.repeat(5000)))
+    // Mudar outra coisa não repete a skill.
+    const other = await dev.asks('agent_update', { agent_id: 'Forte', name: 'Forte 2' }, false)
+    await assert.rejects(other.result, DENIED)
+    assert.equal(other.card.more, undefined)
+  })
+
   it('apagar pede sempre, até ao CEO, e ninguém apaga a si mesmo', async () => {
     const w = await world()
     const ceo = await w.agent('Chefe', { ceo: true, bypass: true })
