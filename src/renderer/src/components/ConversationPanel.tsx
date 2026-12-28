@@ -5,12 +5,16 @@
 //   Nos projetos, "Projeto" mostra ali mesmo o resumo do CEO, que é o geral de tudo.
 // - "Configurações": ajustes fixos da conversa (skills que vão em toda mensagem,
 //   instruções fixas, resumo automático) e, nos projetos, a marca de CEO.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Conversation, ConversationPreset, Skill } from '../../../shared/types'
 import { NewsLine } from './NewsList'
 import { SummaryTab } from './summary/SummaryTab'
 import { Button, IconButton } from './ui/Button'
+import { ResizeHandle, useSize } from './ui/ResizeHandle'
 import { Tabs } from './ui/Tabs'
+
+/** Largura do painel, em % do espaço da conversa: acompanha o tamanho da janela. */
+const WIDTH_KEY = 'the-tree:chat-panel-width'
 
 type Tab = 'summary' | 'settings'
 /** De quem é o resumo à vista: o desta conversa ou o do CEO. */
@@ -44,6 +48,8 @@ export function ConversationPanel(props: Props) {
   const [tab, setTab] = useState<Tab>('summary')
   const [view, setView] = useState<View>('own')
   const { onSummaryShown, ceo } = props
+  const ref = useRef<HTMLElement>(null)
+  const width = useSize(WIDTH_KEY)
   // Na conversa do próprio CEO os dois seriam o mesmo; chats rápidos não têm CEO.
   const choice = ceo !== undefined && !ceo.on
   const own = !choice || view === 'own'
@@ -52,7 +58,19 @@ export function ConversationPanel(props: Props) {
     return () => onSummaryShown(false)
   }, [tab, own, onSummaryShown])
   return (
-    <aside className="conv-panel" aria-label="Painel da conversa">
+    <aside
+      ref={ref}
+      className="conv-panel"
+      aria-label="Painel da conversa"
+      style={width === null ? undefined : { flexBasis: `${width}%` }}
+    >
+      <ResizeHandle
+        storageKey={WIDTH_KEY}
+        label="Largura do painel"
+        target={ref}
+        edge="left"
+        relative
+      />
       <header className="conv-panel__header">
         <Tabs<Tab>
           label="Painel da conversa"
