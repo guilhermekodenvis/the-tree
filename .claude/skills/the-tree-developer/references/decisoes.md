@@ -375,6 +375,13 @@ cadastrados".
 - As abas "Ver" e "Editar" saíram (v1.7): um clique edita o trecho, e o texto inteiro fica
   em "Mais opções". Um resumo por conversa, guardado em Markdown, como antes.
 
+## Tamanhos que o dono ajusta (v1.8)
+
+- **Campo de mensagem**: a borda de cima se arrasta (projeto e chats rápidos). Mínimo de duas linhas, máximo
+  de metade da janela. Uma altura só para todas as conversas (`the-tree:composer-height`, em pixels).
+- Duplo clique volta ao padrão; com o foco na borda, as setas do teclado também movem. O arrasto parte
+  sempre do tamanho que está na tela (`ui/ResizeHandle.tsx`); os limites são do CSS, por tokens.
+
 ## O resumo como painel (v1.7)
 
 - **A tela desenha; o guardado continua sendo Markdown** (`components/summary/`). `parse.ts`

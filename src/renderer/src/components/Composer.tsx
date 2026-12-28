@@ -18,6 +18,10 @@ import {
 import { AttachmentList } from './AttachmentList'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
+import { ResizeHandle, useSize } from './ui/ResizeHandle'
+
+/** Altura do campo, uma só para todas as conversas (projetos e chats rápidos). */
+const HEIGHT_KEY = 'the-tree:composer-height'
 
 interface Props {
   projectId: string
@@ -71,6 +75,7 @@ export function Composer({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [active, setActive] = useState(0)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
+  const height = useSize(HEIGHT_KEY)
   const caretRef = useRef<number | null>(null)
   const [dragging, setDragging] = useState(false)
 
@@ -204,6 +209,12 @@ export function Composer({
         void attachFiles(projectId, conversationId, [...event.dataTransfer.files])
       }}
     >
+      <ResizeHandle
+        storageKey={HEIGHT_KEY}
+        label="Altura do campo de mensagem"
+        target={fieldRef}
+        edge="top"
+      />
       {menu && (
         <div className="skill-menu" role="listbox" aria-label="Skills">
           <p className="popover__title">Skills</p>
@@ -285,8 +296,9 @@ export function Composer({
 
       <textarea
         ref={fieldRef}
-        className="field"
+        className="field chat__field"
         rows={3}
+        style={height === null ? undefined : { height }}
         value={text}
         // Por um instante ao abrir, até o rascunho guardado chegar.
         readOnly={!state.loaded}

@@ -459,6 +459,63 @@
   border-top: 1px solid var(--color-stroke);
 }
 
+/* Altura ajustável: sempre sobra tela para a conversa. */
+.chat__field {
+  min-height: var(--size-composer-min);
+  max-height: 50vh;
+}
+
+/* Divisória que se arrasta. Só aparece com o mouse ou o foco nela. */
+.resize-handle {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+}
+
+.resize-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--color-accent);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+
+.resize-handle:hover::after,
+.resize-handle:active::after,
+.resize-handle:focus-visible::after {
+  opacity: 1;
+}
+
+.resize-handle:focus-visible {
+  outline: none;
+}
+
+.resize-handle--top {
+  top: calc(var(--size-resize-handle) / -2);
+  left: 0;
+  right: 0;
+  height: var(--size-resize-handle);
+  cursor: ns-resize;
+}
+
+.resize-handle--top::after {
+  height: 2px;
+}
+
+.resize-handle--left {
+  top: 0;
+  bottom: 0;
+  left: calc(var(--size-resize-handle) / -2);
+  width: var(--size-resize-handle);
+  cursor: ew-resize;
+}
+
+.resize-handle--left::after {
+  width: 2px;
+}
+
 /* Balão de mensagem: o do agente é texto corrido; o do usuário fica destacado à direita. */
 .bubble {
   max-width: 100%;
@@ -3738,8 +3795,12 @@ button.group__title:hover {
 .conv-panel {
   display: flex;
   flex-direction: column;
+  position: relative;
   flex: 0 0 50%;
-  min-width: 0;
+  /* Largura ajustável: nem o painel nem a conversa somem. Sem espaço para os dois
+     mínimos, vale a metade. */
+  min-width: min(var(--size-panel-min), 50%);
+  max-width: max(calc(100% - var(--size-chat-min)), 50%);
   min-height: 0;
   border-left: 1px solid var(--color-stroke);
   background: var(--color-bg-layer);
