@@ -621,6 +621,10 @@ cadastrados".
   buscar ou listar dentro dela, cai no cartão normal, e com bypass segue como qualquer arquivo. **Não
   volte a usar `additionalDirectories`**: a pasta é uma só para o app, e liberada inteira qualquer agente
   lia os anexos dos outros projetos. O histórico guarda os anexos na mensagem do usuário.
+- **Anexos sem uso saem do disco** (v1.8, `attachments/cleanup.ts`): um minuto depois de abrir, o app apaga
+  a cópia que nenhum arquivo dele cita (conversa excluída, anexo tirado da caixa antes de enviar). Como é
+  sem volta, na dúvida fica: só pastas criadas pelo app, paradas há uma semana, sem citação em duas leituras
+  seguidas; um arquivo que não dá para ler cancela a limpeza. O original no computador nunca é tocado.
 
 ## Skills
 

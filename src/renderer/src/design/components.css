@@ -4461,6 +4461,11 @@ button.group__title:hover {
   line-height: var(--leading-caption);
 }
 
+/* Na pergunta encerrada ela fica solta na coluna, que a esticaria de ponta a ponta. */
+.question__block > .question__chip {
+  align-self: flex-start;
+}
+
 .question__text {
   font-weight: var(--weight-semibold);
 }

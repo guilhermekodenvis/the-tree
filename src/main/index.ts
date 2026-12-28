@@ -10,6 +10,7 @@ import appIcon from '../../resources/icon.png?asset'
 import { registerIpc } from './ipc'
 import { unwatchAll } from './files/watcher'
 import { createTray, ensureStartWithWindows, HIDDEN_ARG } from './tray'
+import { startAttachmentCleanup } from './attachments/cleanup'
 import { registerAttachmentScheme, serveAttachments } from './attachments/store'
 import { startUpdater } from './updater'
 import { removeRetiredSecrets } from './secrets'
@@ -198,6 +199,7 @@ async function start(): Promise<void> {
   // A chave do Gemini (que saiu do app) não fica guardada sem uso. Falhar aqui não
   // pode impedir o app de abrir.
   removeRetiredSecrets().catch((err) => console.error('Falha ao limpar segredos antigos:', err))
+  startAttachmentCleanup()
 
   // Versão nova publicada no GitHub: baixa sozinha e pergunta se pode reiniciar.
   startUpdater({
