@@ -226,10 +226,13 @@ cadastrados".
   - Só o texto viaja. Modelo, esforço, skills fixas, instruções e bypass são os de quem recebe.
     A resposta não volta ao remetente (decisão do dono): quem quiser lê com `agent_summary`.
   - Sinal: ponto "Mensagem nova de {agente}", que fica até o dono abrir (a resposta não o troca).
-- **Nomes de agente**: nenhum agente cria ou renomeia para um nome que tenha, como palavra, "dono",
-  "ceo", "você", "usuário", "sistema" ou "the tree" (sem contar acentos, maiúsculas, invisíveis nem
-  letras de outro alfabeto iguais às nossas), nem que misture alfabetos, para o balão "De" e o cartão não
-  enganarem. "Donato" e "Oceano" passam. Pela tela o dono é livre. Nome de automação que vem de agente
+- **Nomes de agente** (`agents/names.ts`): nenhum agente cria ou renomeia para um nome que pareça "dono",
+  "ceo", "você", "usuário", "proprietário", "sistema" ou "the tree", para o balão "De" e o cartão não
+  enganarem. A comparação ignora acentos, maiúsculas, pontuação, espaços, invisíveis e letra repetida,
+  troca número e sinal por letra ("D0no", "Si$tema") e pega a palavra soletrada ("C.E.O.") ou com um
+  complemento colado ("DonoReal"). Misturar alfabetos também não vale. A palavra precisa estar inteira:
+  "Donato", "Oceano", "Abandono de carrinho" e "Product Owner" passam. O texto do nome não muda, só a
+  comparação. Pela tela o dono é livre. Nome de automação que vem de agente
   é limpo e cortado em 80 letras, também no título do cartão. Com dois nomes iguais, só o id serve: a ferramenta recusa e
   lista os dois, em vez de mexer no primeiro.
 - **Um agente cria outro com bypass e com o primeiro prompt** (T5, `agent_create`):

@@ -50,6 +50,7 @@ import type {
   ProjectToolKey
 } from '../../shared/types'
 import type { AgentManager, OwnerAnswer } from '../agents/manager'
+import { agentNameOf } from '../agents/names'
 import { clean, oneLine, visible } from '../agents/text'
 import { askTurns, countTurn, turnsOver, TURNS } from '../agents/exchange'
 import type { AutomationEngine } from '../automations/engine'
@@ -177,36 +178,6 @@ async function viewAgents(projectId: string, caller: Caller) {
     resumo_automatico: c.preset.autoSummary,
     ...(c.id === self ? { esta_conversa: true } : {})
   }))
-}
-
-/** Nomes que fariam uma mensagem de agente parecer do dono ou do app. */
-const RESERVED = ['dono', 'ceo', 'voce', 'usuario', 'sistema', 'the tree']
-
-/** Letras cirílicas e gregas iguais às nossas: "СЕО" escrito só com elas engana do mesmo jeito. */
-const TWINS = 'аеосіѕԁтυνοειτ'
-const OURS = 'aeocisdtuvoeit'
-
-/** Nome pedido por um agente, já arrumado. Pela tela, o dono dá o nome que quiser. */
-function agentNameOf(value: unknown): string | undefined {
-  const name = typeof value === 'string' ? oneLine(clean(value)) : ''
-  if (!name) return undefined
-  // Sem acentos: "Dóno" enganaria igual.
-  const plain = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-  const alphabets = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u]
-  const kinds = new Set(
-    (plain.match(/\p{L}/gu) ?? []).map((letter) => alphabets.findIndex((a) => a.test(letter)))
-  )
-  if (kinds.size > 1) {
-    throw new Error(`O nome "${name}" mistura letras de alfabetos diferentes. Use um só.`)
-  }
-  const words = ` ${plain.replace(/\p{L}/gu, (c) => OURS[TWINS.indexOf(c)] ?? c).replace(/\P{L}+/gu, ' ')} `
-  const found = RESERVED.find((word) => words.includes(` ${word} `))
-  if (found) {
-    throw new Error(
-      `Um agente não pode se chamar "${name}": com "${found}" no nome, o dono confundiria. Use outro nome.`
-    )
-  }
-  return clip(name, 79)
 }
 
 /** O que a ferramenta pediu, já conferido (nada é mudado se algo não valer). */
