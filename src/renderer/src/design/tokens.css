@@ -135,7 +135,7 @@
   --size-reader: 500px; /* leitor de .md/.mdx ao lado da conversa */
   --size-modal: 720px; /* janela sobreposta (ex.: adicionar conector) */
   --size-chat-min: 340px; /* menor largura da conversa com o painel ao lado */
-  --size-panel-min: 400px; /* menor largura do painel: as duas abas cabem numa linha */
+  --size-panel-min: 430px; /* menor largura do painel: as duas abas cabem numa linha */
   --size-composer-min: 52px; /* menor altura do campo de mensagem: duas linhas */
   --size-resize-handle: 8px; /* faixa que se pega para arrastar uma divisória */
   --size-attachment: 72px; /* miniatura de imagem anexada */ /* menus com nome e descrição (skills) */
