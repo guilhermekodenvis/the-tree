@@ -13,6 +13,7 @@
 // escreve, as suas mudanças entram na versão nova dela. Se uma não couber (o trecho mudou,
 // sumiu ou se repete), vale o seu texto inteiro e a IA refaz uma vez, a partir dele.
 import { tmpdir } from 'node:os'
+import { agentErrorText } from '../../shared/agent-errors'
 import type { ChatItem, ConversationRecord, ConversationSummary } from '../../shared/types'
 import {
   applyChanges,
@@ -230,11 +231,14 @@ async function askClaude(text: string, effort: 'low' | 'medium'): Promise<Answer
           limitReached('claude', resetsAt)
           throw new Error(summaryLimitText(resetsAt, Date.now()))
         }
-        if (message.error) throw new Error(`O Claude reportou: ${message.error}`)
+        if (message.error) {
+          throw new Error(agentErrorText('claude', { code: message.error, text: out }))
+        }
       }
       if (message.type === 'result') {
         if (message.subtype !== 'success') {
-          throw new Error(message.errors.join('; ') || 'O Claude não terminou o resumo.')
+          const text = message.errors.filter((line) => !line.startsWith('[')).join('; ')
+          throw new Error(agentErrorText('claude', { code: message.subtype, text }))
         }
         usage = { ...message.usage, custo: message.total_cost_usd }
         break

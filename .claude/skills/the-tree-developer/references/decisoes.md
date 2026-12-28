@@ -409,6 +409,9 @@ cadastrados".
 - **`--simular-resumo=<arquivo.json>`** (`agents/summary-sim.ts`), só em desenvolvimento:
   resposta, demora, erro, limite e falha ao gravar; registra o pedido e os tokens de cada
   chamada.
+- **Bloco grande na caixa "Editar o texto inteiro"** (`lib/fastInsert.ts`): texto de 50 linhas ou mais que
+  chega como digitação (ditado, automação) entra de uma vez. O Chromium põe linha por linha e refaz a conta
+  a cada uma: 1.300 linhas levavam 14 s e agora levam 80 ms. Colar segue outro caminho e já era rápido.
 
 ## Quanto tempo a resposta vai levar (v1.7)
 
@@ -450,6 +453,16 @@ cadastrados".
   histórico). O recurso ainda é experimental e desligado no Codex por padrão: não
   testado de ponta a ponta.
 - Em automações, perguntas são fechadas sem resposta na hora (ninguém para responder).
+
+## Erros dos agentes (v1.8)
+
+- O dono nunca lê o erro cru do Claude Code ou do Codex: `shared/agent-errors.ts` o troca por uma frase em
+  português com o que fazer. Vale na conversa, no aviso do Windows, no resumo e nas automações.
+- Motivo que o app não conhece aparece entre aspas, como veio, sem os códigos em volta. Se o agente não disse
+  o motivo ("unknown" e nada mais), a frase diz isso. Porquê: um motivo inventado mandaria o dono mexer no
+  lugar errado.
+- O Claude Code manda o código e, como texto da resposta, o motivo de verdade: os dois são lidos.
+- O aviso de limite de uso continua sendo o da S6, com a hora em que renova.
 
 ## Modelos sempre atualizados (v1.6)
 

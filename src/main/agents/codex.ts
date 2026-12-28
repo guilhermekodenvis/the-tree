@@ -5,6 +5,7 @@
 // mas qualquer escrita ou comando que precise de mais do que leitura vira um pedido
 // de autorização na interface ('on-request'). Mesmo que o modelo não peça, o sandbox
 // bloqueia a escrita.
+import { agentErrorText } from '../../shared/agent-errors'
 import type { AgentEvent, AgentQuestion, AgentSettings } from '../../shared/types'
 import type { AgentAdapter, AgentTools, ImageInput } from './adapter'
 import { connectCodex } from './codex-rpc'
@@ -305,6 +306,15 @@ async function showLimit(sessionId: string, session: Live): Promise<void> {
   })
 }
 
+/** O erro do Codex em português (o código pode vir com o número da resposta do serviço). */
+function failureText(error: TurnFailure | null | undefined): string {
+  const info = error?.codexErrorInfo
+  const [code, extra] =
+    typeof info === 'string' ? [info, null] : info ? (Object.entries(info)[0] ?? []) : []
+  const status = (extra as { httpStatusCode?: number | null } | null | undefined)?.httpStatusCode
+  return agentErrorText('codex', { code, status, text: error?.message })
+}
+
 function handleNotification(sessionId: string, session: Live, note: ServerNotification): void {
   const { emit, cwd } = session
   const idle = (): void => emit({ type: 'status', sessionId, status: 'idle' })
@@ -356,7 +366,7 @@ function handleNotification(sessionId: string, session: Live, note: ServerNotifi
         session.limitNotice = showLimit(sessionId, session)
         return
       }
-      emit({ type: 'error', sessionId, message: error?.message ?? 'O Codex reportou um erro.' })
+      emit({ type: 'error', sessionId, message: failureText(error) })
       return
     }
     case 'turn/completed': {
@@ -367,11 +377,7 @@ function handleNotification(sessionId: string, session: Live, note: ServerNotifi
         if (turn.error?.codexErrorInfo === 'usageLimitExceeded') {
           session.limitNotice = showLimit(sessionId, session)
         } else {
-          emit({
-            type: 'error',
-            sessionId,
-            message: `O turno terminou com erro: ${turn.error?.message ?? 'motivo desconhecido'}`
-          })
+          emit({ type: 'error', sessionId, message: failureText(turn.error) })
         }
       }
       session.turnId = null
@@ -520,7 +526,8 @@ export const codexAdapter: AgentAdapter = {
       onExit: (expected, detail) => {
         live.delete(sessionId)
         if (expected || session?.stopped || !session) return
-        emit({ type: 'error', sessionId, message: detail })
+        console.error('O Codex parou:', clean(detail))
+        emit({ type: 'error', sessionId, message: agentErrorText('codex', { text: detail }) })
         emit({ type: 'status', sessionId, status: 'error' })
       }
     })
@@ -586,7 +593,7 @@ export const codexAdapter: AgentAdapter = {
     } catch (err) {
       rpc.close()
       const text = err instanceof Error ? err.message : String(err)
-      throw new Error(clean(`Não foi possível iniciar o ChatGPT (Codex): ${text}`))
+      throw new Error(clean(agentErrorText('codex', { text })))
     }
   },
 
@@ -604,7 +611,7 @@ export const codexAdapter: AgentAdapter = {
       ...(session.settings.effort ? { effort: session.settings.effort } : {})
     })
     const result = await turn.catch((err: Error) => {
-      throw new Error(session.clean(err.message))
+      throw new Error(session.clean(agentErrorText('codex', { text: err.message })))
     })
     session.turnId = result.turn.id
   },

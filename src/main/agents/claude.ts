@@ -6,6 +6,7 @@
 // fila e as respostas saem como um fluxo de eventos, traduzidos para AgentEvent.
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { agentErrorText } from '../../shared/agent-errors'
 import type {
   CanUseTool,
   EffortLevel,
@@ -99,8 +100,8 @@ interface Live {
   setReady(error?: Error): void
   /** Quando o limite de uso renova, se o Claude Code avisou que ele acabou. */
   limitResetsAt: number | null
-  /** O aviso de limite já apareceu nesta resposta. */
-  limitShown: boolean
+  /** O erro (ou o aviso de limite) já apareceu nesta resposta: o fim dela não o repete. */
+  failureShown: boolean
   /** Nome interno → nome na tela dos MCPs desta sessão (para mostrar "Meu MCP"). */
   mcpTitles: Map<string, string>
 }
@@ -136,14 +137,6 @@ function mcpConfig(tools: AgentTools): {
   return { servers, allowed }
 }
 
-/** Erros que o Claude Code reporta e o que o usuário pode fazer a respeito. */
-const ERROR_HELP: Record<string, string> = {
-  authentication_failed:
-    'O Claude Code não está autenticado nesta máquina. Rode "claude auth login" num terminal e envie a mensagem de novo.',
-  billing_error: 'O Claude Code reportou um problema de cobrança na sua conta.',
-  overloaded: 'O serviço do Claude está sobrecarregado. Tente de novo em instantes.'
-}
-
 /**
  * Um Claude Code antigo demais para receber os MCPs pela entrada do processo (ver
  * mcpServersDelivery) falha com uma explicação para programadores, em inglês.
@@ -154,7 +147,7 @@ function failureText(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err)
   return TOO_OLD.test(text)
     ? 'O Claude Code deste computador é antigo demais para usar os seus MCPs com segurança. Atualize o The Tree.'
-    : text
+    : agentErrorText('claude', { text })
 }
 
 const PATH_FIELDS = new Set(['file_path', 'path', 'notebook_path'])
@@ -258,13 +251,18 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
       if (message.error === 'rate_limit' && !session.interrupted) {
         const resetsAt = session.limitResetsAt ?? knownReset('claude')
         limitReached('claude', resetsAt)
-        session.limitShown = true
+        session.failureShown = true
         emit({ type: 'error', sessionId, message: limitText('claude', resetsAt, Date.now()) })
       } else if (message.error && !session.interrupted) {
+        session.failureShown = true
+        // O código às vezes é só "unknown"; o motivo de verdade vem escrito como resposta.
+        const text = message.message.content
+          .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+          .join('\n')
         emit({
           type: 'error',
           sessionId,
-          message: ERROR_HELP[message.error] ?? `O Claude Code reportou um erro: ${message.error}`
+          message: agentErrorText('claude', { code: message.error, text })
         })
       }
       break
@@ -272,12 +270,17 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
     case 'result': {
       if (session.interrupted) {
         emit({ type: 'note', sessionId, message: 'Resposta interrompida.' })
-      } else if (message.subtype !== 'success' && !session.limitShown) {
-        const reason = message.errors.join('; ') || message.subtype
-        emit({ type: 'error', sessionId, message: `O turno terminou com erro: ${reason}` })
+      } else if (message.subtype !== 'success' && !session.failureShown) {
+        // As linhas entre colchetes são diagnóstico do próprio Claude Code.
+        const text = message.errors.filter((line) => !line.startsWith('[')).join('; ')
+        emit({
+          type: 'error',
+          sessionId,
+          message: agentErrorText('claude', { code: message.subtype, text })
+        })
       }
       session.interrupted = false
-      session.limitShown = false
+      session.failureShown = false
       emit({ type: 'status', sessionId, status: 'idle' })
       break
     }
@@ -293,7 +296,7 @@ async function consume(sessionId: string, session: Live): Promise<void> {
     }
     // O processo terminou sem ninguém pedir: avisa, senão a conversa fica muda.
     if (!session.stopped && session.started) {
-      session.emit({ type: 'error', sessionId, message: 'O Claude Code encerrou a sessão.' })
+      session.emit({ type: 'error', sessionId, message: agentErrorText('claude', { text: 'process exited' }) })
       session.emit({ type: 'status', sessionId, status: 'error' })
     }
   } catch (err) {
@@ -304,7 +307,7 @@ async function consume(sessionId: string, session: Live): Promise<void> {
     session.emit({ type: 'error', sessionId, message: text })
     session.emit({ type: 'status', sessionId, status: 'error' })
   } finally {
-    session.setReady(new Error('O Claude Code encerrou antes de receber a mensagem.'))
+    session.setReady(new Error('O programa do Claude fechou antes de receber a mensagem. Envie de novo.'))
     // Não iniciou: a sessão fica até o envio, que mostra o motivo (`ready`).
     if (session.started || session.stopped) live.delete(sessionId)
   }
@@ -456,7 +459,7 @@ export const claudeAdapter: AgentAdapter = {
       ready,
       started: false,
       limitResetsAt: null,
-      limitShown: false,
+      failureShown: false,
       setReady,
       queue,
       pending,
