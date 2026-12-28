@@ -321,6 +321,12 @@ cadastrados".
   - Tamanho: até 10 agentes, 9.000 caracteres cada e 48.000 no total (uns 23 mil tokens; com 5
     agentes de resumo comum, uns 12 mil). O que não cabe vira aviso para ler com `agent_messages` ou
     `agent_summary`, e quem passou dos 10 vai só pelo nome.
+  - **Só o que mudou** (v1.8, `summary-diff.ts`): dos resumos que o CEO já recebeu vão as linhas que
+    entraram e saíram, embaixo do título da seção; inteiro só na primeira vez ou quando a diferença
+    ficaria maior. Quem não disse nada novo cabe numa linha ("Sem novidade: "Ana" (desde ...)"), com o
+    aviso de que o resumo foi atualizado depois, se foi. Ninguém disse nada: não há relato. Com 6 agentes de
+    resumo de 3.400 caracteres: 1 mudou, de 4.800 para 1.900 caracteres; os 6 mudaram, de 27.100 para
+    7.600. O CEO que perdeu o começo da memória lê o inteiro com `agent_summary`.
   - Só conta como visto depois de entregue ao CEO (`briefed`, no arquivo de conversas). Trocar de CEO
     zera: o novo recebe o estado de todos na primeira mensagem.
   - Não gera resumo novo (gastaria limite). Se falhar, a mensagem do dono segue sem o relato, com uma

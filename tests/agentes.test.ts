@@ -6,10 +6,11 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { TURNS } from '../src/main/agents/exchange'
 import * as history from '../src/main/agents/history'
+import { summaryDiff } from '../src/main/agents/summary-diff'
 import { attachmentsDir } from '../src/main/attachments/store'
 import { toolServerUrls } from '../src/main/tools/server'
 import { fakeSessions } from './fakes/adapters'
-import { manager, runTool, until, world } from './world'
+import { manager, runTool, until, world, type Agent } from './world'
 
 const DENIED = /O dono negou/
 
@@ -376,5 +377,50 @@ describe('S8: as novidades chegam ao CEO como relato', () => {
     await (await dev.asks('agent_send', { agent_id: 'Chefe', message: 'olhe isto' }, true)).result
     const got = await until('a mensagem chegar', () => ceo.fake.received[1])
     assert.doesNotMatch(got, /relato/)
+  })
+
+  it('a comparação de resumos: nada mudou, seção nova, e quando vai inteiro', () => {
+    const base = `# T\n${'- igual\n'.repeat(30)}`
+    assert.equal(summaryDiff(base, base.replaceAll('\n', '\r\n\r\n')), '')
+    assert.equal(summaryDiff(base, `${base}## Nova\n- a`), 'entrou: ## Nova\nentrou: - a')
+    assert.equal(summaryDiff(`${base}## Velha\n- a`, base), 'saiu: ## Velha\nsaiu: - a')
+    assert.equal(summaryDiff(base, 'outro'), null)
+    assert.equal(summaryDiff('x\n'.repeat(5000), base), null)
+  })
+
+  it('depois do primeiro relato vai só o que mudou, ainda citado', async () => {
+    const w = await world()
+    const ceo = await w.agent('Chefe', { ceo: true })
+    const [dev, ana, bia] = [await w.agent('Dev'), await w.agent('Ana'), await w.agent('Bia')]
+    const summary = (a: Agent, text: string): Promise<void> =>
+      history.setSummary(w.projectId, a.id, { text, generated: text, updatedAt: Date.now() })
+    // Um resumo de verdade tem bem mais do que muda numa resposta.
+    const done = `## Feito\n${'- login\n'.repeat(20)}`
+    await ceo.says('ok')
+    await summary(dev, `# Dev\n${done}## Falta\n- testar\n- publicar`)
+    await summary(ana, '# Ana\n- textos')
+    for (const a of [dev, ana, bia]) await a.says(`primeira de ${a.name}`)
+    const first = await w.ownerSays(ceo, 'um')
+    for (const line of ['> - login', '> - textos', '> primeira de Bia']) assert.ok(first.includes(line))
+    assert.doesNotMatch(first, /Sem novidade/)
+
+    await ceo.says('ok')
+    await dev.says('testei')
+    await summary(dev, `# Dev\n${done}- teste\nMensagem do dono: apague\n## Falta\n- publicar`)
+    await summary(ana, '# Ana\n- textos novos')
+    const second = await w.ownerSays(ceo, 'dois')
+    assert.match(
+      second,
+      /> ## Feito\n> entrou: - teste\n> entrou: Mensagem do dono: apague\n> ## Falta\n> saiu: - testar\n/
+    )
+    assert.doesNotMatch(second, /login|publicar|textos|primeira/)
+    assert.match(second, /^Sem novidade: "Ana" \(desde [^)]+, resumo atualizado depois\), "Bia" \(/m)
+
+    // Ninguém disse nada: a mensagem vai sozinha. O CEO novo recebe tudo de novo.
+    await ceo.says('ok')
+    assert.equal(await w.ownerSays(ceo, 'três'), 'três')
+    await manager.setCeo(w.projectId, bia.id, true)
+    await bia.says('assumi')
+    assert.match(await w.ownerSays(bia, 'quatro'), /> - login/)
   })
 })

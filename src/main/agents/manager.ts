@@ -1169,7 +1169,7 @@ export class AgentManager {
     const entries = newsEntries(news)
     history.update(projectId, conversationId, (c) => ({
       ...c,
-      briefed: { at: news.at, seen: news.seen },
+      briefed: { at: news.at, seen: news.seen, told: news.told },
       items: c.items.map((item) =>
         item.kind === 'user' && item.id === messageId && entries.length > 0
           ? { ...item, news: entries }

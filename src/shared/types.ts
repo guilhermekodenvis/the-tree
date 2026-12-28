@@ -480,9 +480,10 @@ export interface ConversationRecord {
   answeredAt?: number
   /**
    * Só no CEO: quando foi o último relato das outras conversas e até onde ele contava cada
-   * uma (ver agents/news.ts). Ausente = nunca recebeu um desde que foi marcado.
+   * uma (ver agents/news.ts). Ausente = nunca recebeu um desde que foi marcado. `told` é o
+   * resumo de cada uma como ele o recebeu (ausente em relatos de antes da 0.1.8).
    */
-  briefed?: { at: number; seen: Record<string, string> }
+  briefed?: { at: number; seen: Record<string, string>; told?: Record<string, string> }
   /** Mensagens em espera (ver ConversationLive.waiting). */
   waiting?: WaitingMessage[]
   /** Modelo e esforço escolhidos. Ausente em conversas antigas = padrão do agente. */
