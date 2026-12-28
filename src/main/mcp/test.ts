@@ -12,18 +12,11 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { McpTestResult } from '../../shared/mcp'
 import { LOCAL_START_TIMEOUT_MS, commandNotFound, findCommand } from './command'
+import { redact } from './redact'
 import type { ResolvedMcp } from './store'
 
 /** Um remoto responde em segundos ou não responde (o local espera mais: ver command.ts). */
 const REMOTE_TIMEOUT_MS = 30_000
-
-/** Tira dos textos de erro qualquer valor secreto (um servidor pode repetir o que recebeu). */
-function redact(message: string, server: ResolvedMcp): string {
-  const secrets = Object.values(server.kind === 'local' ? server.env : server.headers)
-    .filter((v) => v.length >= 4)
-    .sort((a, b) => b.length - a.length)
-  return secrets.reduce((text, secret) => text.split(secret).join('•••'), message)
-}
 
 function friendly(err: unknown, server: ResolvedMcp, stderr: string): string {
   const code = (err as { code?: unknown })?.code
@@ -106,7 +99,7 @@ export async function testMcp(server: ResolvedMcp): Promise<McpTestResult> {
       err instanceof Error && err.message.startsWith('O MCP não respondeu')
         ? err.message
         : friendly(err, server, stderr)
-    throw new Error(redact(message, server))
+    throw new Error(redact(message, [server]))
   } finally {
     clearTimeout(timer)
     await client.close().catch(() => undefined)

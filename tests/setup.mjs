@@ -18,6 +18,7 @@ const REPLACED = {
   electron: fake('electron'),
   './claude': fake('adapters'),
   './codex': fake('adapters'),
+  './codex-rpc': fake('codex-rpc'),
   // Leria o uso da conta de verdade do dono a cada resposta.
   '../usage/service': fake('usage')
 }
@@ -25,8 +26,9 @@ const REPLACED = {
 registerHooks({
   resolve(specifier, context, next) {
     // Só o manager recebe os agentes de mentira: quem testa claude.ts ou codex.ts lê o de verdade.
-    const byManager = context.parentURL?.endsWith('/agents/manager.ts')
-    if (specifier === 'electron' || (byManager && REPLACED[specifier])) {
+    const by = context.parentURL?.split('/').at(-1)
+    const forced = specifier === './codex-rpc' ? by === 'codex.ts' : by === 'manager.ts'
+    if (specifier === 'electron' || (forced && REPLACED[specifier])) {
       return { url: REPLACED[specifier], shortCircuit: true }
     }
     if (specifier.startsWith('.') && context.parentURL?.startsWith('file:')) {

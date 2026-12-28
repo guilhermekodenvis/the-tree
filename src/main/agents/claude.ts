@@ -27,6 +27,7 @@ import { claudeExecutable } from './engines'
 import { limitText } from '../../shared/usage'
 import { knownReset, limitReached } from '../usage/state'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
+import { redact, redacting } from '../mcp/redact'
 import { OWNER_WAIT_MS, TOOL_SERVER_NAME } from '../tools/server'
 
 type Emit = (event: AgentEvent) => void
@@ -323,7 +324,8 @@ export function openClaudeQuery(): Query | null {
 export const claudeAdapter: AgentAdapter = {
   id: 'claude',
 
-  async start(sessionId, cwd, emit, resumeId, settings, agentTools, isOwnAttachment) {
+  async start(sessionId, cwd, rawEmit, resumeId, settings, agentTools, isOwnAttachment) {
+    const emit = redacting(rawEmit, agentTools.mcp)
     // O SDK é um módulo ESM; o import dinâmico funciona a partir do processo principal.
     const { query } = await import('@anthropic-ai/claude-agent-sdk')
 
@@ -444,7 +446,8 @@ export const claudeAdapter: AgentAdapter = {
 
     let setReady: Live['setReady'] = () => undefined
     const ready = new Promise<void>((resolve, reject) => {
-      setReady = (error) => (error ? reject(error) : resolve())
+      setReady = (error) =>
+        error ? reject(new Error(redact(error.message, agentTools.mcp))) : resolve()
     })
     // Sem ninguém enviando na hora, a falha não pode virar erro solto do processo.
     ready.catch(() => undefined)

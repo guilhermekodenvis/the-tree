@@ -759,6 +759,9 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   SSE). Roda na pasta do usuário: na pasta do app (que tem package.json) o npx travou
   por minutos. Limite de 90 s para local (só o npx leva 25–35 s para conferir o pacote)
   e 30 s para remoto. Erros viram instrução e passam por `redact` (tira segredos).
+- **Erro de MCP numa conversa** passa pelo mesmo filtro (`mcp/redact.ts`), nas duas IAs: aviso de MCP que
+  não iniciou, erro da resposta, falha ao enviar e ao abrir. Sai o valor como veio, escapado e sem o
+  "Bearer" da frente. Porquê: o Codex repete o erro do servidor, que pode repetir a chave.
 - **Windows / npx**: o Claude Code, o Codex e o cliente oficial (cross-spawn) iniciam
   `npx`, `uvx` etc. sozinhos (conferido), então o comando vai como cadastrado, sem
   `cmd /c`.

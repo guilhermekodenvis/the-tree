@@ -20,6 +20,7 @@ import { limitText } from '../../shared/usage'
 import { readCodexUsage, type CodexRequest } from '../usage/codex'
 import { knownReset, limitReached, setUsage } from '../usage/state'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
+import { redact, redacting } from '../mcp/redact'
 
 type Emit = (event: AgentEvent) => void
 
@@ -50,6 +51,8 @@ interface Live {
   /** Aviso de limite a caminho (lê a conta antes): o fim da resposta espera por ele. */
   limitNotice: Promise<void> | null
   stopped: boolean
+  /** Tira de um texto de erro os segredos dos MCPs desta sessão. */
+  clean(text: string): string
   /** Modelo e esforço, enviados em cada turno (o Codex aceita trocar a cada mensagem). */
   settings: AgentSettings
 }
@@ -483,7 +486,10 @@ export function openCodexRequest(): CodexRequest | null {
 export const codexAdapter: AgentAdapter = {
   id: 'codex',
 
-  async start(sessionId, cwd, emit, resumeId, settings, agentTools) {
+  async start(sessionId, cwd, rawEmit, resumeId, settings, agentTools) {
+    // O Codex repete o erro do MCP como veio, às vezes com a chave dentro.
+    const emit = redacting(rawEmit, agentTools.mcp)
+    const clean = (text: string): string => redact(text, agentTools.mcp)
     // A sessão só existe depois do aperto de mão; avisos que chegarem antes esperam na fila.
     let session: Live | null = null
     const early: (() => void)[] = []
@@ -555,6 +561,7 @@ export const codexAdapter: AgentAdapter = {
         turnFailedShown: false,
         limitNotice: null,
         stopped: false,
+        clean,
         settings,
         mcpTitles: new Map(agentTools.mcp.map((m) => [m.name, m.title]))
       }
@@ -579,14 +586,14 @@ export const codexAdapter: AgentAdapter = {
     } catch (err) {
       rpc.close()
       const text = err instanceof Error ? err.message : String(err)
-      throw new Error(`Não foi possível iniciar o ChatGPT (Codex): ${text}`)
+      throw new Error(clean(`Não foi possível iniciar o ChatGPT (Codex): ${text}`))
     }
   },
 
   async send(sessionId, message, images: ImageInput[] = []) {
     const session = sessionOf(sessionId)
     session.emit({ type: 'status', sessionId, status: 'running' })
-    const result = await session.rpc.request<{ turn: { id: string } }>('turn/start', {
+    const turn = session.rpc.request<{ turn: { id: string } }>('turn/start', {
       threadId: session.threadId,
       // Imagens vão pelo caminho da cópia guardada; o Codex lê o arquivo.
       input: [
@@ -595,6 +602,9 @@ export const codexAdapter: AgentAdapter = {
       ],
       ...(session.settings.model ? { model: session.settings.model } : {}),
       ...(session.settings.effort ? { effort: session.settings.effort } : {})
+    })
+    const result = await turn.catch((err: Error) => {
+      throw new Error(session.clean(err.message))
     })
     session.turnId = result.turn.id
   },
