@@ -3,6 +3,7 @@
 // numa janela por cima; enquanto isso, a do lado só mostra.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
+import { fastInsert } from '../../lib/fastInsert'
 import { FloatingMenu } from '../ui/FloatingMenu'
 import { Button, IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
@@ -242,6 +243,7 @@ function SummaryPanel({
 
         {whole && !readOnly ? (
           <textarea
+            ref={fastInsert}
             className="field conv-summary__editor text-mono"
             aria-label="Texto inteiro do resumo"
             placeholder="Escreva aqui o que quiser manter no resumo (aceita Markdown)."
