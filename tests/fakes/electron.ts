@@ -1,0 +1,24 @@
+// O Electron que os testes veem: a pasta de dados é temporária e o resto não faz nada.
+const nothing = (): undefined => undefined
+export const app = {
+  isPackaged: false,
+  getPath: (): string => process.env.THE_TREE_TEST_DATA ?? '',
+  getAppPath: () => process.cwd(),
+  getName: () => 'the-tree-npm-test',
+  getVersion: () => '0.0.0',
+  on: nothing
+}
+export const powerMonitor = { on: nothing }
+export const shell = { openExternal: nothing, openPath: nothing }
+export const nativeTheme = { shouldUseDarkColors: false }
+export const net = { fetch: nothing }
+export const protocol = { handle: nothing, registerSchemesAsPrivileged: nothing }
+export const session = { fromPartition: nothing }
+export const safeStorage = { isEncryptionAvailable: () => false }
+export class BrowserWindow {
+  static getAllWindows = (): BrowserWindow[] => []
+  static getFocusedWindow = (): null => null
+}
+export class Notification {
+  static isSupported = (): boolean => false
+}

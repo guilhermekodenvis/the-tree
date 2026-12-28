@@ -1,0 +1,42 @@
+// Prepara o executor de testes do próprio Node (`npm test`), sem pacote a mais: ele já lê
+// TypeScript, e só faltam três coisas, que ficam aqui.
+// - Os imports do app não têm extensão (quem resolve é o Vite): completa com .ts.
+// - `electron` só existe dentro do app: entra um de mentira, com uma pasta de dados temporária.
+// - Os agentes de verdade gastariam o limite de uso: entram os de mentira (fakes/adapters.ts).
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const data = mkdtempSync(join(tmpdir(), 'the-tree-npm-test-'))
+process.env.THE_TREE_TEST_DATA = data
+process.on('exit', () => rmSync(data, { recursive: true, force: true }))
+
+const fake = (name) => new URL(`./fakes/${name}.ts`, import.meta.url).href
+const REPLACED = {
+  electron: fake('electron'),
+  './claude': fake('adapters'),
+  './codex': fake('adapters'),
+  // Leria o uso da conta de verdade do dono a cada resposta.
+  '../usage/service': fake('usage')
+}
+
+registerHooks({
+  resolve(specifier, context, next) {
+    // Só o manager recebe os agentes de mentira: quem testa claude.ts ou codex.ts lê o de verdade.
+    const byManager = context.parentURL?.endsWith('/agents/manager.ts')
+    if (specifier === 'electron' || (byManager && REPLACED[specifier])) {
+      return { url: REPLACED[specifier], shortCircuit: true }
+    }
+    if (specifier.startsWith('.') && context.parentURL?.startsWith('file:')) {
+      const base = fileURLToPath(new URL(specifier, context.parentURL))
+      for (const end of ['.ts', '/index.ts']) {
+        if (existsSync(base + end)) {
+          return { ...next(pathToFileURL(base + end).href, context), format: 'module-typescript' }
+        }
+      }
+    }
+    return next(specifier, context)
+  }
+})

@@ -1,7 +1,22 @@
 # Como testar o The Tree
 
-Não há testes automatizados. Toda funcionalidade é verificada no app rodando, nos
-temas claro e escuro, antes do commit.
+São dois passos antes de cada commit: `npm run typecheck` e `npm test` passando, e a
+funcionalidade verificada no app rodando, nos temas claro e escuro.
+
+## Testes automáticos
+
+`npm test` roda tudo em segundos, com o executor do próprio Node (nenhum pacote a mais).
+
+- Ficam em `tests/*.test.ts`. `tests/setup.mjs` troca só o que não existe fora do app: o Electron,
+  os dois agentes e o medidor de uso (`tests/fakes`). O resto é o código de verdade, com os dados
+  numa pasta temporária que some no fim. Nada gasta limite nem toca nos dados do dono.
+- `tests/world.ts` monta um projeto com agentes de mentira: `call` chama uma ferramenta como o agente
+  faria, `asks` faz o dono responder ao cartão, `ownerSays` é o dono escrevendo.
+- Cobrem as regras S1 a S14 (ler, enviar, criar, mudar, apagar, limite de 10, citação, automações), a
+  fila de mensagens, a estimativa de tempo, o medidor e a leitura e edição do resumo.
+- Mudou ou criou uma regra de segurança? O teste dela vai no mesmo commit. Confira que ele acusa:
+  desfaça a regra no código por um instante e veja o teste falhar.
+- Um módulo que o Node não abre (tela, `.tsx`) não se testa aqui: separe a conta numa função pura.
 
 ## Antes de abrir
 

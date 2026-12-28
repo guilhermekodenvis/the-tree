@@ -193,8 +193,8 @@ conseguimos ler).
   final. Não há `.prettierrc`: se usar prettier, passe
   `--single-quote --no-semi --print-width 100 --trailing-comma none`, senão ele
   reformata o arquivo inteiro.
-- Validação: `npm run typecheck` (tsc). Não há testes automatizados; a verificação é
-  no app rodando (veja `references/testes.md`).
+- Validação: `npm run typecheck` (tsc), `npm test` (regras de segurança e contas, em
+  segundos) e a verificação no app rodando (veja `references/testes.md`).
 
 ## Segredos e limites que não mudam
 
