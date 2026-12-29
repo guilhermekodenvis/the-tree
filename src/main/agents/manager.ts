@@ -84,12 +84,12 @@ import {
 } from './news'
 import type { ProjectNews } from '../../shared/news'
 import * as drafts from './drafts'
+import { withFixed, type FixedSkill, type Given } from './fixed'
 import * as history from './history'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
 import { toolsFor } from '../tools/agent-tools'
 import { releaseCaller } from '../tools/server'
-import { withSkills } from '../skills/prompt'
 import * as skillStore from '../skills/store'
 import { attachmentExists, cleanAttachments, isAttachment } from '../attachments/store'
 
@@ -185,13 +185,6 @@ function summary(projectId: string, record: ConversationRecord): Conversation {
   }
 }
 
-/** Instruções fixas da conversa, no fim de toda mensagem. */
-function withInstructions(message: string, instructions: string): string {
-  const clean = instructions.trim()
-  if (!clean) return message
-  return `${message}\n\nInstruções fixas desta conversa (valem para toda mensagem):\n${clean}`
-}
-
 /** Conversa como outro agente a lê: o resumo primeiro, as mensagens sob pedido. */
 export interface ConversationReading {
   items: ChatItem[]
@@ -208,6 +201,8 @@ export interface ConversationReading {
 
 export class AgentManager {
   private sessions = new Map<string, AgentSession>()
+  /** Fixas que cada sessão já recebeu inteiras (S27). Fora daqui = manda de novo. */
+  private given = new Map<string, Given>()
   /** Sessões em que você clicou em Parar: o fim delas não é novidade. */
   private interrupted = new Set<string>()
   /** Pedidos do app que só o dono responde, pelo id do pedido (ver askOwner). */
@@ -776,6 +771,14 @@ export class AgentManager {
         ? { ...raw, detail: withAgentName(raw.detail, (v) => history.nameOf(session.projectId, v)) }
         : raw
     if (event.type === 'status' && event.status !== 'waiting') this.askedIdle.delete(session.id)
+    // Compactada, com erro ou caída: não dá para garantir que as fixas continuam lá (S27).
+    if (
+      event.type === 'compacted' ||
+      event.type === 'error' ||
+      (event.type === 'status' && event.status === 'error')
+    ) {
+      this.given.delete(session.id)
+    }
     const wasBusy = session.status === 'running' || session.status === 'waiting'
     history.update(session.projectId, session.conversationId, (current) =>
       event.type === 'resume-id'
@@ -1278,14 +1281,15 @@ export class AgentManager {
     }
     const skillIds = item.unsent.skills.map((s) => s.id)
     const skills = await skillStore.contents(projectId, skillIds)
-    // Skills fixas da conversa vão em toda mensagem. Uma fixa que sumiu do disco não
+    // As fixas valem em toda mensagem (ver fixed.ts). Uma fixa que sumiu do disco não
     // impede o envio (você não escolheu ela agora): fica de fora, com um aviso.
     const preset = presetOf(record)
-    const fixed = []
+    const fixed: FixedSkill[] = []
     let missing = 0
     for (const id of preset.skills.filter((id) => !skillIds.includes(id))) {
       try {
-        fixed.push(...(await skillStore.contents(projectId, [id])))
+        const [content] = await skillStore.contents(projectId, [id])
+        fixed.push({ ...content, id })
       } catch {
         missing++
       }
@@ -1293,7 +1297,14 @@ export class AgentManager {
     const images = attachments
       .filter((a) => a.kind === 'image')
       .map((a) => ({ path: a.path, mime: a.mime }))
-    const text = withInstructions(withSkills(withAuthor(item.text, item.from), [...skills, ...fixed]), preset.instructions)
+    const { text, given, ever } = withFixed(
+      withAuthor(item.text, item.from),
+      skills,
+      { instructions: preset.instructions, skills: fixed },
+      this.given.get(session.id),
+      record.fixedSent,
+      preset.skills
+    )
     // Por último: o relato conta o que há de novo na hora em que a mensagem sai.
     const { report, news, failed } = await this.briefing(projectId, conversationId, item.from)
     if (this.halted.has(conversationId)) {
@@ -1302,11 +1313,19 @@ export class AgentManager {
     timingDelivering(conversationId, session.id)
     try {
       const message = withNews(report, withAttachments(text, attachments))
+      // Antes de enviar: se a conversa for compactada durante a resposta, a marca cai. Junto da
+      // mensagem de outro agente as fixas vão, mas não contam: na do dono, vão inteiras.
+      if (!item.from) this.given.set(session.id, given)
       await adapters[session.agent].send(session.id, message, images)
     } catch (err) {
+      this.given.delete(session.id)
       // O agente não recebeu: a próxima mensagem inicia outro, que retoma a conversa.
       this.emit(session, { type: 'status', sessionId: session.id, status: 'error' })
       throw err
+    }
+    const nothing = !record.fixedSent && !ever.instructions && Object.keys(ever.skills).length === 0
+    if (!nothing && (!item.from || !record.fixedSent)) {
+      history.update(projectId, conversationId, (c) => ({ ...c, fixedSent: ever }))
     }
     if (news) this.briefed(projectId, conversationId, messageId, news)
     if (failed) {
@@ -1381,6 +1400,7 @@ export class AgentManager {
       this.interrupted.add(sessionId)
     }
     this.cancelAsks(sessionId)
+    this.given.delete(sessionId)
     await adapters[session.agent].interrupt(sessionId)
   }
 
@@ -1421,6 +1441,7 @@ export class AgentManager {
     if (!session) return
     this.cancelAsks(sessionId)
     this.sessions.delete(sessionId)
+    this.given.delete(sessionId)
     this.interrupted.delete(sessionId)
     this.askedIdle.delete(sessionId)
     setWorking(sessionId, false)

@@ -319,9 +319,9 @@ export interface Conversation {
  * para toda mensagem enviada nela.
  */
 export interface ConversationPreset {
-  /** Skills que vão junto de toda mensagem (ids), além das escolhidas com "/". */
+  /** Skills que valem em toda a conversa (ids), além das escolhidas com "/". */
   skills: string[]
-  /** Instruções que vão junto de toda mensagem (ex.: "responda sempre em tópicos"). */
+  /** Instruções que valem em toda a conversa (ex.: "responda sempre em tópicos"). */
   instructions: string
   /** Atualizar o "Resumo em tempo real" sozinho depois de cada resposta. */
   autoSummary: boolean
@@ -625,6 +625,8 @@ export interface ConversationRecord {
    * resumo de cada uma como ele o recebeu (ausente em relatos de antes da 0.1.8).
    */
   briefed?: { at: number; seen: Record<string, string>; told?: Record<string, string> }
+  /** Instruções e skills fixas que o agente já recebeu (id e nome): ver agents/fixed.ts. */
+  fixedSent?: { instructions: boolean; skills: Record<string, string> }
   /** Mensagens em espera (ver ConversationLive.waiting). */
   waiting?: WaitingMessage[]
   /** Modelo e esforço escolhidos. Ausente em conversas antigas = padrão do agente. */

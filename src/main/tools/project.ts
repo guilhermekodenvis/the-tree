@@ -478,12 +478,12 @@ const AGENT_FIELDS = {
   },
   instructions: {
     type: 'string',
-    description: 'Instruções fixas, enviadas no fim de toda mensagem da conversa ("" apaga).'
+    description: 'Instruções fixas, que valem em toda a conversa ("" apaga).'
   },
   skills: {
     type: 'array',
     items: { type: 'string' },
-    description: 'Skills fixas (ids ou nomes, veja skills_list), usadas em toda mensagem. [] tira todas.'
+    description: 'Skills fixas (ids ou nomes, veja skills_list), que valem em toda a conversa. [] tira todas.'
   },
   auto_summary: {
     type: 'boolean',

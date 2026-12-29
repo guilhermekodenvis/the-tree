@@ -3,7 +3,7 @@
 //   não começando do zero) e a tela o desenha como um painel de blocos (summary/). Um
 //   clique edita; a próxima atualização mantém as suas mudanças.
 //   Nos projetos, "Projeto" mostra ali mesmo o resumo do CEO, que é o geral de tudo.
-// - "Configurações": ajustes fixos da conversa (skills que vão em toda mensagem,
+// - "Configurações": ajustes fixos da conversa (skills que valem em toda a conversa,
 //   instruções fixas, resumo automático) e, nos projetos, a marca de CEO.
 import { useEffect, useRef, useState } from 'react'
 import { SITE_LEVELS, type WebSite } from '../../../shared/automation'
@@ -268,7 +268,8 @@ function SettingsTab({ conversationId, preset, onPresetChange, loadSkills, ceo, 
       <section className="conv-settings__section">
         <h3 className="settings-section__title">Skills fixas</h3>
         <p className="text-caption">
-          Vão junto de toda mensagem desta conversa, sem precisar escolher com &quot;/&quot;.
+          Valem em toda a conversa, sem precisar escolher com &quot;/&quot;. Vão no começo e de novo
+          sempre que mudarem.
         </p>
         {chosen.length > 0 && (
           <ul className="conv-settings__skills">
@@ -320,7 +321,8 @@ function SettingsTab({ conversationId, preset, onPresetChange, loadSkills, ceo, 
       <section className="conv-settings__section">
         <h3 className="settings-section__title">Instruções fixas</h3>
         <p className="text-caption">
-          Texto que vai no fim de toda mensagem (ex.: &quot;responda em tópicos curtos&quot;).
+          Texto que vale em toda a conversa (ex.: &quot;responda em tópicos curtos&quot;). Vai no
+          começo e de novo sempre que mudar.
         </p>
         <textarea
           className="field conv-settings__instructions"

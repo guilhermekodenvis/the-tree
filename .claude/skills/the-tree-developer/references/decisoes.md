@@ -424,10 +424,17 @@ cadastrados".
   real" e "Configurações". Fecha no X e reabre pelo ícone no cabeçalho; aberto/fechado
   fica em `localStorage` (`the-tree:chat-panel`). O leitor de .md ocupa o lugar dele
   enquanto aberto.
-- **Ajustes fixos** (`ConversationRecord.preset`): skills fixas (vão em 100% das
-  mensagens, além das do "/"; fixa que sumiu do disco fica de fora com aviso, sem
-  impedir o envio; não aparecem nas bolhas), instruções fixas (no fim de toda mensagem)
-  e resumo automático (liga/desliga).
+- **Ajustes fixos** (`ConversationRecord.preset`): skills fixas (valem em toda a
+  conversa, além das do "/"; fixa que sumiu do disco fica de fora com aviso, sem impedir o envio; não aparecem nas
+  bolhas), instruções fixas e resumo automático (liga/desliga).
+- **Fixas uma vez por sessão (S27, v1.8, `agents/fixed.ts`)**: o texto inteiro vai no começo da sessão e de novo quando
+  muda, quando a sessão reinicia, quando a conversa é compactada, dá erro ou é parada. Nas outras mensagens vai uma
+  linha de lembrete. 10 mensagens com uma skill fixa de 16 mil caracteres: de 160.600 para 17.104 caracteres.
+  - Só conta como enviado o que o app mandou numa mensagem do dono. Com a de outro agente as fixas vão, mas não
+    contam; o texto dela e o relato ao CEO nunca são olhados para isso.
+  - Tirou uma fixa: a próxima mensagem diz que ela não vale mais (`fixedSent` no registro lembra o que já foi).
+  - Limite honesto: se a IA compactar no meio de uma resposta cuja mensagem levava só o lembrete, essa resposta
+    segue com o que o resumo dela guardou; a seguinte já leva tudo.
 - **Resumo em tempo real** (`agents/summary.ts`): depois de cada resposta (status idle,
   1,5 s de espera), o Claude Sonnet mais novo (apelido `sonnet`) com **esforço médio**
   (v1.7, escolha do dono) reescreve o resumo numa chamada separada, de até 5 minutos:
