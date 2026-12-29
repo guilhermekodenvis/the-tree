@@ -56,9 +56,7 @@
   gap: var(--space-2);
   height: var(--size-control);
   padding: 0 var(--space-3);
-  /* Contorno visível em todos os lados: com um mais fraco, o botão claro sobre o
-     fundo claro parecia mais baixo que o de destaque, mesmo tendo a mesma altura. */
-  border: 1px solid var(--color-stroke-strong);
+  border: 1px solid var(--color-stroke);
   border-radius: var(--radius-control);
   background: var(--color-control);
   color: var(--color-text-primary);
@@ -128,7 +126,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-stroke);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-surface);
   background: var(--color-bg-card);
   box-shadow: var(--shadow-card);
 }
@@ -152,7 +150,7 @@
 .dot {
   width: 10px;
   height: 10px;
-  border-radius: var(--radius-pill);
+  border-radius: calc(var(--radius-small) / 2);
   flex-shrink: 0;
   background: var(--color-text-tertiary);
 }
@@ -234,7 +232,7 @@
 
 .tree-item--selected {
   background: var(--color-subtle-hover);
-  box-shadow: inset 3px 0 0 var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .tree-item .icon {
@@ -283,10 +281,9 @@
 .field {
   width: 100%;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-stroke);
-  border-bottom-color: var(--color-stroke-strong);
+  border: 1px solid var(--color-stroke-strong);
   border-radius: var(--radius-control);
-  background: var(--color-control);
+  background: var(--color-bg-card);
   color: var(--color-text-primary);
   font: inherit;
   resize: none;
@@ -297,11 +294,10 @@
   color: var(--color-text-tertiary);
 }
 
-/* Foco no estilo do Windows 11: linha de destaque na base do campo. */
 .field:focus-visible {
   outline: none;
-  border-bottom-color: var(--color-accent);
-  box-shadow: 0 1px 0 var(--color-accent);
+  border-color: var(--color-accent-text);
+  box-shadow: 0 0 0 1px var(--color-accent-text);
 }
 
 .field:disabled {
@@ -314,6 +310,9 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
+  background: var(--color-bg-layer);
 }
 
 .chat__header {
@@ -321,7 +320,7 @@
   align-items: center;
   gap: var(--space-3);
   flex-shrink: 0;
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--color-stroke);
 }
 
@@ -430,7 +429,7 @@
 
 .switch[aria-checked='true'] .switch__thumb {
   left: 22px;
-  background: var(--color-on-accent);
+  background: var(--color-bg-card);
 }
 
 /* Pedido aprovado sozinho pelo bypass: uma linha discreta, sem cartão. */
@@ -444,7 +443,7 @@
   gap: var(--space-3);
   flex: 1;
   min-height: 0;
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-4) var(--space-5);
   overflow-y: auto;
 }
 
@@ -455,8 +454,12 @@
   align-items: flex-end;
   gap: var(--space-2);
   flex-shrink: 0;
-  padding: var(--space-3) var(--space-6) var(--space-4);
-  border-top: 1px solid var(--color-stroke);
+  padding: var(--space-2);
+  margin: 0 var(--space-3) var(--space-3);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-card);
+  box-shadow: var(--shadow-card);
 }
 
 /* Cresce com o texto, até a altura ajustada pelo dono. Sempre sobra tela para a conversa. */
@@ -464,6 +467,17 @@
   field-sizing: content;
   min-height: var(--size-composer-min);
   max-height: 50vh;
+  border-color: transparent;
+  background: transparent;
+}
+
+.chat__field:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.chat__composer:focus-within {
+  border-color: var(--color-accent-text);
 }
 
 /* Divisória que se arrasta. Só aparece com o mouse ou o foco nela. */
@@ -478,7 +492,7 @@
   position: absolute;
   inset: 0;
   margin: auto;
-  background: var(--color-accent);
+  background: var(--color-accent-text);
   opacity: 0;
   transition: opacity var(--motion-fast) var(--motion-ease);
 }
@@ -508,7 +522,7 @@
 .resize-handle--left {
   top: 0;
   bottom: 0;
-  left: calc(var(--size-resize-handle) / -2);
+  left: calc((var(--space-gap) + var(--size-resize-handle)) / -2);
   width: var(--size-resize-handle);
   cursor: ew-resize;
 }
@@ -557,7 +571,7 @@
   flex-direction: column;
   flex-shrink: 0;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--color-stroke);
 }
 
@@ -634,7 +648,7 @@
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-stroke-strong);
-  border-left: 3px solid var(--color-accent);
+  border-left: 3px solid var(--color-accent-text);
   border-radius: var(--radius-control);
   background: var(--color-bg-card);
   box-shadow: var(--shadow-card);
@@ -755,7 +769,7 @@
 }
 
 .markdown a {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   text-decoration: none;
 }
 
@@ -765,7 +779,7 @@
 
 .markdown code {
   padding: 1px var(--space-1);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-small);
   background: var(--color-subtle-hover);
   font-family: var(--font-mono);
   font-size: var(--text-code);
@@ -816,7 +830,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font: inherit;
   text-decoration: none;
   cursor: pointer;
@@ -901,22 +915,12 @@
 /* Item ativo: fundo leve e a pílula de destaque do Windows 11 à esquerda. */
 .nav-link--active {
   background: var(--color-subtle-hover);
-}
-
-.nav-link--active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 3px;
-  height: 16px;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  transform: translateY(-50%);
+  color: var(--color-accent-text);
+  font-weight: var(--weight-semibold);
 }
 
 .nav-link--active .icon {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .nav--collapsed .nav-link__label {
@@ -927,6 +931,11 @@
 .tabs {
   display: flex;
   gap: var(--space-1);
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-1);
+  border-radius: var(--radius-surface);
+  background: var(--color-control);
 }
 
 .tab {
@@ -934,13 +943,15 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: 40px;
+  height: 32px;
   padding: 0 var(--space-3);
   border: 0;
-  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  border-radius: calc(var(--radius-surface) - var(--space-1));
   background: transparent;
   color: var(--color-text-secondary);
   transition: color var(--motion-fast) var(--motion-ease);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
 }
 
 .tab:hover {
@@ -948,26 +959,16 @@
   background: var(--color-subtle-hover);
 }
 
-.tab--active {
+/* A ativa fica em relevo dentro do grupo. */
+.tab--active,
+.tab--active:hover {
+  background: var(--color-tab-active);
+  box-shadow: var(--shadow-card);
   color: var(--color-text-primary);
-  font-weight: var(--weight-semibold);
-}
-
-/* Traço de destaque embaixo da aba ativa. */
-.tab--active::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 16px;
-  height: 3px;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  transform: translateX(-50%);
 }
 
 .tab--active .icon {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 /* ---- Tela de projetos ---------------------------------------------------------- */
@@ -1014,7 +1015,7 @@
   margin-bottom: var(--space-2);
   border-radius: var(--radius-surface);
   background: var(--color-accent-subtle);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .project-card__name {
@@ -1071,7 +1072,7 @@
 
 /* Área onde o card arrastado vai cair. */
 .group--drop {
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-text);
   background: var(--color-accent-subtle);
 }
 
@@ -1197,7 +1198,13 @@ button.group__title:hover {
 
 .agent-item--selected {
   background: var(--color-subtle-hover);
-  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.agent-item--selected .agent-item__open,
+.agent-item--selected.automation-item .truncate:first-child,
+.run-item--selected .run-item__title {
+  color: var(--color-accent-text);
+  font-weight: var(--weight-semibold);
 }
 
 .agent-item--dragging {
@@ -1213,7 +1220,7 @@ button.group__title:hover {
   right: var(--space-2);
   height: 2px;
   border-radius: var(--radius-pill);
-  background: var(--color-accent);
+  background: var(--color-accent-text);
 }
 
 .agent-item--drop-before::before {
@@ -1353,9 +1360,9 @@ button.group__title:hover {
   flex-direction: column;
   gap: 2px;
   width: var(--size-popover);
-  padding: var(--space-1);
+  padding: var(--space-2);
   border: 1px solid var(--color-stroke);
-  border-radius: var(--radius-surface);
+  border-radius: var(--radius-menu);
   background: var(--color-bg-flyout);
   box-shadow: var(--shadow-flyout);
 }
@@ -1431,6 +1438,9 @@ button.group__title:hover {
   min-width: 0;
   padding: var(--space-6);
   overflow-y: auto;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
+  background: var(--color-bg-layer);
 }
 
 .skills-tab__section {
@@ -1470,7 +1480,7 @@ button.group__title:hover {
   height: var(--size-control);
   border-radius: var(--radius-control);
   background: var(--color-accent-subtle);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .skill-card .card__body {
@@ -1518,19 +1528,19 @@ button.group__title:hover {
 /* Menu "/" da conversa: abre para cima, sobre a lista de mensagens. */
 .skill-menu {
   position: absolute;
-  bottom: calc(100% - var(--space-2));
-  left: var(--space-6);
+  bottom: calc(100% + var(--space-2));
+  left: 0;
   z-index: 10;
   display: flex;
   flex-direction: column;
   gap: 2px;
   width: var(--size-popover-wide);
-  max-width: calc(100% - 2 * var(--space-6));
+  max-width: 100%;
   max-height: var(--size-skill-menu-height);
-  padding: var(--space-1);
+  padding: var(--space-2);
   overflow-y: auto;
   border: 1px solid var(--color-stroke);
-  border-radius: var(--radius-surface);
+  border-radius: var(--radius-menu);
   background: var(--color-bg-flyout);
   box-shadow: var(--shadow-flyout);
 }
@@ -1564,7 +1574,7 @@ button.group__title:hover {
   padding: 2px 2px 2px var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--color-accent-subtle);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
   font-weight: var(--weight-semibold);
@@ -1635,22 +1645,21 @@ button.group__title:hover {
 /* ---- Abas dos projetos abertos (como num navegador) ---------------------------- */
 .project-tabs {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--space-1);
   flex-shrink: 0;
   min-width: 0;
-  padding: var(--space-2) var(--space-3) 0;
-  border-bottom: 1px solid var(--color-stroke);
-  background: var(--color-bg-base);
+  padding: 0;
 }
 
 .project-tabs__list {
   display: flex;
-  align-items: flex-end;
-  gap: 2px;
+  align-items: center;
+  gap: var(--space-1);
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 2px;
 }
 
 .project-tab {
@@ -1661,13 +1670,12 @@ button.group__title:hover {
   flex: 0 1 var(--size-project-tab);
   min-width: var(--size-project-tab-min);
   height: var(--size-nav-item);
-  margin-bottom: -1px;
   padding-right: var(--space-1);
   border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   transition: background var(--motion-fast) var(--motion-ease);
+  font-weight: var(--weight-semibold);
 }
 
 .project-tab:hover {
@@ -1677,9 +1685,8 @@ button.group__title:hover {
 .project-tab--active,
 .project-tab--active:hover {
   border-color: var(--color-stroke);
-  /* Mesma cor da área de trabalho: a aba "encosta" no conteúdo, sem linha entre os dois. */
-  background: var(--color-bg-layer);
-  box-shadow: 0 1px 0 var(--color-bg-layer);
+  background: var(--color-bg-card);
+  box-shadow: var(--shadow-card);
   color: var(--color-text-primary);
 }
 
@@ -1699,7 +1706,7 @@ button.group__title:hover {
 }
 
 .project-tab--active .project-tab__open .icon {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .project-tab__close {
@@ -1710,7 +1717,7 @@ button.group__title:hover {
   width: 24px;
   height: 24px;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-small);
   background: transparent;
   color: var(--color-text-tertiary);
 }
@@ -1739,7 +1746,6 @@ button.group__title:hover {
 
 .project-tabs__add {
   flex-shrink: 0;
-  margin-bottom: var(--space-1);
   margin-left: var(--space-1);
 }
 
@@ -1759,7 +1765,7 @@ button.group__title:hover {
 .badge-dot--new,
 .badge-dot--message,
 .badge-dot--created {
-  background: var(--color-accent);
+  background: var(--color-accent-text);
 }
 
 .badge-dot--waiting {
@@ -1771,8 +1777,8 @@ button.group__title:hover {
 }
 
 .switch--accent[aria-checked='true'] .switch__track {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
+  border-color: var(--color-accent-text);
+  background: var(--color-accent-text);
 }
 
 /* Interruptor que não dá para mexer (ex.: conector desligado no app). */
@@ -1896,6 +1902,9 @@ button.group__title:hover {
   min-width: 0;
   padding: var(--space-6);
   overflow-y: auto;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
+  background: var(--color-bg-layer);
 }
 
 .settings-tab > * {
@@ -2083,7 +2092,7 @@ button.group__title:hover {
   gap: var(--space-2);
   min-height: var(--size-control);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-small);
 }
 
 .check:hover {
@@ -2100,10 +2109,9 @@ button.group__title:hover {
 
 /* ---- Campo de código (CodeMirror) ------------------------------------------------- */
 .code-field {
-  border: 1px solid var(--color-stroke);
-  border-bottom-color: var(--color-stroke-strong);
+  border: 1px solid var(--color-stroke-strong);
   border-radius: var(--radius-control);
-  background: var(--color-control);
+  background: var(--color-bg-card);
   font-family: var(--font-mono);
   font-size: var(--text-code);
   line-height: var(--leading-code);
@@ -2115,8 +2123,8 @@ button.group__title:hover {
 }
 
 .code-field:focus-within {
-  border-bottom-color: var(--color-accent);
-  box-shadow: 0 1px 0 var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent-text);
+  border-color: var(--color-accent-text);
 }
 
 .code-field .cm-scroller {
@@ -2156,9 +2164,9 @@ button.group__title:hover {
 }
 
 .cm-template-var {
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-small);
   background: var(--color-accent-subtle);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font-family: var(--font-mono);
   font-size: var(--text-code);
 }
@@ -2166,7 +2174,7 @@ button.group__title:hover {
 /* Lista do autocompletar. */
 .code-field .cm-tooltip {
   border: 1px solid var(--color-stroke);
-  border-radius: var(--radius-surface);
+  border-radius: var(--radius-menu);
   background: var(--color-bg-flyout);
   box-shadow: var(--shadow-flyout);
   overflow: hidden;
@@ -2238,7 +2246,7 @@ button.group__title:hover {
 
 .automation__name:focus-visible {
   outline: none;
-  border-bottom-color: var(--color-accent);
+  border-bottom-color: var(--color-accent-text);
 }
 
 .automation__confirm {
@@ -2252,7 +2260,7 @@ button.group__title:hover {
   align-items: center;
   gap: var(--space-3);
   flex-shrink: 0;
-  padding: 0 var(--space-6);
+  padding: 0 var(--space-6) var(--space-3);
   border-bottom: 1px solid var(--color-stroke);
 }
 
@@ -2277,12 +2285,13 @@ button.group__title:hover {
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
   gap: var(--space-2);
   border: 0;
-  background: transparent;
   color: var(--color-text-primary);
   text-align: left;
+  background: transparent;
 }
 
-.automation-item:hover {
+.automation-item:hover,
+.automation-item.agent-item--selected {
   background: var(--color-subtle-hover);
 }
 
@@ -2299,7 +2308,7 @@ button.group__title:hover {
   min-width: 0;
   overflow: hidden;
   cursor: grab;
-  background-color: var(--color-bg-base);
+  background-color: transparent;
   /* Pontinhos de fundo, como num quadro de desenho. */
   background-image: radial-gradient(var(--color-stroke-strong) 1px, transparent 1px);
   background-size: 20px 20px;
@@ -2358,8 +2367,8 @@ button.group__title:hover {
 
 .flow-link__add:hover,
 .flow-link__add:focus-visible {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
+  border-color: var(--color-accent-text);
+  color: var(--color-accent-text);
 }
 
 .flow-link__add .icon {
@@ -2390,12 +2399,12 @@ button.group__title:hover {
 
 .flow-node--selected,
 .flow-node--selected:hover {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 1px var(--color-accent), var(--shadow-card);
+  border-color: var(--color-accent-text);
+  box-shadow: 0 0 0 1px var(--color-accent-text), var(--shadow-card);
 }
 
 .flow-node__icon {
-  --tint: var(--color-accent);
+  --tint: var(--color-accent-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2471,7 +2480,7 @@ button.group__title:hover {
   border-color: var(--color-danger);
 }
 .flow-node--running {
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-text);
 }
 .flow-node--waiting {
   border-color: var(--color-warning);
@@ -2485,7 +2494,7 @@ button.group__title:hover {
   width: 20px;
   height: 20px;
   border-radius: var(--radius-pill);
-  color: var(--color-on-accent);
+  color: var(--color-bg-card);
 }
 
 .flow-node__status .icon {
@@ -2500,7 +2509,7 @@ button.group__title:hover {
   background: var(--color-danger);
 }
 .flow-node__status--running {
-  background: var(--color-accent);
+  background: var(--color-accent-text);
 }
 .flow-node__status--waiting {
   background: var(--color-warning);
@@ -2724,6 +2733,13 @@ button.group__title:hover {
   width: var(--size-step-panel);
   min-height: 0;
   border-left: 1px solid var(--color-stroke);
+  background: transparent;
+}
+
+/* No quadro ele é um painel solto; nas automações, uma parte do painel do fluxo. */
+.board-layout > .step-panel {
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
   background: var(--color-bg-layer);
 }
 
@@ -2737,7 +2753,7 @@ button.group__title:hover {
 
 .step-panel__icon {
   display: inline-flex;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .step-panel__kind {
@@ -2835,7 +2851,6 @@ button.group__title:hover {
 .run-item--selected,
 .run-item--selected:hover {
   background: var(--color-subtle-hover);
-  box-shadow: inset 3px 0 0 var(--color-accent);
 }
 
 .run-item .card__body {
@@ -2859,7 +2874,7 @@ button.group__title:hover {
   background: var(--color-danger);
 }
 .run-dot--running {
-  background: var(--color-accent);
+  background: var(--color-accent-text);
 }
 .run-dot--waiting {
   background: var(--color-warning);
@@ -2910,7 +2925,7 @@ button.group__title:hover {
   color: var(--color-danger);
 }
 .run-chip--running {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 .run-chip--waiting {
   color: var(--color-warning);
@@ -3065,7 +3080,7 @@ button.group__title:hover {
 }
 
 .iteration--active {
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-text);
   background: var(--color-accent-subtle);
   color: var(--color-text-primary);
 }
@@ -3075,6 +3090,7 @@ button.group__title:hover {
   display: flex;
   height: 100%;
   min-height: 0;
+  gap: var(--space-gap);
 }
 
 .chat-layout > .chat {
@@ -3114,8 +3130,10 @@ button.group__title:hover {
   width: var(--size-reader);
   max-width: 55%;
   min-height: 0;
-  border-left: 1px solid var(--color-stroke);
   background: var(--color-bg-card);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
 }
 
 .reader__header {
@@ -3129,7 +3147,7 @@ button.group__title:hover {
 
 .reader__header > .icon {
   flex-shrink: 0;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .reader__name {
@@ -3155,7 +3173,7 @@ button.group__title:hover {
   padding: var(--space-3);
   border: 1px solid var(--color-stroke);
   border-radius: var(--radius-control);
-  background: var(--color-bg-layer);
+  background: var(--color-subtle-hover);
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
 }
@@ -3235,18 +3253,8 @@ button.group__title:hover {
 
 .quick-item--active .quick-item__open {
   background: var(--color-subtle-hover);
-}
-
-.quick-item--active .quick-item__open::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 3px;
-  height: 16px;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  transform: translateY(-50%);
+  color: var(--color-accent-text);
+  font-weight: var(--weight-semibold);
 }
 
 /* Renomear e excluir aparecem ao passar o mouse. */
@@ -3256,7 +3264,7 @@ button.group__title:hover {
   display: none;
   gap: 2px;
   border-radius: var(--radius-control);
-  background: var(--color-bg-base);
+  background: var(--color-bg-layer-solid);
 }
 
 .quick-item:hover .quick-item__tools,
@@ -3421,7 +3429,7 @@ button.group__title:hover {
 
 /* Arrastando arquivos sobre a caixa de mensagem. */
 .chat__composer--drop {
-  outline: 2px dashed var(--color-accent);
+  outline: 2px dashed var(--color-accent-text);
   outline-offset: -6px;
   background: var(--color-accent-subtle);
 }
@@ -3528,8 +3536,8 @@ button.group__title:hover {
   max-width: 100%;
   max-height: 100%;
   border: 1px solid var(--color-stroke);
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-layer);
+  border-radius: var(--radius-dialog);
+  background: var(--color-bg-flyout);
   box-shadow: var(--shadow-flyout);
 }
 
@@ -3548,8 +3556,7 @@ button.group__title:hover {
 }
 
 .modal__tabs {
-  padding: 0 var(--space-6);
-  border-bottom: 1px solid var(--color-stroke);
+  padding: 0 var(--space-6) var(--space-1);
 }
 
 .modal__body {
@@ -3566,13 +3573,14 @@ button.group__title:hover {
   gap: var(--space-3);
   flex-shrink: 0;
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
-  border-bottom: 1px solid var(--color-stroke);
   background: var(--color-accent-subtle);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-surface);
 }
 
 .update-banner > .icon {
   flex-shrink: 0;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .update-banner__text {
@@ -3595,6 +3603,7 @@ button.group__title:hover {
   flex: 1;
   min-width: 0;
   min-height: 0;
+  gap: var(--space-gap);
 }
 
 .board-main {
@@ -3606,7 +3615,7 @@ button.group__title:hover {
 }
 
 .board__notice {
-  margin: var(--space-3) var(--space-6) 0;
+  margin: 0 0 var(--space-3);
 }
 
 /* Colunas lado a lado; o quadro rola na horizontal e cada coluna na vertical. */
@@ -3616,7 +3625,7 @@ button.group__title:hover {
   gap: var(--space-3);
   flex: 1;
   min-height: 0;
-  padding: var(--space-4) var(--space-6);
+  padding: 0 0 var(--space-1);
   overflow: auto hidden;
 }
 
@@ -3645,7 +3654,7 @@ button.group__title:hover {
   bottom: var(--space-2);
   width: 2px;
   border-radius: var(--radius-pill);
-  background: var(--color-accent);
+  background: var(--color-accent-text);
 }
 
 .board-column--drop-before::before {
@@ -3765,7 +3774,7 @@ button.group__title:hover {
   display: block;
   height: 2px;
   border-radius: var(--radius-pill);
-  background: var(--color-accent);
+  background: var(--color-accent-text);
 }
 
 .board-card--drop-before::before {
@@ -3795,7 +3804,7 @@ button.group__title:hover {
 }
 
 .board-card--selected {
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-text);
 }
 
 /* Estado da automação do card e aviso de parada. */
@@ -3827,7 +3836,7 @@ button.group__title:hover {
 }
 
 .board-card__badge--info {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .board-card__badge--attention {
@@ -3837,7 +3846,7 @@ button.group__title:hover {
 .board-card__badge--danger {
   border-color: var(--color-danger);
   background: var(--color-danger);
-  color: var(--color-on-accent);
+  color: var(--color-bg-card);
 }
 
 .board-card__warning {
@@ -3853,7 +3862,7 @@ button.group__title:hover {
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   cursor: pointer;
 }
 
@@ -3932,10 +3941,11 @@ button.group__title:hover {
   /* Largura ajustável: nem o painel nem a conversa somem. Sem espaço para os dois
      mínimos, vale a metade. */
   min-width: min(var(--size-panel-min), 50%);
-  max-width: max(calc(100% - var(--size-chat-min)), 50%);
+  max-width: max(calc(100% - var(--size-chat-min) - var(--space-gap)), 50%);
   min-height: 0;
-  border-left: 1px solid var(--color-stroke);
   background: var(--color-bg-layer);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
 }
 
 .conv-panel__header {
@@ -3943,8 +3953,7 @@ button.group__title:hover {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-2) 0 var(--space-4);
-  border-bottom: 1px solid var(--color-stroke);
+  padding: var(--space-3) var(--space-3) 0;
 }
 
 .conv-panel__body {
@@ -3975,7 +3984,7 @@ button.group__title:hover {
   gap: var(--space-2);
   margin-top: calc(-1 * var(--space-2));
   padding: var(--space-2) 0;
-  background: var(--color-bg-layer);
+  background: var(--color-bg-layer-solid);
 }
 
 .conv-summary__bar {
@@ -3994,7 +4003,7 @@ button.group__title:hover {
 }
 
 .conv-summary__busy {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .conv-summary__editor {
@@ -4048,7 +4057,7 @@ button.group__title:hover {
 }
 
 .sum a {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   text-decoration: none;
 }
 
@@ -4058,7 +4067,7 @@ button.group__title:hover {
 
 .sum code {
   padding: 1px var(--space-1);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-small);
   background: var(--color-subtle-hover);
   font-family: var(--font-mono);
   font-size: var(--text-code);
@@ -4198,7 +4207,7 @@ button.group__title:hover {
   field-sizing: content;
   min-height: var(--size-control);
   padding: var(--space-1) var(--space-2);
-  background: var(--color-bg-layer);
+  background: var(--color-bg-card);
 }
 
 .sum-edit__field--tall {
@@ -4209,7 +4218,7 @@ button.group__title:hover {
   width: fit-content;
   padding: 0 var(--space-1);
   border-radius: var(--radius-control);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font-size: var(--text-caption);
   line-height: var(--leading-body);
   opacity: 0;
@@ -4380,7 +4389,7 @@ button.group__title:hover {
   height: var(--space-1);
   margin-top: var(--space-1);
   border-radius: var(--radius-pill);
-  fill: var(--color-accent);
+  fill: var(--color-accent-text);
 }
 
 .sum-progress__track {
@@ -4443,7 +4452,7 @@ button.group__title:hover {
   margin: var(--space-1) 0 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
-  background: var(--color-bg-base);
+  background: var(--color-subtle-hover);
   font-family: var(--font-mono);
   font-size: var(--text-code);
   line-height: var(--leading-code);
@@ -4485,8 +4494,8 @@ button.group__title:hover {
 .sum-bars__bar {
   flex-shrink: 0;
   height: var(--space-3);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  fill: var(--color-accent);
+  border-radius: 0 var(--radius-small) var(--radius-small) 0;
+  fill: var(--color-accent-text);
 }
 
 .sum-trend {
@@ -4503,13 +4512,13 @@ button.group__title:hover {
 }
 
 .sum-trend__line {
-  stroke: var(--color-accent);
+  stroke: var(--color-accent-text);
   stroke-width: 2;
   stroke-linecap: round;
 }
 
 .sum-trend__point {
-  fill: var(--color-accent);
+  fill: var(--color-accent-text);
 }
 
 .sum-trend__hit {
@@ -4521,7 +4530,7 @@ button.group__title:hover {
   max-width: 100%;
   padding: 0 var(--space-2);
   border: 1px solid var(--color-stroke);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-menu);
   background: var(--color-bg-flyout);
   box-shadow: var(--shadow-flyout);
   font-size: var(--text-caption);
@@ -4554,7 +4563,7 @@ button.group__title:hover {
 
 .sum-dates__rail circle,
 .sum-dates__rail rect {
-  fill: var(--color-accent);
+  fill: var(--color-accent-text);
   stroke: none;
 }
 
@@ -4609,7 +4618,7 @@ button.group__title:hover {
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-4);
-  border: 1px solid var(--color-accent);
+  border: 1px solid var(--color-accent-text);
   border-radius: var(--radius-surface);
   background: var(--color-bg-card);
 }
@@ -4649,7 +4658,7 @@ button.group__title:hover {
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--color-accent-subtle);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
 }
@@ -4684,7 +4693,7 @@ button.group__title:hover {
 }
 
 .question__option--on {
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-text);
   background: var(--color-accent-subtle);
 }
 
@@ -4699,7 +4708,7 @@ button.group__title:hover {
 
 .question__answer {
   padding-left: var(--space-3);
-  border-left: 2px solid var(--color-accent);
+  border-left: 2px solid var(--color-accent-text);
 }
 
 .question__actions {

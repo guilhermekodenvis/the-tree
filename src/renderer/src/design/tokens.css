@@ -6,7 +6,7 @@
  * escritos à mão: tudo referencia estas variáveis.
  *
  * Cores usam light-dark(claro, escuro) e seguem o tema do Windows.
- * Base visual: Windows 11 (Fluent 2).
+ * Base visual: designer-w12, com menu lateral.
  *
  * Exceção: as duas cores da moldura da janela (barra de título) moram em
  * src/shared/theme.ts, porque o processo principal não lê CSS. Se mudar
@@ -17,50 +17,63 @@
   color-scheme: light dark;
 
   /* ---- Cores: superfícies ------------------------------------------------ */
-  --color-bg-base: light-dark(#f3f3f3, #202020); /* fundo da janela e da barra lateral */
-  --color-bg-layer: light-dark(#fbfbfb, #272727); /* área de trabalho, por cima da base */
-  --color-bg-card: light-dark(#ffffff, #2d2d2d); /* cartões dentro da área de trabalho */
-  --color-bg-flyout: light-dark(#f9f9f9, #2c2c2c); /* menus suspensos */
+  --color-bg-base: light-dark(#e9ecf3, #1b1c22); /* fundo da janela e da barra lateral */
+  --color-bg-layer: light-dark(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.045)); /* área de trabalho, por cima da base */
+  --color-bg-card: light-dark(#ffffff, #2c2e37); /* cartões dentro da área de trabalho */
+  --color-bg-flyout: light-dark(#fafbfd, #262830); /* menus suspensos */
+  /* O painel, só que opaco: para o que fica por cima de conteúdo que rola. */
+  --color-bg-layer-solid: light-dark(#f4f6f9, #25262c);
 
   /* ---- Cores: texto ------------------------------------------------------ */
-  --color-text-primary: light-dark(rgb(0 0 0 / 0.9), #ffffff);
-  --color-text-secondary: light-dark(rgb(0 0 0 / 0.61), rgb(255 255 255 / 0.79));
-  --color-text-tertiary: light-dark(rgb(0 0 0 / 0.45), rgb(255 255 255 / 0.54));
-  --color-text-disabled: light-dark(rgb(0 0 0 / 0.36), rgb(255 255 255 / 0.36));
+  --color-text-primary: light-dark(#1a1b20, #f2f3f7);
+  --color-text-secondary: light-dark(#50545f, #b8bcc9);
+  --color-text-tertiary: light-dark(#5a5e6b, #a9adbb);
+  --color-text-disabled: light-dark(rgb(20 24 40 / 0.4), rgb(255 255 255 / 0.4));
 
   /* ---- Cores: destaque (accent) ------------------------------------------ */
-  --color-accent: light-dark(#005fb8, #60cdff);
-  --color-accent-hover: light-dark(#1a6fbf, #5bbde9);
-  --color-accent-pressed: light-dark(#337fc6, #56aed3);
-  --color-on-accent: light-dark(#ffffff, #000000);
-  --color-accent-disabled: light-dark(rgb(0 0 0 / 0.22), rgb(255 255 255 / 0.16));
+  /* A cor de destaque do Windows, posta por lib/accent.ts; o azul é a reserva. */
+  --color-accent: var(--windows-accent, #0067c0);
+  --color-accent-hover: color-mix(in srgb, var(--color-accent), var(--windows-accent-shade, #000000) 10%);
+  --color-accent-pressed: color-mix(in srgb, var(--color-accent), var(--windows-accent-shade, #000000) 18%);
+  --color-on-accent: var(--windows-on-accent, #ffffff);
+  --color-accent-disabled: light-dark(rgb(20 24 40 / 0.22), rgb(255 255 255 / 0.16));
   --color-on-accent-disabled: light-dark(#ffffff, rgb(255 255 255 / 0.53));
-  --color-accent-subtle: light-dark(rgb(0 95 184 / 0.1), rgb(96 205 255 / 0.14));
+  --color-accent-subtle: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  /* Destaque ajustado para leitura (texto, ícone, traço): lib/accent.ts calcula cada tom. */
+  --color-accent-text: light-dark(
+    var(--windows-accent-text-light, #0061b4),
+    var(--windows-accent-text-dark, #85b6e1)
+  );
+  --color-glow: light-dark(
+    color-mix(in srgb, var(--color-accent) 6%, transparent),
+    color-mix(in srgb, var(--color-accent) 3%, transparent)
+  ); /* os dois brilhos do fundo */
 
   /* ---- Cores: perigo, sucesso e atenção ---------------------------------- */
-  --color-danger: light-dark(#c42b1c, #ff99a4);
-  --color-success: light-dark(#0f7b0f, #6ccb5f);
-  --color-warning: light-dark(#9d5d00, #fce100);
+  --color-danger: light-dark(#a82424, #ff9a94);
+  --color-success: light-dark(#12633a, #63d699);
+  --color-warning: light-dark(#754a00, #ffc861);
 
   /* ---- Cores: preenchimentos de controles -------------------------------- */
-  --color-control: light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.06));
-  --color-control-hover: light-dark(rgb(249 249 249 / 0.5), rgb(255 255 255 / 0.08));
-  --color-control-pressed: light-dark(rgb(249 249 249 / 0.3), rgb(255 255 255 / 0.03));
-  --color-subtle-hover: light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.06));
-  --color-subtle-pressed: light-dark(rgb(0 0 0 / 0.025), rgb(255 255 255 / 0.04));
+  --color-control: light-dark(rgb(20 24 40 / 0.055), rgb(255 255 255 / 0.075));
+  --color-control-hover: light-dark(rgb(20 24 40 / 0.1), rgb(255 255 255 / 0.13));
+  --color-control-pressed: light-dark(rgb(20 24 40 / 0.14), rgb(255 255 255 / 0.05));
+  --color-tab-active: light-dark(#ffffff, rgb(255 255 255 / 0.13)); /* aba escolhida, em relevo */
+  --color-subtle-hover: light-dark(rgb(20 24 40 / 0.07), rgb(255 255 255 / 0.08));
+  --color-subtle-pressed: light-dark(rgb(20 24 40 / 0.05), rgb(255 255 255 / 0.05));
 
   /* ---- Cores: contornos -------------------------------------------------- */
-  --color-stroke: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.08));
-  --color-stroke-strong: light-dark(rgb(0 0 0 / 0.16), rgb(255 255 255 / 0.14));
-  --color-focus: light-dark(rgb(0 0 0 / 0.9), #ffffff);
-  --color-overlay: light-dark(rgb(0 0 0 / 0.3), rgb(0 0 0 / 0.5)); /* fundo atrás de janelas sobrepostas */
+  --color-stroke: light-dark(rgb(20 24 40 / 0.09), rgb(255 255 255 / 0.09));
+  --color-stroke-strong: light-dark(rgb(20 24 40 / 0.18), rgb(255 255 255 / 0.18));
+  --color-focus: var(--color-accent-text);
+  --color-overlay: light-dark(rgb(20 24 40 / 0.3), rgb(0 0 0 / 0.5)); /* fundo atrás de janelas sobrepostas */
 
   /* ---- Cores: identidade de cada agente ---------------------------------- */
-  --color-agent-claude: light-dark(#c15f3c, #e08a6a);
-  --color-agent-codex: light-dark(#0f8a6c, #3fcfa8);
+  --color-agent-claude: light-dark(#9c4526, #e8977a);
+  --color-agent-codex: light-dark(#0a644f, #3fcfa8);
 
   /* Passos de lógica nas automações (se / repetir) e nomes no editor de código. */
-  --color-logic: light-dark(#3367d6, #8ab4f8);
+  --color-logic: light-dark(#2c56b4, #8ab4f8);
 
   /* ---- Cores: logos das marcas (só nas logos dos conectores) -------------- */
   --color-brand-claude: #d97757;
@@ -100,26 +113,31 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-gap: 14px; /* vão entre os painéis */
 
   /* ---- Cantos ------------------------------------------------------------ */
-  --radius-control: 4px; /* botões, itens de lista */
-  --radius-surface: 8px; /* cartões, área de trabalho */
+  --radius-control: 11px; /* botões, itens de lista */
+  --radius-surface: 14px; /* cartões, área de trabalho */
+  --radius-small: 7px; /* marcador, código no texto, fechar aba */
+  --radius-menu: 16px; /* menus e avisos */
+  --radius-panel: 20px; /* painéis e área de trabalho */
+  --radius-dialog: 24px; /* janelas sobrepostas */
   --radius-pill: 999px;
 
   /* ---- Sombras ----------------------------------------------------------- */
-  --shadow-card: 0 2px 4px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.13));
-  --shadow-flyout: 0 8px 16px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.26));
+  --shadow-card: 0 1px 2px light-dark(rgb(20 24 40 / 0.08), rgb(0 0 0 / 0.25));
+  --shadow-flyout: 0 12px 36px light-dark(rgb(20 24 40 / 0.18), rgb(0 0 0 / 0.45));
 
   /* ---- Movimento --------------------------------------------------------- */
   --motion-fast: 83ms;
-  --motion-normal: 167ms;
-  --motion-ease: cubic-bezier(0, 0, 0, 1);
+  --motion-normal: 200ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* ---- Medidas do layout ------------------------------------------------- */
-  --size-titlebar: 40px; /* igual a TITLEBAR_HEIGHT em src/shared/theme.ts */
+  --size-titlebar: 48px; /* igual a TITLEBAR_HEIGHT em src/shared/theme.ts */
   --size-nav: 240px; /* menu lateral aberto */
   --size-nav-collapsed: 48px; /* menu lateral recolhido: só os ícones */
-  --size-control: 32px;
+  --size-control: 34px;
   --size-nav-item: 36px;
   --size-icon: 16px;
   --size-side-list: 260px; /* lista lateral das abas (arquivos, agentes) */

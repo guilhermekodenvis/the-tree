@@ -3,6 +3,23 @@
 Cada seção diz como a funcionalidade funciona hoje e o que o dono decidiu. Se for
 mudar uma regra destas, confirme com ele antes.
 
+## Visual (v1.8)
+
+- **designer-w12 com menu lateral**, no lugar do Fluent 2 (decisão do dono, 2026-12-29). A doca da skill
+  foi rejeitada. Também não entram: confete, excluir sem confirmar, janela transparente e o `w12.css`.
+  O tema continua sendo o do Windows, sem botão.
+- **Painéis soltos** sobre o fundo, com `--space-gap` entre eles. `--color-bg-layer` é translúcida: uma
+  vez só por área. Dentro dela, cartão opaco; o que gruda no alto da rolagem usa `--color-bg-layer-solid`.
+- **A cor de destaque é a do Windows** (`main/accent.ts` lê e avisa; `lib/accent.ts` põe nos tokens). Sem
+  ela, vale o azul de reserva. `--color-accent` é só fundo de botão; texto, ícone e traço usam
+  `--color-accent-text`, que `shared/accent.ts` escurece ou clareia até dar 4,8 de leitura.
+- `--color-on-accent` depende da cor do Windows, não do tema: por cima de perigo, sucesso e atenção, use
+  `--color-bg-card`.
+- Barra de título de 48 px com "{projeto} · {n} agentes trabalhando". Os brilhos do fundo começam abaixo
+  dela, porque os botões do Windows têm fundo liso.
+- `tests/aparencia.test.ts` confere a leitura com seis cores do Windows, a cópia em `theme.ts` e que não
+  há cor escrita à mão fora de `tokens.css`.
+
 ## Janela, navegação e projetos
 
 - Menu lateral recolhível (lembrado em `localStorage`), com as seções **Projetos**,

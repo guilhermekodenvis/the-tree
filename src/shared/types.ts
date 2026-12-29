@@ -623,6 +623,9 @@ export interface TreeApi {
   system: {
     /** Abre a pasta do arquivo no Explorer, com ele selecionado. */
     showInFolder(path: string): Promise<void>
+    /** Cor de destaque do Windows ("#rrggbb"); null se ele não informa. */
+    accent(): Promise<string | null>
+    onAccent(listener: (color: string | null) => void): () => void
   }
   updates: {
     state(): Promise<UpdateState>

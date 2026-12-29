@@ -181,7 +181,7 @@ function completer(mode: Props['mode'], getVars: () => VarInfo[]) {
 
 /** Cores pelo design system (tokens), não pelas cores padrão do CodeMirror. */
 const highlight = HighlightStyle.define([
-  { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword], color: 'var(--color-accent)' },
+  { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword], color: 'var(--color-accent-text)' },
   { tag: [tags.string, tags.special(tags.string)], color: 'var(--color-agent-codex)' },
   { tag: [tags.number, tags.bool, tags.null], color: 'var(--color-agent-claude)' },
   { tag: tags.comment, color: 'var(--color-text-tertiary)', fontStyle: 'italic' },

@@ -2,14 +2,29 @@
 
 .app {
   display: grid;
-  grid-template-columns: var(--size-nav) 1fr;
+  grid-template-columns: var(--size-nav) minmax(0, 1fr);
   grid-template-rows: var(--size-titlebar) 1fr;
   height: 100%;
   transition: grid-template-columns var(--motion-normal) var(--motion-ease);
+  position: relative;
+  isolation: isolate;
+  column-gap: var(--space-gap);
+  padding: 0 var(--space-gap) var(--space-gap);
 }
 
 .app--nav-collapsed {
-  grid-template-columns: var(--size-nav-collapsed) 1fr;
+  grid-template-columns: var(--size-nav-collapsed) minmax(0, 1fr);
+}
+
+/* Dois brilhos fracos da cor de destaque. Começam abaixo da barra de título: os botões da
+   janela são do Windows, com fundo liso, e ficariam num retângulo de outra cor. */
+.app::before {
+  content: '';
+  position: absolute;
+  inset: var(--size-titlebar) 0 0;
+  z-index: -1;
+  background: radial-gradient(60% 70% at 100% 0, var(--color-glow), transparent),
+    radial-gradient(60% 70% at 0 100%, var(--color-glow), transparent);
 }
 
 /* Barra de título própria: arrastável; os botões de janela são do Windows. */
@@ -18,14 +33,20 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-1);
   font-size: var(--text-caption);
   color: var(--color-text-secondary);
   -webkit-app-region: drag;
 }
 
+.titlebar__name {
+  color: var(--color-text-primary);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
 .titlebar__logo {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 /* ---- Menu lateral ------------------------------------------------------------ */
@@ -34,12 +55,15 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
-  padding: 0 var(--space-1) var(--space-2);
+  padding: var(--space-2);
   overflow: hidden;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
+  background: var(--color-bg-layer);
 }
 
-.nav__toggle {
-  margin-left: var(--space-1);
+.nav--collapsed {
+  padding: var(--space-2) var(--space-1);
 }
 
 .nav__list {
@@ -48,17 +72,15 @@
   gap: 2px;
 }
 
-/* Área de trabalho: a "camada" clara por cima do fundo, com canto arredondado. */
+/* Área de trabalho: sem fundo próprio. Cada tela põe os seus painéis, soltos no fundo.
+   `--color-bg-layer` é translúcida: uma vez só por área, senão ela soma e muda o contraste. */
 .workspace {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-top: 1px solid var(--color-stroke);
-  border-left: 1px solid var(--color-stroke);
-  border-top-left-radius: var(--radius-surface);
-  background: var(--color-bg-layer);
   overflow: hidden;
+  gap: var(--space-3);
 }
 
 /* ---- Telas ------------------------------------------------------------------- */
@@ -70,12 +92,18 @@
   min-height: 0;
   padding: var(--space-8);
   overflow-y: auto;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
+  background: var(--color-bg-layer);
 }
 
 .screen--flush {
-  gap: 0;
+  gap: var(--space-3);
   padding: 0;
   overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
 
 .screen__header {
@@ -86,17 +114,17 @@
 }
 
 .project-header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  display: grid;
   flex-shrink: 0;
   min-width: 0;
-  padding: var(--space-4) var(--space-6) 0;
-  border-bottom: 1px solid var(--color-stroke);
+  padding: 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
 }
 
 .project-header .tabs {
-  margin-top: var(--space-2);
+  grid-column: 1 / -1;
 }
 
 .project-body {
@@ -112,6 +140,7 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+  gap: var(--space-gap);
 }
 
 .split__side {
@@ -119,9 +148,11 @@
   flex-direction: column;
   gap: var(--space-1);
   min-height: 0;
-  padding: var(--space-2);
+  padding: var(--space-3);
   overflow-y: auto;
-  border-right: 1px solid var(--color-stroke);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
+  background: var(--color-bg-layer);
 }
 
 .split__side-header {
@@ -142,6 +173,17 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-panel);
+  background: var(--color-bg-layer);
+}
+
+/* A conversa e o painel dela já são painéis soltos. */
+.split__main:has(> .chat-layout) {
+  overflow: visible;
+  border: 0;
+  background: none;
 }
 
 .viewer__bar {

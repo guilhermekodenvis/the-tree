@@ -84,7 +84,7 @@ export function Logo({ name, size = 32 }: { name: LogoName; size?: number }) {
       // Globo com um cadeado: o navegador dos agentes.
       return (
         <svg {...common}>
-          <g fill="none" stroke="var(--color-accent)" strokeWidth="1.6" strokeLinejoin="round">
+          <g fill="none" stroke="var(--color-accent-text)" strokeWidth="1.6" strokeLinejoin="round">
             <path d="M13 20.9A9 9 0 1 1 21 11M3 12h12.5M12 3c2.5 2.5 3.6 5.5 3.6 9M12 3c-2.5 2.5-3.6 5.5-3.6 9s1.1 6.5 3.6 9" />
             <rect x="15" y="16" width="7" height="5.5" rx="1" />
             <path d="M16.6 16v-1.3a1.9 1.9 0 0 1 3.8 0V16" />

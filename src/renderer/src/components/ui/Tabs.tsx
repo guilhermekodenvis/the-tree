@@ -1,5 +1,5 @@
-// Abas no estilo do Windows 11 (SelectorBar): texto com um traço de destaque
-// embaixo da aba ativa. Use com o painel correspondente logo abaixo.
+// Abas: um grupo de botões, com a ativa em relevo. Use com o painel correspondente logo
+// abaixo.
 import type { KeyboardEvent } from 'react'
 import { Icon, type IconName } from './Icon'
 

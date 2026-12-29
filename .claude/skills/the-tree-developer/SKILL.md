@@ -183,7 +183,7 @@ conseguimos ler).
 ## Regras que valem para o app todo
 
 - **Design system**: nenhum arquivo além de `tokens.css` tem cor, fonte, raio ou
-  espaçamento escritos à mão; tudo usa `var(--...)`. Visual Windows 11 (Fluent 2),
+  espaçamento escritos à mão; tudo usa `var(--...)`. Visual designer-w12 com menu lateral,
   claro/escuro por `light-dark()`. Mudou a cor de fundo base? Atualize também
   `shared/theme.ts`.
 - Ícones novos são desenhados em `components/ui/Icon.tsx` (viewBox 16, traço 1.2),

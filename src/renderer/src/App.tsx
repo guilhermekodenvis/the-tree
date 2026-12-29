@@ -20,6 +20,7 @@ import { ModelsScreen } from './components/ModelsScreen'
 import { McpScreen } from './components/McpScreen'
 import { QuickChatList, QuickChatScreen } from './components/QuickChats'
 import { UpdateBanner } from './components/UpdateBanner'
+import { useActivity } from './lib/activity'
 import type { OpenRunTarget } from './components/automations/AutomationsTab'
 import { Button } from './components/ui/Button'
 import { Icon } from './components/ui/Icon'
@@ -33,6 +34,12 @@ function readCollapsed(): boolean {
   } catch {
     return false
   }
+}
+
+/** "Loja · 2 agentes trabalhando"; só o nome quando ninguém trabalha. */
+function contextLine(name: string, working: number): string {
+  if (working === 0) return name
+  return `${name} · ${working} ${working === 1 ? 'agente' : 'agentes'} trabalhando`
 }
 
 export function App() {
@@ -154,11 +161,17 @@ export function App() {
   const showPicker = inProjects && picking
   const showEmpty = inProjects && !picking && projects.loaded && openProjects.length === 0
 
+  // Projeto na frente e quantos agentes dele trabalham agora, na barra de título.
+  const activity = useActivity()
+  const inFront = inProjects && !picking ? openProjects.find((p) => p.id === tabs.active) : undefined
+  const working = activity.filter((a) => a.projectId === inFront?.id && a.live === 'working').length
+
   return (
     <div className={`app ${collapsed ? 'app--nav-collapsed' : ''}`}>
       <header className="titlebar">
         <Icon name="tree" className="icon titlebar__logo" />
-        The Tree
+        <span className="titlebar__name">The Tree</span>
+        {inFront && <span className="truncate">{contextLine(inFront.name, working)}</span>}
       </header>
       <NavMenu
         active={section}

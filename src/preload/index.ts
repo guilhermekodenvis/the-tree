@@ -65,7 +65,9 @@ const api: TreeApi = {
       ipcRenderer.invoke('skills:removeFromProject', projectId, skillId)
   },
   system: {
-    showInFolder: (path) => ipcRenderer.invoke('system:showInFolder', path)
+    showInFolder: (path) => ipcRenderer.invoke('system:showInFolder', path),
+    accent: () => ipcRenderer.invoke('system:accent'),
+    onAccent: (listener) => listen<string | null>('system:accent-changed', listener)
   },
   activity: {
     list: () => ipcRenderer.invoke('activity:list'),
