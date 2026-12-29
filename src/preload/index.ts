@@ -117,7 +117,11 @@ const api: TreeApi = {
     signOutAll: () => ipcRenderer.invoke('webBrowser:signOutAll'),
     setAllowedSites: (sites) => ipcRenderer.invoke('webBrowser:setAllowedSites', sites),
     setModes: (modes) => ipcRenderer.invoke('webBrowser:setModes', modes),
-    onChanged: (listener) => listen<WebBrowserInfo>('webBrowser:changed', listener)
+    onChanged: (listener) => listen<WebBrowserInfo>('webBrowser:changed', listener),
+    sites: (conversationId) => ipcRenderer.invoke('webBrowser:sites', conversationId),
+    removeSite: (conversationId, host) =>
+      ipcRenderer.invoke('webBrowser:removeSite', conversationId, host),
+    onSites: (listener) => listen<null>('webBrowser:sites', listener)
   },
   boards: {
     get: (projectId) => ipcRenderer.invoke('boards:get', projectId),

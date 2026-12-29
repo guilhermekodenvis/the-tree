@@ -5,7 +5,7 @@
 import { app } from 'electron'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { Automation, AutomationRun } from '../../shared/automation'
+import { cleanSites, type Automation, type AutomationRun } from '../../shared/automation'
 
 const MAX_RUNS = 100
 
@@ -42,6 +42,7 @@ export async function loadAutomations(): Promise<Automation[]> {
   try {
     const parsed = JSON.parse(await readFile(automationsFile(), 'utf8')) as unknown
     automations = Array.isArray(parsed) ? (parsed as Automation[]) : []
+    for (const a of automations) if (a.webSites) a.webSites = cleanSites(a.webSites)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     automations = []

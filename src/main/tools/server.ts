@@ -20,6 +20,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { QUICK_PROJECT_ID, type ProjectToolGroup, type ToolConnectorId } from '../../shared/types'
 import { BOARD_TOOLS } from './board'
+import { reservePort } from './ports'
 import { PROJECT_TOOLS } from './project'
 import { TALK_TOOLS } from './talk'
 import * as maps from './maps'
@@ -447,6 +448,7 @@ function start(): Promise<string> {
     })
     srv.listen(0, '127.0.0.1', () => {
       port = (srv.address() as AddressInfo).port
+      reservePort(port)
       server = srv
       base = `http://127.0.0.1:${port}${path}`
       resolve(base)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import type { AutomationRun, Step } from '../src/shared/automation'
+import type { AutomationRun, SiteLevel, Step, WebSite } from '../src/shared/automation'
 import * as projects from '../src/main/projects/store'
 import * as skills from '../src/main/skills/store'
 import { engine, until, world } from './world'
@@ -12,12 +12,13 @@ const agentStep = (prompt: string, skillIds: string[] = [], id = 'p'): Step => (
   id, kind: 'agent', name: 'Relatar', agent: 'claude', model: null, effort: null,
   skills: skillIds, prompt, output: { variable: '', type: 'text' }
 })
-const SITE = 'ads.exemplo.com'
+const site = (host: string, level: SiteLevel = 'read'): WebSite => ({ host, level })
+const SITE = site('ads.exemplo.com')
 
 /** O que um passo rodando conseguiria usar agora. */
 const usable = (run: Partial<AutomationRun>, used = new Map<string, string>()) =>
   (engine as unknown as {
-    sitesFor(run: unknown, used: Map<string, string>): Promise<{ sites: string[]; off?: string }>
+    sitesFor(run: unknown, used: Map<string, string>): Promise<{ sites: WebSite[]; off?: string }>
   }).sitesFor(run, used)
 
 async function made(steps: Step[]) {
@@ -87,7 +88,7 @@ describe('G1: mudar a automação suspende os sites com as contas', () => {
     const { w, id } = await made([agentStep('Leia.')])
     const automation = (await engine.list(w.projectId))[0].automation
     await engine.save({ ...automation, steps: [agentStep('Outra coisa.')] })
-    const seen = await engine.setWebSites(id, [SITE, 'x.exemplo.com'])
+    const seen = await engine.setWebSites(id, [SITE, site('x.exemplo.com')])
     assert.equal(seen.suspended, true)
     await engine.save({ ...automation, steps: [agentStep('Mais outra.')] })
     await assert.rejects(engine.confirmWebSites(id, seen.print), /mudou de novo/)
@@ -125,8 +126,8 @@ describe('G1: mudar a automação suspende os sites com as contas', () => {
     const call = dev.call('automation_run', { automation_id: id })
     call.catch(() => undefined)
     const card = await until('o cartão', async () => (await dev.cards())[0])
-    assert.match(card.detail, /Usa as suas contas, para ler e mexer, em: ads\.exemplo\.com/)
-    await engine.setWebSites(id, [SITE, 'novo.exemplo.com'])
+    assert.match(card.detail, /Usa as suas contas em: ads\.exemplo\.com \(só ler\)/)
+    await engine.setWebSites(id, [SITE, site('novo.exemplo.com')])
     const { manager } = await import('./world')
     await manager.respond(dev.sessionId, card.id, true)
     await assert.rejects(call, /mudou enquanto o dono decidia/)

@@ -613,6 +613,12 @@ let idleTimer: NodeJS.Timeout | null = null
 
 const accountsRoom = (): Room | undefined => [...rooms].find((room) => room.access)
 
+/** De quem é a vez nas contas agora, se não for deste. */
+export function accountsTakenFrom(owner: string): string | null {
+  const taken = accountsRoom()
+  return taken && taken.owner !== owner ? taken.owner : null
+}
+
 /** Nas contas só cabe um agente por vez. */
 function refuseIfTaken(owner: string): void {
   const taken = accountsRoom()
@@ -802,7 +808,7 @@ function needsLogin(tab: Tab, url: string) {
     loginNoticeAt.set(site, Date.now())
     hooks.notify(
       'Um agente precisa que você entre numa conta',
-      `Entre em ${site} no navegador: Conectores → Navegador → Abrir para entrar nas contas.`
+      `Entre na sua conta de ${site} em Conectores, Navegador. Depois mande "continuar".`
     )
   }
   return {
@@ -937,8 +943,11 @@ async function watch(
   return { snap }
 }
 
+/** O endereço é da rede interna (o dono vê uma linha sobre isso na conversa). */
+export class InternalAddress extends Error {}
+
 const LOCAL_NETWORK =
-  'é um endereço deste computador ou da rede interna, e o navegador não vai lá. A exceção é localhost numa porta que o dono libera em Configurações do projeto → Navegador, e só sem as contas.'
+  'é um endereço deste computador ou da rede interna, e o navegador não vai lá. A exceção é localhost numa porta que o dono libera em Configurações do projeto, em Ferramentas, e só sem as contas.'
 
 /** Retrato da aba para o agente (ou "precisa_login", se caiu numa tela de login). */
 async function portrait(tab: Tab) {
@@ -1051,7 +1060,12 @@ export interface OpenOptions {
 }
 
 /** Confere (e pede ao dono) antes de abrir um endereço com as contas. */
-async function approve(access: Access, url: string, signal: AbortSignal): Promise<'login' | null> {
+async function approve(
+  access: Access,
+  url: string,
+  signal: AbortSignal,
+  from?: string
+): Promise<'login' | null> {
   if (isLoginUrl(url)) return 'login'
   const { allowedSites } = await load()
   if (!siteAllowed(new URL(url).hostname, allowedSites)) {
@@ -1059,7 +1073,8 @@ async function approve(access: Access, url: string, signal: AbortSignal): Promis
       `O site ${hostOf(url)} não está entre os sites permitidos com as contas (${allowedSites.join(', ')}). Para liberar, o dono adiciona o site em Conectores → Navegador.`
     )
   }
-  await access.require(exactHost(url), 'read', `Abrir ${url}`, signal)
+  const what = `${from ? `${exactHost(from)} levou a este endereço.\n\n` : ''}Abrir ${url}`
+  await access.require(exactHost(url), 'read', what, signal)
   return null
 }
 
@@ -1113,7 +1128,7 @@ export async function openTab(owner: string, rawUrl: unknown, options: OpenOptio
       const next = access && created.stopped.at(-1)
       if (!access || !next || next.why !== 'ask' || hop === MAX_HOPS) break
       created.stopped = []
-      await approve(access, next.url, signal)
+      await approve(access, next.url, signal, url)
       created.lastUsed = Date.now()
       url = next.url
     }
@@ -1134,7 +1149,7 @@ async function visit(tab: Tab, url: string): Promise<void> {
     const message = (err as Error).message ?? String(err)
     if (tab.stopped.length === 0 && !/ERR_ABORTED|Timeout/i.test(message)) {
       const refused = (await tab.room.guard).takeRefused()
-      if (refused.length) throw new Error(`O site não abriu: ${refused.join(', ')} ${LOCAL_NETWORK}`)
+      if (refused.length) throw new InternalAddress(`O site não abriu: ${refused.join(', ')} ${LOCAL_NETWORK}`)
       const code = message.match(/ERR_[A-Z_]+/)?.[0]
       throw new Error(code ? `O site não abriu (${code}).` : `O site não abriu: ${message}`)
     }
@@ -1144,7 +1159,7 @@ async function visit(tab: Tab, url: string): Promise<void> {
   const here = new URL(tab.page.url().startsWith('http') ? tab.page.url() : url)
   const port = here.port || (here.protocol === 'https:' ? '443' : '80')
   if (refused.includes(`${here.hostname.replace(/^\[|\]$/g, '')}:${port}`)) {
-    throw new Error(`O site não abriu: ${here.host} ${LOCAL_NETWORK}`)
+    throw new InternalAddress(`O site não abriu: ${here.host} ${LOCAL_NETWORK}`)
   }
   tab.refused.push(...refused)
 }

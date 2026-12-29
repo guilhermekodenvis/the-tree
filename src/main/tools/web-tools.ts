@@ -1,12 +1,27 @@
 // Ferramentas web_* dos agentes: o navegador (web.ts) com as regras de uso das contas do
 // dono (web-access.ts). Quase todas devolvem o retrato da aba.
 import * as projectSettings from '../projects/settings'
+import { ownPorts } from './ports'
 import type { Caller, Content, ToolDef } from './server'
 import { modes } from './state'
 import * as web from './web'
-import { accessOf, accountsAllowed } from './web-access'
+import { accessOf, accountsAllowed, tell } from './web-access'
 
 const json = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
+
+/** Quem está em cada sessão que usou as contas, para dizer ao dono de quem é a vez. */
+const names = new Map<string, string>()
+
+/** A resposta da aba. Com as contas, tela de login vira também uma linha para o dono. */
+async function answer(caller: Caller, accounts: boolean, value: object): Promise<Content[]> {
+  if (accounts && 'precisa_login' in value) {
+    await tell(caller, 'Entre na sua conta em Conectores, Navegador. Depois mande "continuar".')
+  }
+  return json(value)
+}
+
+const tabAnswer = (caller: Caller, id: unknown, value: object): Promise<Content[]> =>
+  answer(caller, web.usesAccounts(caller.owner, id), value)
 
 /** Os dois jeitos de navegar que este projeto tem agora. */
 export async function webAllowed(
@@ -89,13 +104,35 @@ export const WEB_TOOLS: ToolDef[] = [
     async (args, caller, signal) => {
       const accounts = args.com_contas === true
       await stillAllowed(caller, accounts)
-      return json(
-        await web.openTab(caller.owner, args.url, {
-          access: accounts ? accessOf(caller) : null,
-          localPorts: async () => (await projectSettings.get(caller.projectId)).localPorts,
-          signal
-        })
-      )
+      if (accounts) {
+        const other = web.accountsTakenFrom(caller.owner)
+        if (other) {
+          const name = names.get(other) ?? 'Outro agente'
+          await tell(caller, `${name} está usando as suas contas. ${caller.actor} espera a vez.`)
+        } else {
+          if (names.size > 200) names.clear()
+          names.set(caller.owner, caller.actor)
+        }
+      }
+      try {
+        return await answer(
+          caller,
+          accounts,
+          await web.openTab(caller.owner, args.url, {
+            access: accounts ? accessOf(caller) : null,
+            localPorts: async () => {
+              const { localPorts } = await projectSettings.get(caller.projectId)
+              return localPorts.filter((port) => !ownPorts().includes(port))
+            },
+            signal
+          })
+        )
+      } catch (err) {
+        if (err instanceof web.InternalAddress) {
+          await tell(caller, 'O The Tree não abre endereços da sua rede.')
+        }
+        throw err
+      }
     }
   ),
   onTab(
@@ -104,7 +141,7 @@ export const WEB_TOOLS: ToolDef[] = [
     { ref },
     ['ref'],
     async (args, caller, signal) =>
-      json(await web.click(caller.owner, args.tab_id, args.ref, signal))
+      tabAnswer(caller, args.tab_id, await web.click(caller.owner, args.tab_id, args.ref, signal))
   ),
   onTab(
     'web_type',
@@ -117,7 +154,9 @@ export const WEB_TOOLS: ToolDef[] = [
     },
     ['ref', 'text'],
     async (args, caller, signal) =>
-      json(
+      tabAnswer(
+        caller,
+        args.tab_id,
         await web.type(caller.owner, args.tab_id, args.ref, args.text, args.submit === true, signal)
       )
   ),
@@ -130,7 +169,7 @@ export const WEB_TOOLS: ToolDef[] = [
     },
     ['ref', 'option'],
     async (args, caller, signal) =>
-      json(await web.select(caller.owner, args.tab_id, args.ref, args.option, signal))
+      tabAnswer(caller, args.tab_id, await web.select(caller.owner, args.tab_id, args.ref, args.option, signal))
   ),
   onTab(
     'web_scroll',
@@ -142,10 +181,10 @@ export const WEB_TOOLS: ToolDef[] = [
     },
     [],
     async (args, caller) =>
-      json(await web.scroll(caller.owner, args.tab_id, args.direction, args.ref))
+      tabAnswer(caller, args.tab_id, await web.scroll(caller.owner, args.tab_id, args.direction, args.ref))
   ),
   onTab('web_back', `Volta para a página anterior da aba. ${PORTRAIT}`, {}, [], async (args, caller) =>
-    json(await web.back(caller.owner, args.tab_id))
+    tabAnswer(caller, args.tab_id, await web.back(caller.owner, args.tab_id))
   ),
   onTab(
     'web_read',
@@ -161,7 +200,7 @@ export const WEB_TOOLS: ToolDef[] = [
     [],
     async (args, caller) => {
       const shot = await web.screenshot(caller.owner, args.tab_id, args.full_page === true)
-      if (!('image' in shot)) return json(shot)
+      if (!('image' in shot)) return tabAnswer(caller, args.tab_id, shot)
       return [
         { type: 'image', data: shot.image, mimeType: 'image/jpeg' },
         { type: 'text', text: JSON.stringify({ title: shot.title, url: shot.url }) }

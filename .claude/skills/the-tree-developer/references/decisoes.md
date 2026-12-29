@@ -948,8 +948,10 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
 - **Quem pode usar as contas** (`tools/web-access.ts`): cartão que o bypass não aprova, por endereço
   exato (`ads.google.com` não vale para `google.com`) e por conversa, um para ler e outro para mexer
   (clicar, escrever, escolher). O CEO não pede para ler e pede para mexer. Fica só na memória: acaba
-  quando a conversa ou o app fecha. Automação: só os sites que o dono marcou nela, no painel do
-  gatilho (`webSites`, gravado por `automations:setWebSites`; `engine.save` e as ferramentas não mexem).
+  quando a conversa ou o app fecha, ou quando o dono retira o site em Configurações da conversa, em
+  "Sites com a sua conta" (vale já para o próximo clique). Automação: só os sites que o dono marcou nela,
+  no painel do início, cada um com o seu nível, **"Só ler" (o padrão) ou "Ler e mexer"**. Quem marcou antes
+  de haver nível fica em "Só ler". A recusa também vira uma linha no histórico (`webSites`, gravado por `automations:setWebSites`; `engine.save` e as ferramentas não mexem).
 - **O sim do dono vale para o conteúdo que ele viu** (`automations/seal.ts`, a "impressão digital"):
   passos, prompts, códigos, o **texto** das skills usadas (seguem no disco, fora da automação) e a
   conta de cada conector. Mudou qualquer um, por quem for, inclusive o CEO ou o próprio dono, os
@@ -973,10 +975,12 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   intermediário do app, que resolve o nome, recusa endereço deste computador ou da rede interna e
   conecta naquele mesmo IP (conferir antes e deixar o Chrome resolver de novo abriria a troca de IP).
   WebRTC e QUIC ficam fechados. Exceção: `localhost` na porta que o dono liberou no projeto (aba
-  Configurações → Navegador, `localPorts`), só sem as contas. `file://`, nunca.
+  Configurações, em Ferramentas, `localPorts`; as portas do próprio app, nunca), só sem as contas. `file://`, nunca.
 - **Bloqueios**: downloads e todas as permissões (`grantPermissions([])` = negue tudo). Se um não
   ligar, o navegador não abre. Antes a lista era por nome, e três nomes tinham mudado no Chrome sem
   ninguém notar (câmera, microfone e área de transferência).
+- **O dono fica sabendo na conversa** (`tell` em `web-access.ts`, uma linha igual por minuto no máximo):
+  falta entrar na conta, outro agente está com a vez, endereço da rede interna recusado.
 - **Um agente por vez nas contas**; parado por 10 minutos, as abas fecham e ele perde a vez.
 - **Ligar e bloquear**: no app, o conector `web` tem dois interruptores (`webPublic`, `webAccounts`);
   no projeto, as chaves `web-public` (sem as contas) e `web` (com). Quem vem da 0.1.7 não ganha nada

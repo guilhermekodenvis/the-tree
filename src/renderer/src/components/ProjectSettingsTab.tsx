@@ -15,7 +15,7 @@ import type {
 } from '../../../shared/types'
 import { useProjectSettings } from '../hooks/useProjectSettings'
 import { messageOf } from '../lib/errors'
-import { Button } from './ui/Button'
+import { Button, IconButton } from './ui/Button'
 
 /** Agentes com modelo e esforço para escolher. */
 const CONFIGURABLE = AGENTS.filter((agent) => agent.models.length > 0)
@@ -140,15 +140,7 @@ export function ProjectSettingsTab({ project, groups, onRename, onMove, onRemove
             })}
           </ul>
         )}
-      </Section>
-
-      <Section
-        title="Navegador"
-        caption="Por segurança, o navegador dos agentes não abre endereços deste computador nem da sua rede. Se eles estão construindo um site aqui, libere a porta dele."
-      >
-        {settings === null ? (
-          <p className="text-caption">Carregando…</p>
-        ) : (
+        {settings !== null && (
           <LocalPorts
             ports={settings.localPorts}
             onChange={(localPorts) => update((current) => ({ ...current, localPorts }))}
@@ -183,14 +175,14 @@ async function loadToolOptions(): Promise<ToolOption[]> {
     },
     {
       key: 'web-public',
-      name: 'Navegador sem as contas',
-      description: 'Abrir sites públicos e tirar prints.',
+      name: 'Navegador',
+      description: 'Abrir sites sem as suas contas.',
       connected: browser.modes.public
     },
     {
       key: 'web',
-      name: 'Navegador com as suas contas',
-      description: 'Só nos endereços que você autorizar em cada conversa, mesmo com o bypass.',
+      name: 'Usar as suas contas',
+      description: 'Pede a você, site por site.',
       connected: browser.modes.accounts
     },
     // As abas do próprio projeto: não há o que ligar em Conectores.
@@ -413,50 +405,64 @@ function AgentDefaults({
 
 /** Portas de localhost liberadas para o navegador sem as contas. Só o dono muda. */
 function LocalPorts({ ports, onChange }: { ports: number[]; onChange(ports: number[]): void }) {
-  const [text, setText] = useState(ports.join(', '))
+  const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => setText(ports.join(', ')), [ports])
-
-  const save = (): void => {
-    const parts = text.split(/[\s,;]+/).filter(Boolean)
-    const next = [...new Set(parts.map(Number))]
-    if (next.some((port) => !Number.isInteger(port) || port < 1 || port > 65535)) {
-      setError('Escreva só os números das portas, separados por vírgula. Ex.: 3000, 5173')
+  const add = (): void => {
+    const port = Number(text)
+    if (!/^\d+$/.test(text.trim()) || port < 1 || port > 65535) {
+      setError('Use um número de 1 a 65535.')
       return
     }
-    if (next.length > 10) {
+    if (ports.length >= 10) {
       setError('No máximo 10 portas.')
       return
     }
     setError(null)
-    if (next.join() !== ports.join()) onChange(next)
-    else setText(ports.join(', '))
+    setText('')
+    if (!ports.includes(port)) onChange([...ports, port])
   }
 
   return (
-    <label className="form-field">
-      <span className="form-field__label">Portas liberadas em localhost</span>
-      <input
-        className="field"
-        value={text}
-        placeholder="Nenhuma"
-        spellCheck={false}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
-      />
+    <div className="form-field">
+      <span className="form-field__label">Sites em teste neste computador</span>
       <span className="form-field__hint">
-        Ex.: 3000, 5173. Vale só sem as suas contas, e os agentes não mudam esta lista.
+        Para os agentes abrirem o site que você está desenvolvendo. Sempre sem as suas contas.
       </span>
+      {ports.map((port) => (
+        <div key={port} className="web-sites__row">
+          <span>localhost:{port}</span>
+          <IconButton
+            icon="dismiss"
+            label={`Retirar localhost:${port}`}
+            onClick={() => onChange(ports.filter((p) => p !== port))}
+          />
+        </div>
+      ))}
+      <form
+        className="web-sites__row web-sites__row--port"
+        onSubmit={(event) => {
+          event.preventDefault()
+          add()
+        }}
+      >
+        <span>localhost:</span>
+        <input
+          className="field"
+          value={text}
+          inputMode="numeric"
+          placeholder="3000"
+          aria-label="Porta"
+          onChange={(event) => setText(event.target.value)}
+        />
+        <Button type="submit">Liberar</Button>
+      </form>
       {error && (
         <p className="notice" role="alert">
           {error}
         </p>
       )}
-    </label>
+    </div>
   )
 }
 

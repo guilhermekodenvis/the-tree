@@ -1,10 +1,11 @@
 // Liga cada chamada da interface (window.api.*) ao serviço correspondente.
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import type { Automation, ConnectorInput } from '../shared/automation'
+import { cleanSites, type Automation, type ConnectorInput, type WebSite } from '../shared/automation'
 import type {
   AccountId,
   AgentId,
   AgentSettings,
+  ProjectSettings,
   ToolConnectorId,
   WebBrowserInfo
 } from '../shared/types'
@@ -34,7 +35,9 @@ import * as attachments from './attachments/store'
 import * as toolState from './tools/state'
 import { TOOL_CONNECTORS } from './tools/state'
 import * as mapsTools from './tools/maps'
+import { ownPorts } from './tools/ports'
 import * as web from './tools/web'
+import * as webAccess from './tools/web-access'
 import { refreshUsage, startUsage } from './usage/service'
 import { currentUsage } from './usage/state'
 import { activityList, setViewing, startActivity, windowFocused } from './agents/activity'
@@ -161,6 +164,10 @@ export function registerIpc(hooks: {
   )
   ipcMain.handle('projects:saveSettings', async (_e, id: unknown, settings: unknown) => {
     const project = await projectOf(id)
+    const ports = (settings as Partial<ProjectSettings> | null)?.localPorts
+    if (Array.isArray(ports) && ports.some((port) => ownPorts().includes(port))) {
+      throw new Error('Esta porta é do The Tree e não pode ser liberada.')
+    }
     const saved = await projectSettings.save(project.id, settings)
     agents.newsChanged(project.id)
     return saved
@@ -283,6 +290,15 @@ export function registerIpc(hooks: {
     ...(await web.info()),
     modes: await toolState.modes()
   })
+  webAccess.setChanged(() => broadcast('webBrowser:sites', null))
+  ipcMain.handle('webBrowser:sites', (_e, conversationId: string) =>
+    webAccess.sitesOf(agents.sessionOfConversation(conversationId))
+  )
+  ipcMain.handle('webBrowser:removeSite', (_e, conversationId: string, host: string) => {
+    const session = agents.sessionOfConversation(conversationId)
+    webAccess.revoke(session, host)
+    return webAccess.sitesOf(session)
+  })
   web.setHooks({
     changed: () => void webInfo().then((info) => broadcast('webBrowser:changed', info)),
     notify: hooks.notifyPlain
@@ -374,12 +390,12 @@ export function registerIpc(hooks: {
   ipcMain.handle('automations:save', (_e, automation: Automation) => engine.save(automation))
   ipcMain.handle('automations:setWebSites', (_e, id: string, sites: unknown) => {
     if (!Array.isArray(sites)) throw new Error('Lista de sites inválida.')
-    const hosts = sites.map((site) => {
-      const host = typeof site === 'string' ? web.cleanHost(site) : null
-      if (!host) throw new Error(`"${String(site)}" não é um endereço de site. Ex.: ads.google.com`)
-      return host
+    const clean = sites.map((site: Partial<WebSite> | null) => {
+      const host = typeof site?.host === 'string' ? web.cleanHost(site.host) : null
+      if (!host) throw new Error('Escreva um endereço, como ads.google.com')
+      return { host, level: site?.level }
     })
-    return engine.setWebSites(id, [...new Set(hosts)].slice(0, 30))
+    return engine.setWebSites(id, cleanSites(clean))
   })
   ipcMain.handle('automations:webSites', (_e, id: string) => engine.webSites(id))
   ipcMain.handle('automations:confirmWebSites', (_e, id: string, print: unknown) =>

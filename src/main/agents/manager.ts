@@ -451,6 +451,10 @@ export class AgentManager {
     return this.sessions.get(sessionId)?.conversationId ?? null
   }
 
+  sessionOfConversation(conversationId: string): string | null {
+    return this.sessionFor(conversationId)?.id ?? null
+  }
+
   /** O que outro agente do projeto pode ler desta conversa (tools/talk.ts). */
   async read(projectId: string, conversationId: string): Promise<ConversationReading> {
     const record = await history.get(projectId, conversationId)

@@ -3,7 +3,7 @@
 // os sites param de valer até ele ler o que mudou e confirmar. Grava à parte dos passos, por um
 // caminho que nenhuma ferramenta de agente tem.
 import { useCallback, useEffect, useState } from 'react'
-import type { AutomationSites } from '../../../../shared/automation'
+import { SITE_LEVELS, type AutomationSites, type SiteLevel, type WebSite } from '../../../../shared/automation'
 import { messageOf } from '../../lib/errors'
 import { ChangeList } from '../ChatView'
 import { Button, IconButton } from '../ui/Button'
@@ -46,9 +46,12 @@ export function WebSites({ automationId, stamp, hasAgent }: Props) {
   if (!state || (!hasAgent && state.sites.length === 0)) return null
   const { sites, suspended, changes, print } = state
 
+  const save = (next: WebSite[]): Promise<boolean> =>
+    act(window.api.automations.setWebSites(automationId, next))
   const add = async (): Promise<void> => {
     if (!text.trim()) return
-    if (await act(window.api.automations.setWebSites(automationId, [...sites, text]))) setText('')
+    // Nasce em "Só ler"; repetir um site da lista não muda o que ele já tem.
+    if (await save([{ host: text, level: 'read' }, ...sites])) setText('')
   }
 
   return (
@@ -76,20 +79,36 @@ export function WebSites({ automationId, stamp, hasAgent }: Props) {
       ) : (
         <ul className="web-sites__list">
           {sites.map((site) => (
-            <li key={site} className="web-sites__row">
-              <span className="truncate" title={site}>
-                {site}
+            <li key={site.host} className="web-sites__row">
+              <span className="truncate" title={site.host}>
+                {site.host}
               </span>
+              <select
+                className="field"
+                value={site.level}
+                aria-label={`O que a automação pode em ${site.host}`}
+                onChange={(event) => {
+                  const level = event.target.value as SiteLevel
+                  void save(sites.map((s) => (s === site ? { ...s, level } : s)))
+                }}
+              >
+                {Object.entries(SITE_LEVELS).map(([level, name]) => (
+                  <option key={level} value={level}>
+                    {name}
+                  </option>
+                ))}
+              </select>
               <IconButton
                 icon="dismiss"
-                label={`Retirar ${site}`}
-                onClick={() =>
-                  void act(window.api.automations.setWebSites(automationId, sites.filter((s) => s !== site)))
-                }
+                label={`Retirar ${site.host}`}
+                onClick={() => void save(sites.filter((s) => s !== site))}
               />
             </li>
           ))}
         </ul>
+      )}
+      {sites.some((site) => site.level === 'act') && (
+        <p className="notice">A automação vai poder clicar e escrever neste site sem perguntar.</p>
       )}
       <form
         className="web-sites__row"

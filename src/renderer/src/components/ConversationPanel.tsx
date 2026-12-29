@@ -6,6 +6,7 @@
 // - "Configurações": ajustes fixos da conversa (skills que vão em toda mensagem,
 //   instruções fixas, resumo automático) e, nos projetos, a marca de CEO.
 import { useEffect, useRef, useState } from 'react'
+import { SITE_LEVELS, type WebSite } from '../../../shared/automation'
 import type { Conversation, ConversationPreset, Skill } from '../../../shared/types'
 import { NewsLine } from './NewsList'
 import { SummaryTab } from './summary/SummaryTab'
@@ -199,7 +200,53 @@ function CeoSection({ ceo, title }: { ceo: CeoChoice; title: string }) {
   )
 }
 
-function SettingsTab({ preset, onPresetChange, loadSkills, ceo, title }: Props) {
+/** Sites que o dono liberou nesta conversa com as contas dele (regra S18). */
+function SitesSection({ conversationId }: { conversationId: string }) {
+  const [sites, setSites] = useState<WebSite[]>([])
+  useEffect(() => {
+    let alive = true
+    const load = (): void =>
+      void window.api.webBrowser
+        .sites(conversationId)
+        .then((list) => alive && setSites(list))
+        .catch(() => undefined)
+    load()
+    const off = window.api.webBrowser.onSites(load)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [conversationId])
+  return (
+    <section className="conv-settings__section">
+      <h3 className="settings-section__title">Sites com a sua conta</h3>
+      {sites.length === 0 ? (
+        <p className="text-caption">Nenhum site liberado nesta conversa.</p>
+      ) : (
+        <ul className="web-sites__list">
+          {sites.map((site) => (
+            <li key={site.host} className="web-sites__row">
+              <span className="truncate" title={site.host}>
+                {site.host}
+              </span>
+              <span className="text-caption">{SITE_LEVELS[site.level]}</span>
+              <Button
+                aria-label={`Retirar ${site.host}`}
+                onClick={() =>
+                  void window.api.webBrowser.removeSite(conversationId, site.host).then(setSites)
+                }
+              >
+                Retirar
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function SettingsTab({ conversationId, preset, onPresetChange, loadSkills, ceo, title }: Props) {
   const [skills, setSkills] = useState<Skill[] | null>(null)
   const [instructions, setInstructions] = useState(preset.instructions)
 
@@ -308,6 +355,8 @@ function SettingsTab({ preset, onPresetChange, loadSkills, ceo, title }: Props) 
           </button>
         </div>
       </section>
+
+      <SitesSection conversationId={conversationId} />
 
       <p className="step-panel__note">Vale a partir da próxima mensagem.</p>
     </div>

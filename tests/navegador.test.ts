@@ -9,12 +9,13 @@ import { connect, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { randomUUID } from 'node:crypto'
+import { cleanSites, type WebSite } from '../src/shared/automation'
 import * as projectSettings from '../src/main/projects/settings'
 import { isInternal, network, openGuard } from '../src/main/tools/net-guard'
 import { toolServerUrl } from '../src/main/tools/server'
 import * as state from '../src/main/tools/state'
 import * as web from '../src/main/tools/web'
-import { accessOf, forget, registerAutomation } from '../src/main/tools/web-access'
+import { accessOf, forget, registerAutomation, revoke, sitesOf } from '../src/main/tools/web-access'
 import { webAllowed } from '../src/main/tools/web-tools'
 import { engine, runTool, world, type Agent } from './world'
 
@@ -56,13 +57,13 @@ describe('S18 (c): usar as contas pede o dono', () => {
     host: string,
     level: web.Level,
     allow: boolean
-  ): Promise<{ title: string; result: Promise<void> }> => {
+  ): Promise<{ title: string; detail: string; result: Promise<void> }> => {
     const { manager } = await import('./world')
     const result = accessOf(agent.caller).require(host, level, 'Teste', signal)
     result.catch(() => undefined)
     const card = await agent.card()
     await manager.respond(agent.sessionId, card.id, allow)
-    return { title: card.title, result }
+    return { title: card.title, detail: card.detail, result }
   }
 
   it('um cartão para ler e outro para mexer, por endereço exato, mesmo com bypass', async () => {
@@ -72,7 +73,8 @@ describe('S18 (c): usar as contas pede o dono', () => {
     assert.equal(await access.mayRead('ads.exemplo.com'), false)
     const read = await asks(agent, 'ads.exemplo.com', 'read', true)
     await read.result
-    assert.equal(read.title, 'Leitor quer ler ads.exemplo.com com as suas contas')
+    assert.equal(read.title, 'Leitor quer ver ads.exemplo.com com a sua conta')
+    assert.match(read.detail, /Só para ler.*O bypass não vale para as suas contas\./s)
     assert.equal(await access.mayRead('ads.exemplo.com'), true)
     // Outro endereço do mesmo site não vai junto.
     assert.equal(await access.mayRead('exemplo.com'), false)
@@ -81,7 +83,8 @@ describe('S18 (c): usar as contas pede o dono', () => {
     await access.require('ads.exemplo.com', 'read', 'Teste', signal)
     const act = await asks(agent, 'ads.exemplo.com', 'act', true)
     await act.result
-    assert.match(act.title, /mexer em ads\.exemplo\.com/)
+    assert.equal(act.title, 'Leitor quer mexer em ads.exemplo.com com a sua conta')
+    assert.match(act.detail, /como se fosse você.*Começa por: Teste/s)
     await access.require('ads.exemplo.com', 'act', 'Teste', signal)
     assert.equal((await agent.cards()).length, 0)
   })
@@ -96,6 +99,21 @@ describe('S18 (c): usar as contas pede o dono', () => {
     assert.equal(await accessOf(two.caller).mayRead('a.exemplo.com'), false)
     forget(one.caller.owner)
     assert.equal(await accessOf(one.caller).mayRead('a.exemplo.com'), false)
+  })
+
+  it('retirar o site na tela vale já, e nível antigo sem marca entra como "Só ler"', async () => {
+    const w = await world()
+    const agent = await w.agent('Retirado')
+    await (await asks(agent, 'd.exemplo.com', 'act', true)).result
+    assert.deepEqual(sitesOf(agent.sessionId), [{ host: 'd.exemplo.com', level: 'act' }])
+    revoke(agent.sessionId, 'd.exemplo.com')
+    assert.equal(await accessOf(agent.caller).mayRead('d.exemplo.com'), false)
+    assert.deepEqual(sitesOf(agent.sessionId), [])
+    assert.deepEqual(cleanSites(['a.com', { host: 'b.com', level: 'act' }, { host: 'c.com', level: 'x' }, 3]), [
+      { host: 'a.com', level: 'read' },
+      { host: 'b.com', level: 'act' },
+      { host: 'c.com', level: 'read' }
+    ])
   })
 
   it('o CEO lê sem pedir e pede para mexer, mesmo com bypass', async () => {
@@ -125,13 +143,18 @@ describe('S18 (c): usar as contas pede o dono', () => {
 describe('S18 (e): automação usa contas só nos sites que o dono marcou', () => {
   it('sem lista não usa; com lista, só os endereços exatos; e a lista vale na hora', async () => {
     const w = await world()
-    let sites: string[] = []
+    let sites: WebSite[] = []
+    const told: string[] = []
     const caller = { projectId: w.projectId, actor: 'automação X', owner: randomUUID() }
-    registerAutomation(caller.owner, async () => ({ sites }))
+    registerAutomation(caller.owner, async () => ({ sites }), (text) => told.push(text))
     const access = accessOf(caller)
     await assert.rejects(access.require('ads.exemplo.com', 'read', '', signal), /não pode usar as contas/)
-    sites = ['ads.exemplo.com']
+    // M3: "Só ler" não deixa mexer, e o histórico diz qual site faltou.
+    sites = [{ host: 'ads.exemplo.com', level: 'read' }]
     await access.require('ads.exemplo.com', 'read', '', signal)
+    await assert.rejects(access.require('ads.exemplo.com', 'act', '', signal), /está só para ler/)
+    assert.match(told.join('\n'), /ads\.exemplo\.com: ele não está nos sites.*Não mexeu em ads\.exemplo\.com/s)
+    sites = [{ host: 'ads.exemplo.com', level: 'act' }]
     await access.require('ads.exemplo.com', 'act', '', signal)
     await assert.rejects(access.require('exemplo.com', 'read', '', signal), /não pode usar as contas/)
     sites = []
@@ -148,7 +171,7 @@ describe('S18 (e): automação usa contas só nos sites que o dono marcou', () =
     const w = await world()
     const ceo = await w.agent('Chefe', { ceo: true })
     const made = await engine.create(w.projectId, 'Relatório')
-    await engine.setWebSites(made.id, ['ads.exemplo.com'])
+    await engine.setWebSites(made.id, [{ host: 'ads.exemplo.com', level: 'read' }])
     for (const extra of [{ webSites: ['x.com'] }, { sites_com_as_contas_do_dono: ['x.com'] }]) {
       await assert.rejects(
         ceo.call('automation_update', { automation_id: made.id, ...extra }),
@@ -156,8 +179,8 @@ describe('S18 (e): automação usa contas só nos sites que o dono marcou', () =
       )
       await assert.rejects(ceo.call('automation_create', { name: 'Outra', ...extra }), /só o dono marca/)
     }
-    const saved = await engine.save({ ...made, name: 'Outro nome', webSites: ['x.com'] })
-    assert.deepEqual(saved.automation.webSites, ['ads.exemplo.com'])
+    const saved = await engine.save({ ...made, name: 'Outro nome', webSites: [{ host: 'x.com', level: 'act' }] })
+    assert.deepEqual(saved.automation.webSites, [{ host: 'ads.exemplo.com', level: 'read' }])
     assert.match(await ceo.call('automation_get', { automation_id: made.id }), /ads\.exemplo\.com/)
   })
 })
@@ -445,7 +468,7 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
     const hop = agent.call('web_open', { url: 'http://painel.teste/vai-outro', com_contas: true })
     hop.catch(() => undefined)
     const card = await agent.card()
-    assert.match(card.title, /ler outro\.teste/)
+    assert.match(card.title, /ver outro\.teste/)
     assert.ok(!reached('outro.teste'))
     const { manager } = await import('./world')
     await manager.respond(agent.sessionId, card.id, true)

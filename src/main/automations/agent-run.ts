@@ -109,7 +109,10 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
   }, TURN_TIMEOUT_MS)
 
   setWorking(sessionId, true)
-  registerAutomation(sessionId, input.webSites)
+  registerAutomation(sessionId, input.webSites, (text) => {
+    items = [...items, { kind: 'note', id: randomUUID(), at: Date.now(), text }]
+    input.onProgress(items)
+  })
   try {
     await adapter.start(
       sessionId,

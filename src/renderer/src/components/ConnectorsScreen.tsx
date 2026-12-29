@@ -26,7 +26,7 @@ const TOOLS: Record<ToolConnectorId, { name: string; description: string }> = {
   web: {
     name: 'Navegador',
     description:
-      'Os agentes abrem sites para ler e tirar prints, sem conta nenhuma. Se você permitir, usam também as contas em que você entrou (Search Console, Google Ads...).'
+      'Abre sites sem as suas contas. Quando precisar delas, o agente pede.'
   }
 }
 

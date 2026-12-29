@@ -148,6 +148,28 @@ export const STEP_LABELS: Record<StepKind, string> = {
   moveCard: 'Mover card'
 }
 
+/** Até onde vai o uso das contas num site: só ler, ou também clicar, escrever e escolher. */
+export type SiteLevel = 'read' | 'act'
+
+export const SITE_LEVELS: Record<SiteLevel, string> = { read: 'Só ler', act: 'Ler e mexer' }
+
+/** Site com as contas do dono. `host` é o endereço exato, ex.: "ads.google.com". */
+export interface WebSite {
+  host: string
+  level: SiteLevel
+}
+
+/** O que veio da tela ou do disco. Antes do nível existir era só o endereço: vale "Só ler". */
+export function cleanSites(raw: unknown): WebSite[] {
+  if (!Array.isArray(raw)) return []
+  const sites = new Map<string, WebSite>()
+  for (const item of raw as unknown[]) {
+    const { host, level } = (typeof item === 'string' ? { host: item } : (item ?? {})) as Partial<WebSite>
+    if (typeof host === 'string' && host) sites.set(host, { host, level: level === 'act' ? 'act' : 'read' })
+  }
+  return [...sites.values()].slice(0, 30)
+}
+
 export interface Automation {
   id: string
   projectId: string
@@ -159,10 +181,10 @@ export interface Automation {
   whenMissed: 'run' | 'skip'
   steps: Step[]
   /**
-   * Endereços exatos em que os agentes desta automação usam as contas do dono (ex.:
-   * "ads.google.com"). Só ele muda, na tela; ausente = nenhum.
+   * Endereços exatos em que os agentes desta automação usam as contas do dono, e até onde.
+   * Só ele muda, na tela; ausente = nenhum.
    */
-  webSites?: string[]
+  webSites?: WebSite[]
   /** O conteúdo que o dono viu ao marcar os sites. Diferente do de agora = sites suspensos. */
   webSeal?: ContentSeal
   createdAt: number
@@ -183,7 +205,7 @@ export interface ContentSeal {
 
 /** Os sites com as contas, como a tela mostra. */
 export interface AutomationSites {
-  sites: string[]
+  sites: WebSite[]
   /** Impressão do conteúdo mostrado: só ele é confirmado. */
   print: string
   /** A automação mudou depois do sim do dono: os sites não valem até ele confirmar. */

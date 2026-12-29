@@ -2037,6 +2037,7 @@ button.group__title:hover {
 
 /* Sites com a sua conta, na automação. */
 .web-sites__list {
+  /* Rola depois de 8 sites. */
   max-height: calc(8 * var(--size-nav-item));
   overflow-y: auto;
 }
@@ -2051,6 +2052,10 @@ button.group__title:hover {
 .web-sites__row > :first-child {
   flex: 1;
   min-width: 0;
+}
+
+.web-sites__row--port > :first-child {
+  flex: none;
 }
 
 .web-sites__off {

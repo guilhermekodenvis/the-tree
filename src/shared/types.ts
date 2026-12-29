@@ -5,6 +5,7 @@ import type {
   AutomationRun,
   AutomationSites,
   AutomationSummary,
+  WebSite,
   Connector,
   ConnectorInput,
   RunSummary
@@ -707,6 +708,12 @@ export interface TreeApi {
     setModes(modes: { public: boolean; accounts: boolean }): Promise<WebBrowserInfo>
     /** A janela abriu ou fechou, ou as contas mudaram. */
     onChanged(listener: (info: WebBrowserInfo) => void): () => void
+    /** Sites que o dono liberou com as contas nesta conversa. Zera quando ela é fechada. */
+    sites(conversationId: string): Promise<WebSite[]>
+    /** Retira o site: vale já para o próximo clique. */
+    removeSite(conversationId: string, host: string): Promise<WebSite[]>
+    /** Os sites liberados em alguma conversa mudaram. */
+    onSites(listener: () => void): () => void
   }
   boards: {
     // Quadro de atividades do projeto (aba Atividades). Toda ação devolve o quadro
@@ -758,7 +765,7 @@ export interface TreeApi {
     create(projectId: string, name?: string): Promise<Automation>
     save(automation: Automation): Promise<AutomationSummary>
     /** Sites em que os agentes da automação usam as contas do dono; `save` não mexe nisso. */
-    setWebSites(id: string, sites: string[]): Promise<AutomationSites>
+    setWebSites(id: string, sites: WebSite[]): Promise<AutomationSites>
     /** Os sites marcados e, se estão suspensos, o que mudou. */
     webSites(id: string): Promise<AutomationSites>
     /** O dono viu o que mudou: os sites voltam a valer. `print` é o do conteúdo que ele viu. */

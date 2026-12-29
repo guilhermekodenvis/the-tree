@@ -25,6 +25,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { AGENTS, agentInfo, isKnownAgent, resolveSettings } from '../../shared/agents'
 import {
+  SITE_LEVELS,
   codeOf,
   describeTrigger,
   formatDateTime,
@@ -982,7 +983,7 @@ async function describeForOwner(projectId: string, automation: Automation): Prom
   return [
     ...(sites.length > 0
       ? [
-          `Usa as suas contas, para ler e mexer, em: ${sites.join(', ')}. Se o que ela faz mudar, isso fica suspenso até você confirmar na aba Automações.`
+          `Usa as suas contas em: ${sites.map((s) => `${s.host} (${SITE_LEVELS[s.level].toLowerCase()})`).join(', ')}. Se o que ela faz mudar, isso fica suspenso até você confirmar na aba Automações.`
         ]
       : []),
     ...(runsCode

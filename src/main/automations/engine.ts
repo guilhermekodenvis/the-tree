@@ -30,6 +30,7 @@ import {
   type AutomationRun,
   type AutomationSites,
   type AutomationSummary,
+  type WebSite,
   type Frame,
   type Guidance,
   type NodeRecord,
@@ -262,7 +263,7 @@ export class AutomationEngine {
   }
 
   /** Marcar o primeiro site vale para o conteúdo de agora; nos seguintes, nada é confirmado. */
-  setWebSites(id: string, sites: string[]): Promise<AutomationSites> {
+  setWebSites(id: string, sites: WebSite[]): Promise<AutomationSites> {
     return this.changeSites(id, async (a) => ({
       webSites: sites,
       webSeal:
