@@ -17,11 +17,24 @@ const root = (): string => app.getPath('userData')
 const automationsFile = (): string => join(root(), 'automations.json')
 const runsDir = (automationId: string): string => join(root(), 'automation-runs', automationId)
 
+/** Última gravação de cada arquivo: a seguinte espera, porque as duas usam o mesmo .tmp. */
+const writing = new Map<string, Promise<void>>()
+
 async function writeJson(file: string, data: unknown): Promise<void> {
-  await mkdir(dirname(file), { recursive: true })
-  const temp = `${file}.tmp`
-  await writeFile(temp, JSON.stringify(data), 'utf8')
-  await rename(temp, file)
+  const before = writing.get(file)
+  const mine = (async () => {
+    await before?.catch(() => undefined)
+    await mkdir(dirname(file), { recursive: true })
+    const temp = `${file}.tmp`
+    await writeFile(temp, JSON.stringify(data), 'utf8')
+    await rename(temp, file)
+  })()
+  writing.set(file, mine)
+  try {
+    await mine
+  } finally {
+    if (writing.get(file) === mine) writing.delete(file)
+  }
 }
 
 export async function loadAutomations(): Promise<Automation[]> {
