@@ -21,8 +21,13 @@ export const SIM_ARG = '--simular-contas'
 export const SIM_ENV = 'THE_TREE_TESTE'
 
 /** Só na instância de teste, e só quando pedido. */
-export function wanted(packaged: boolean, argv: string[], env: NodeJS.ProcessEnv): boolean {
-  return !packaged && env[SIM_ENV] === '1' && argv.includes(SIM_ARG)
+export function wanted(
+  packaged: boolean,
+  argv: string[],
+  env: NodeJS.ProcessEnv,
+  arg = SIM_ARG
+): boolean {
+  return !packaged && env[SIM_ENV] === '1' && argv.includes(arg)
 }
 
 const DAYS_30 = 30 * 24 * 60 * 60

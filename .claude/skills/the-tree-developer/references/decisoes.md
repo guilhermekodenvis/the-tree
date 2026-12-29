@@ -398,7 +398,8 @@ cadastrados".
   Recado de agente que chega nesse instante espera, para não acordar quem acabou de parar.
 - **Para as automações também** (`engine.stopProject`; decisão da revisão de segurança, trocada na rodada C): cancela
   as que rodam, as da fila e as que esperam aprovação. O card de uma automação parada assim fica onde
-  está: a regra de "se falhar" poderia levá-lo a uma coluna que roda outra.
+  está: a regra de "se falhar" poderia levá-lo a uma coluna que roda outra. O botão aparece também quando
+  só há automação ativa (DV17).
 
 ## Painel ao lado da conversa (v1.2)
 
@@ -991,7 +992,8 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   no projeto, as chaves `web-public` (sem as contas) e `web` (com). Quem vem da 0.1.7 não ganha nada
   ligado: `browser` antigo vira o sem contas, do jeito que estava, no app e em cada projeto.
 - **Retrato** = texto visível (até 8 mil caracteres) + até 150 clicáveis/campos com `ref`. Até 3 abas
-  por conversa. "Sites permitidos" (`web-browser.json`) continua como teto para o uso das contas.
+  por conversa. "Sites permitidos" (`web-browser.json`) é o teto para o uso **das contas**; sem as contas,
+  qualquer site público abre (confirmado pelo CEO, DV16).
 - **Contas abertas**: nomes de sites com cookie seguro, httpOnly e de mais de um dia; no Google, só os
   cookies da sessão. A tela nunca vê cookie nem valor. "Sair de todas as contas" apaga o perfil.
 - O Chrome às vezes leva uns 10 segundos para fechar (até com a configuração de fábrica): o app espera

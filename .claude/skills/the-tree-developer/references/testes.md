@@ -102,6 +102,12 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   janela e peça a um agente `http://painel.teste` com as contas; os cartões são os de verdade. "Publicar"
   serve para o cartão de mexer e `outro.teste` para sair do site aprovado. Nunca existe no app instalado
   (`tools/web-sim.ts`).
+- **Agentes de mentira**: `npm run teste -- --simular-agentes`. Claude e ChatGPT respondem um texto curto, sem
+  gastar limite. Palavras na mensagem mandam no resto: `@@limite@@` (acaba e renova em 1 minuto),
+  `@@limite-sem-hora@@`, `@@limite-sempre@@`, `@@compactar@@`, `@@trabalhar:20@@`, `@@pedir@@`. O que cada um
+  recebeu, com o tamanho, fica em `<dados>/recebido.jsonl`. Nunca existe no app instalado (`src/main/test-sims.ts`).
+- **Relógio adiantado**: com `--simular-adiantar`, escreva as horas em `<dados>/adiantar.txt` (49 vence uma
+  aprovação de 2 dias; vazio volta). Só adianta: voltar o relógio deixa coisas gravadas no futuro.
 - Para ver o **medidor de uso** em outros estados sem gastar o limite:
   `--simular-uso=claude:86:65,codex:100:42` (percentual e minutos para renovar), ou
   `sem-dado`, `carregando` e `desconectada` no lugar dos números. Só em desenvolvimento.

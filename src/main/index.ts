@@ -154,6 +154,11 @@ async function start(): Promise<void> {
   if (import.meta.env.DEV) {
     const sim = await import('./tools/web-sim')
     if (sim.wanted(app.isPackaged, process.argv, process.env)) await sim.startSimulator()
+    const sims = await import('./test-sims')
+    const on = [sims.AGENTS_ARG, sims.CLOCK_ARG].some((arg) =>
+      sim.wanted(app.isPackaged, process.argv, process.env, arg)
+    )
+    if (on) sims.startSims((await import('./agents/manager')).adapters)
   }
   serveAttachments()
   const { agents, engine } = registerIpc({

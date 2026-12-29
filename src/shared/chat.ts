@@ -190,6 +190,7 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
       return [...items, { kind: 'error', id: newId(), at: Date.now(), text: event.message }]
     case 'status':
     case 'resume-id':
+    case 'compacted':
       return items
   }
 }

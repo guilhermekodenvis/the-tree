@@ -223,6 +223,10 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
       }
       break
     }
+    case 'system': {
+      if (message.subtype === 'compact_boundary') emit({ type: 'compacted', sessionId })
+      break
+    }
     case 'rate_limit_event': {
       // Vem um pouco antes do erro e traz a hora em que o limite renova.
       const { status, resetsAt } = message.rate_limit_info
@@ -252,7 +256,7 @@ function translate(sessionId: string, session: Live, message: SDKMessage): void 
         const resetsAt = session.limitResetsAt ?? knownReset('claude')
         limitReached('claude', resetsAt)
         session.failureShown = true
-        emit({ type: 'error', sessionId, message: limitText('claude', resetsAt, Date.now()) })
+        emit({ type: 'error', sessionId, message: limitText('claude', resetsAt, Date.now()), limit: { resetsAt } })
       } else if (message.error && !session.interrupted) {
         session.failureShown = true
         // O código às vezes é só "unknown"; o motivo de verdade vem escrito como resposta.

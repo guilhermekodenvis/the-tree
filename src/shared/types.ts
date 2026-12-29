@@ -363,7 +363,10 @@ export type AgentEvent =
   /** Aviso neutro na conversa (ex.: "Resposta interrompida."). */
   | { type: 'note'; sessionId: string; message: string }
   | { type: 'status'; sessionId: string; status: SessionStatus }
-  | { type: 'error'; sessionId: string; message: string }
+  /** `limit`: parou porque o limite de uso acabou, e quando renova (null = não se sabe). */
+  | { type: 'error'; sessionId: string; message: string; limit?: { resetsAt: number | null } }
+  /** O agente resumiu o começo da conversa: o que o app mandou antes pode ter se perdido. */
+  | { type: 'compacted'; sessionId: string }
   /** Identificador que o agente usa para retomar esta conversa depois. Não aparece na tela. */
   | { type: 'resume-id'; sessionId: string; resumeId: string }
 

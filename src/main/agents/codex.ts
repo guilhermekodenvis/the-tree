@@ -302,7 +302,8 @@ async function showLimit(sessionId: string, session: Live): Promise<void> {
   session.emit({
     type: 'error',
     sessionId,
-    message: limitText('codex', resetsAt, Date.now())
+    message: limitText('codex', resetsAt, Date.now()),
+    limit: { resetsAt }
   })
 }
 
@@ -336,6 +337,10 @@ function handleNotification(sessionId: string, session: Live, note: ServerNotifi
     case 'item/started':
     case 'item/completed': {
       const item = params.item as CodexItem
+      if (item.type === 'contextCompaction') {
+        if (note.method === 'item/completed') emit({ type: 'compacted', sessionId })
+        return
+      }
       if (item.type === 'agentMessage') {
         // Mensagem que veio inteira, sem pedaços: mostra de uma vez ao terminar.
         if (note.method === 'item/completed' && !session.streamed.has(item.id) && item.text) {
@@ -350,6 +355,9 @@ function handleNotification(sessionId: string, session: Live, note: ServerNotifi
       if (line) emit({ type: 'tool', sessionId, id: item.id, ...line })
       return
     }
+    case 'thread/compacted':
+      emit({ type: 'compacted', sessionId })
+      return
     case 'serverRequest/resolved': {
       // O pedido deixou de valer sem resposta nossa (ex.: o turno foi interrompido).
       const requestId = String(params.requestId)
