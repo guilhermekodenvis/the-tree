@@ -167,6 +167,7 @@ const api: TreeApi = {
   },
   conversations: {
     list: (projectId) => ipcRenderer.invoke('conversations:list', projectId),
+    search: (projectId, term) => ipcRenderer.invoke('conversations:search', projectId, term),
     open: (projectId, id) => ipcRenderer.invoke('conversations:open', projectId, id),
     onUpdate: (listener) => listen<ConversationUpdate>('conversations:update', listener),
     send: (projectId, conversationId, messageId, message) =>

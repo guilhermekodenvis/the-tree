@@ -26,6 +26,7 @@ import { AgentManager } from './agents/manager'
 import { loadCatalog, startCatalog } from './agents/catalog'
 import { currentCatalog } from '../shared/agents'
 import { accentColor, watchAccent } from './accent'
+import { search } from './agents/search'
 import { AutomationEngine, type EngineHooks } from './automations/engine'
 import * as connectors from './connectors/store'
 import * as accounts from './accounts/service'
@@ -394,6 +395,9 @@ export function registerIpc(hooks: {
   )
 
   ipcMain.handle('conversations:list', (_e, projectId: string) => agents.list(projectId))
+  ipcMain.handle('conversations:search', (_e, projectId: string, term: unknown) =>
+    search(projectId, term)
+  )
   ipcMain.handle('conversations:open', (_e, projectId: string, id: string) =>
     agents.open(projectId, id)
   )

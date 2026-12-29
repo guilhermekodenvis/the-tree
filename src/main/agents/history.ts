@@ -30,7 +30,7 @@ const MAX_CHANGES = 200
 const cache = new Map<string, ProjectChats>()
 const timers = new Map<string, NodeJS.Timeout>()
 
-function fileOf(projectId: string): string {
+export function fileOf(projectId: string): string {
   // O id é um UUID gerado pelo app; a checagem impede um caminho estranho de escapar da pasta.
   if (!/^[\w-]+$/.test(projectId)) throw new Error(`Id de projeto inválido: ${projectId}`)
   return join(app.getPath('userData'), 'chats', `${projectId}.json`)
@@ -40,7 +40,7 @@ function fileOf(projectId: string): string {
  * Formato antigo (uma conversa por projeto: { agent, items, resumeId }) vira uma
  * lista com essa conversa só, para nada salvo antes se perder.
  */
-function migrate(parsed: unknown): ProjectChats {
+export function migrate(parsed: unknown): ProjectChats {
   const data = parsed as Partial<ProjectChats> & Partial<ConversationRecord>
   if (Array.isArray(data.conversations)) {
     const { conversations, changes } = data
@@ -172,6 +172,10 @@ export function logChange(projectId: string, change: AgentChangeLog): void {
   cache.set(projectId, { ...data, changes })
   scheduleSave(projectId)
 }
+
+/** Conversas do projeto que já estão na memória; undefined = nada foi lido ainda. */
+export const loaded = (projectId: string): ConversationRecord[] | undefined =>
+  cache.get(projectId)?.conversations
 
 /**
  * Conversa já carregada na memória, sem esperar o disco. As atualizações durante

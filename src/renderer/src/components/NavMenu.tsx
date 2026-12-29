@@ -21,11 +21,12 @@ interface Props {
   collapsed: boolean
   onToggle(): void
   onNavigate(section: Section): void
+  onSearch(): void
   /** Conteúdo abaixo dos itens (a seção "Chats rápidos"). */
   children?: ReactNode
 }
 
-export function NavMenu({ active, collapsed, onToggle, onNavigate, children }: Props) {
+export function NavMenu({ active, collapsed, onToggle, onNavigate, onSearch, children }: Props) {
   return (
     <nav className={`nav ${collapsed ? 'nav--collapsed' : ''}`} aria-label="Menu principal">
       <IconButton
@@ -36,6 +37,18 @@ export function NavMenu({ active, collapsed, onToggle, onNavigate, children }: P
         onClick={onToggle}
       />
       <ul className="nav__list">
+        <li>
+          <button
+            type="button"
+            className="nav-link"
+            aria-haspopup="dialog"
+            title="Pesquisar conversas (Ctrl+K)"
+            onClick={onSearch}
+          >
+            <Icon name="search" />
+            <span className="nav-link__label">Pesquisar</span>
+          </button>
+        </li>
         {ITEMS.map((item) => (
           <li key={item.id}>
             <button

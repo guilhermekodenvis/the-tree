@@ -13,6 +13,7 @@ import type { Board, ColumnRules } from './board'
 import type { AgentCatalog } from './agents'
 import type { AgentUsage } from './usage'
 import type { ConversationActivity } from './activity'
+import type { SearchPage } from './search'
 import type { SummaryEdit } from './summary'
 import type { ConversationTiming } from './timing'
 
@@ -768,6 +769,8 @@ export interface TreeApi {
   conversations: {
     /** Conversas do projeto, na ordem escolhida. Não inicia nenhum processo. */
     list(projectId: string): Promise<Conversation[]>
+    /** Procura no nome e no texto das conversas de um projeto (só para a tela). */
+    search(projectId: string, term: string): Promise<SearchPage>
     /** A conversa como está agora: histórico e o que o agente dela está fazendo. */
     open(projectId: string, conversationId: string): Promise<ConversationSnapshot>
     /**

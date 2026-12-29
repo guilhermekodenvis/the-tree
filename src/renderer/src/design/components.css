@@ -531,6 +531,18 @@
   width: 2px;
 }
 
+/* Embrulho de cada item, só para achá-lo: não ocupa lugar nem muda o alinhamento. */
+.chat__item {
+  display: contents;
+}
+
+/* Mensagem a que a pesquisa levou. */
+.chat__item--found > * {
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 4px;
+}
+
 /* Balão de mensagem: o do agente é texto corrido; o do usuário fica destacado à direita. */
 .bubble {
   max-width: 100%;
@@ -3564,6 +3576,73 @@ button.group__title:hover {
   min-height: 0;
   padding: var(--space-4) var(--space-6) var(--space-6);
   overflow-y: auto;
+}
+
+/* Pesquisa: a janela começa no alto e não pula de lugar conforme os resultados chegam. */
+.modal-backdrop--top {
+  align-items: flex-start;
+}
+
+.search__field {
+  flex-shrink: 0;
+  padding: 0 var(--space-6);
+}
+
+.search__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.search__result {
+  align-self: stretch;
+  min-width: 0;
+}
+
+.search__row {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  text-align: left;
+}
+
+.search__row:hover,
+.search__row:focus-visible {
+  background: var(--color-subtle-hover);
+}
+
+.search__row--name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.search__name {
+  font-weight: var(--weight-semibold);
+}
+
+.search__hit {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.search__who {
+  color: var(--color-text-tertiary);
+}
+
+.search__mark {
+  border-radius: var(--radius-small);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-text);
+  font-weight: var(--weight-semibold);
+}
+
+.search__more {
+  padding: 0 var(--space-3);
 }
 
 /* ---- Aviso de atualização pronta -------------------------------------------------- */

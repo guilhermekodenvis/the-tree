@@ -17,6 +17,7 @@ import type {
 } from '../../../shared/types'
 import type { Chat } from '../hooks/useConversations'
 import { isEmptyDraft, useDraft, type ConversationRef } from '../lib/drafts'
+import { jumpTo, useJump } from '../lib/jump'
 import { useTiming } from '../lib/timing'
 import { AttachmentList } from './AttachmentList'
 import { Composer } from './Composer'
@@ -91,6 +92,9 @@ function readPanelOpen(): boolean {
 /** Distância do fim (em px) abaixo da qual a conversa segue rolando sozinha. */
 const STICKY_SCROLL = 80
 
+/** Quanto tempo a mensagem achada fica realçada. */
+const FOUND_MS = 2000
+
 function statusText(chat: Chat, starting: boolean): string {
   if (starting) return 'Iniciando…'
   if (chat.sessionId === null && chat.status === 'idle') {
@@ -164,6 +168,33 @@ export function ChatView(props: Props) {
       }),
     [conversationId]
   )
+
+  // Veio da pesquisa ou de "Esperando você": vai à mensagem pedida, que fica realçada um
+  // instante. A conversa pode ainda estar carregando; tenta de novo quando os itens chegam.
+  const jump = useJump(conversationId)
+  const [found, setFound] = useState<string | null>(null)
+  useEffect(() => {
+    const list = listRef.current
+    if (!jump || !visible || !list) return
+    if (jump.item === null) {
+      stickToBottom.current = true
+      list.scrollTop = list.scrollHeight
+      jumpTo(null)
+      return
+    }
+    // O embrulho da mensagem não ocupa lugar: quem tem posição é o que está dentro.
+    const target = list.querySelector(`[data-item="${CSS.escape(jump.item)}"]`)?.firstElementChild
+    if (!target) return
+    stickToBottom.current = false
+    target.scrollIntoView({ block: target.clientHeight > list.clientHeight ? 'start' : 'center' })
+    setFound(jump.item)
+    jumpTo(null)
+  }, [jump, visible, chat.items])
+  useEffect(() => {
+    if (!found) return
+    const timer = window.setTimeout(() => setFound(null), FOUND_MS)
+    return () => window.clearTimeout(timer)
+  }, [found])
 
   const info = agentInfo(agent)
   const busy = starting || chat.status === 'running' || chat.status === 'waiting'
@@ -259,27 +290,32 @@ export function ChatView(props: Props) {
             </p>
           )}
           {chat.items.map((item) => (
-            <ChatItemView
+            <div
               key={`${item.kind}-${item.id}`}
-              item={item}
-              conversation={{ projectId, conversationId }}
-              unsentActions={
-                item.kind === 'user' && item.unsent?.state === 'failed' ? (
-                  <UnsentActions
-                    conversationId={conversationId}
-                    busy={busy}
-                    onRetry={() => {
-                      stickToBottom.current = true
-                      onRetry(item.id)
-                    }}
-                    onEdit={() => onEditUnsent(item.id)}
-                  />
-                ) : undefined
-              }
-              onRespond={onRespond}
-              onAnswer={onAnswer}
-              onOpenFile={openFile}
-            />
+              data-item={`${item.kind}-${item.id}`}
+              className={`chat__item ${found === `${item.kind}-${item.id}` ? 'chat__item--found' : ''}`}
+            >
+              <ChatItemView
+                item={item}
+                conversation={{ projectId, conversationId }}
+                unsentActions={
+                  item.kind === 'user' && item.unsent?.state === 'failed' ? (
+                    <UnsentActions
+                      conversationId={conversationId}
+                      busy={busy}
+                      onRetry={() => {
+                        stickToBottom.current = true
+                        onRetry(item.id)
+                      }}
+                      onEdit={() => onEditUnsent(item.id)}
+                    />
+                  ) : undefined
+                }
+                onRespond={onRespond}
+                onAnswer={onAnswer}
+                onOpenFile={openFile}
+              />
+            </div>
           ))}
           {startError && (
             <p className="notice" role="alert">

@@ -666,6 +666,22 @@ cadastrados".
   Claude Code antigo demais para receber os MCPs pela entrada do processo diz para atualizar
   o app (`failureText`, em `claude.ts`).
 
+## Pesquisar conversas (v1.8)
+
+- "Pesquisar" no alto do menu lateral ou Ctrl+K. Procura no nome e no texto das conversas
+  de todos os projetos (abertos ou não) e dos chats rápidos, a partir de 2 letras, sem
+  diferença de maiúscula nem de acento.
+- **Só entram dois tipos de item**: o que o dono escreveu e as respostas do agente
+  (`src/main/agents/search.ts`). Perguntas, autorizações, uso de ferramenta, notas, erros e
+  mensagens de outros agentes ficam de fora por construção. Resposta secreta nunca aparece,
+  nem na contagem.
+- É **só da tela**: nenhuma ferramenta de agente pesquisa (há teste), nada sai do computador
+  e o que foi pesquisado não é guardado.
+- A tela pergunta a um projeto por vez, para os resultados entrarem conforme chegam. Projeto
+  fechado é lido à parte e o texto fica na memória só por 2 minutos sem uso.
+- O clique num trecho abre a conversa nele, realçado por 2 segundos; o clique no nome abre no
+  fim. Quem leva é `src/renderer/src/lib/jump.ts`, o mesmo de "Esperando você".
+
 ## Chats rápidos
 
 - No menu lateral, abaixo de Conectores: linha divisória, "Chats rápidos", a lista e

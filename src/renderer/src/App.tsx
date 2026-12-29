@@ -19,8 +19,10 @@ import { ConnectorsScreen } from './components/ConnectorsScreen'
 import { ModelsScreen } from './components/ModelsScreen'
 import { McpScreen } from './components/McpScreen'
 import { QuickChatList, QuickChatScreen } from './components/QuickChats'
+import { SearchWindow } from './components/SearchWindow'
 import { UpdateBanner } from './components/UpdateBanner'
 import { useActivity } from './lib/activity'
+import { jumpTo } from './lib/jump'
 import type { OpenRunTarget } from './components/automations/AutomationsTab'
 import { Button } from './components/ui/Button'
 import { Icon } from './components/ui/Icon'
@@ -116,6 +118,38 @@ export function App() {
     [openTab, setTab]
   )
 
+  // Leva a uma conversa (pesquisa, "Esperando você"), na mensagem pedida ou no fim.
+  const goTo = useCallback(
+    async (projectId: string, conversationId: string, item: string | null): Promise<boolean> => {
+      const list = await window.api.conversations.list(projectId).catch(() => [])
+      if (!list.some((c) => c.id === conversationId)) return false
+      setPicking(false)
+      jumpTo({ conversationId, item })
+      selectRef.current(projectId, conversationId)
+      if (projectId === QUICK_PROJECT_ID) setSection('quick')
+      else {
+        setSection('projects')
+        openTab(projectId)
+        setTab(projectId, 'agents')
+      }
+      return true
+    },
+    [openTab, setTab]
+  )
+
+  const [searching, setSearching] = useState(false)
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (!event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return
+      event.preventDefault()
+      // Com outra janela aberta por cima, a pesquisa ficaria presa atrás dela.
+      if (!document.querySelector('[aria-modal="true"]')) setSearching(true)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+  const closeSearch = useCallback(() => setSearching(false), [])
+
   // Conversa que está na tela: o que ela tinha de novo passa a visto, e ela não gera
   // avisos do Windows enquanto você estiver nela.
   let viewing: string | null = null
@@ -177,6 +211,7 @@ export function App() {
         active={section}
         collapsed={collapsed}
         onToggle={toggleNav}
+        onSearch={() => setSearching(true)}
         onNavigate={(next) => {
           setSection(next)
           setPicking(false)
@@ -257,6 +292,9 @@ export function App() {
           />
         ))}
       </div>
+      {searching && (
+        <SearchWindow projects={projects.projects} onOpen={goTo} onClose={closeSearch} />
+      )}
     </div>
   )
 }
