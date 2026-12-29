@@ -28,10 +28,15 @@ export const LOOP_WARNING = 'Parei: este card ficou indo e voltando entre coluna
 export type CardActor =
   { kind: 'user' } | { kind: 'automation'; name: string } | { kind: 'agent'; name: string }
 
+/** Textos do card que alguém escreve. */
+export type CardField = 'title' | 'description'
+
 /** Uma linha do histórico do card. Colunas e automações guardam o nome da época. */
 export type CardEvent =
   | { at: number; kind: 'created'; column: string; by: CardActor }
   | { at: number; kind: 'moved'; from: string; to: string; by: CardActor }
+  /** Título ou descrição trocados. Várias trocas seguidas da mesma pessoa são uma linha só. */
+  | { at: number; kind: 'edited'; fields: CardField[]; by: CardActor }
   /** Uma automação disparada pela regra de uma coluna mudou de estado. */
   | {
       at: number
@@ -84,6 +89,8 @@ export interface BoardCard {
   title: string
   /** Markdown. */
   description: string
+  /** Quem escreveu cada texto como ele está agora. Ausente = card de antes da 0.1.8. */
+  authors?: Partial<Record<CardField, CardActor>>
   createdAt: number
   updatedAt: number
   history: CardEvent[]

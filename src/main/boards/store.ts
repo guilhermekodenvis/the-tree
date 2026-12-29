@@ -20,6 +20,7 @@ import {
   type BoardCard,
   type BoardColumn,
   type CardActor,
+  type CardField,
   type CardEvent,
   type ColumnRules
 } from '../../shared/board'
@@ -176,6 +177,9 @@ function cleanText(value: unknown, max: number, what: string): string {
   return text
 }
 
+const sameActor = (a: CardActor, b: CardActor): boolean =>
+  a.kind === b.kind && ('name' in a ? a.name : '') === ('name' in b ? b.name : '')
+
 export function addEvent(card: BoardCard, event: CardEvent): void {
   card.history.push(event)
   if (card.history.length > CARD_HISTORY_LIMIT) {
@@ -299,6 +303,7 @@ export async function addCard(
       description,
       createdAt: now,
       updatedAt: now,
+      authors: { title: by, description: by },
       history: [{ at: now, kind: 'created', column: column.name, by }]
     }
     place(board, card, column.id, Number.MAX_SAFE_INTEGER)
@@ -307,7 +312,7 @@ export async function addCard(
   return { board, card: value }
 }
 
-/** Troca o título e/ou a descrição. */
+/** Troca o título e/ou a descrição, e guarda quem trocou. */
 export async function updateCard(
   projectId: string,
   cardId: unknown,
@@ -324,9 +329,23 @@ export async function updateCard(
         : ''
   const { board, value } = await update(projectId, by, (board) => {
     const card = cardOf(board, cardId)
+    const fields: CardField[] = []
+    if (title !== undefined && title !== card.title) fields.push('title')
+    if (description !== undefined && description !== card.description) fields.push('description')
+    if (fields.length === 0) return card
     if (title !== undefined) card.title = title
     if (description !== undefined) card.description = description
     card.updatedAt = Date.now()
+    for (const field of fields) card.authors = { ...card.authors, [field]: by }
+    // A descrição grava a cada pausa na digitação: trocas seguidas da mesma pessoa somam numa
+    // linha só, senão uma edição longa empurraria o resto do histórico para fora do limite.
+    const last = card.history.at(-1)
+    if (last?.kind === 'edited' && sameActor(last.by, by)) {
+      last.at = card.updatedAt
+      last.fields = [...new Set([...last.fields, ...fields])]
+    } else {
+      addEvent(card, { at: card.updatedAt, kind: 'edited', fields, by })
+    }
     return card
   })
   return { board, card: value }

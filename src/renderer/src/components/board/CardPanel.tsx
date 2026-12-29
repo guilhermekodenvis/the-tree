@@ -24,6 +24,11 @@ function describeEvent(event: CardEvent): string {
       return `Criado em "${event.column}" ${describeActor(event.by)}`
     case 'moved':
       return `Movido de "${event.from}" para "${event.to}" ${describeActor(event.by)}`
+    case 'edited': {
+      const one = event.fields[0] === 'title' ? 'Título mudado' : 'Descrição mudada'
+      const what = event.fields.length > 1 ? 'Título e descrição mudados' : one
+      return `${what} ${describeActor(event.by)}`
+    }
     case 'run':
       return event.status === 'waiting'
         ? `A automação ${event.automation} está aguardando a sua aprovação`

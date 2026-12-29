@@ -68,6 +68,9 @@ mudar uma regra destas, confirme com ele antes.
   endereço do servidor identifica projeto + nome da conversa (ou "automação X"), que
   vai no histórico ("por um agente (Claude 1)"). Liberadas por projeto (chave `board`
   em Configurações, padrão liberado); passam sem pedir autorização.
+- **Quem escreveu o quê** (v1.8): editar título ou descrição vira linha no histórico, com o autor, e o card
+  guarda o autor de cada texto (`authors`). Trocas seguidas da mesma pessoa somam numa linha só, para uma
+  edição longa não empurrar o resto para fora do limite. Gravar o mesmo texto não conta.
 
 ## Agentes cuidando do projeto (v1.5)
 
