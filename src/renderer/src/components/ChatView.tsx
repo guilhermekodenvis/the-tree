@@ -445,6 +445,23 @@ function UnsentActions({
 /** Um item da conversa (também usado no histórico das automações). */
 const showWhole = (el: HTMLElement | null): void => el?.scrollIntoView({ block: 'nearest' })
 
+/** Cada mudança com o antes e o depois. */
+export function ChangeList({ changes }: { changes: NoteChange[] }) {
+  return changes.map((change, index) => (
+    <div key={index} className="chat__change">
+      <span className="settings-row__name">{change.label}</span>
+      {change.before !== undefined && (
+        <>
+          <span className="text-caption">Antes</span>
+          <pre className="permission__detail">{change.before || 'Nenhuma'}</pre>
+          <span className="text-caption">Depois</span>
+        </>
+      )}
+      <pre className="permission__detail">{change.after || 'Nenhuma'}</pre>
+    </div>
+  ))
+}
+
 /** Nota de uma mudança feita por um agente, com o antes e o depois ali mesmo. */
 function ChangeNote({ text, changes }: { text: string; changes: NoteChange[] }) {
   const [open, setOpen] = useState(false)
@@ -470,19 +487,7 @@ function ChangeNote({ text, changes }: { text: string; changes: NoteChange[] }) 
       {open && (
         // No fim da conversa, abriria escondido embaixo da caixa de mensagem.
         <div className="chat__changes" ref={showWhole}>
-          {changes.map((change, index) => (
-            <div key={index} className="chat__change">
-              <span className="settings-row__name">{change.label}</span>
-              {change.before !== undefined && (
-                <>
-                  <span className="text-caption">Antes</span>
-                  <pre className="permission__detail">{change.before || 'Nenhuma'}</pre>
-                  <span className="text-caption">Depois</span>
-                </>
-              )}
-              <pre className="permission__detail">{change.after || 'Nenhuma'}</pre>
-            </div>
-          ))}
+          <ChangeList changes={changes} />
         </div>
       )}
     </>

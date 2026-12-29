@@ -14,13 +14,27 @@ import type { Access, Level } from './web'
 
 /** Autorizações do dono: sessão → endereço exato → até onde. */
 const grants = new Map<string, Map<string, Level>>()
+/** O que uma execução pode usar agora. `off`: há sites marcados, mas não valem nela. */
+export interface RunSites {
+  sites: string[]
+  /** 'changed': a automação mudou e o dono não confirmou. 'foreign': texto de agente entrou nela. */
+  off?: 'changed' | 'foreign'
+}
+
+const OFF: Record<NonNullable<RunSites['off']>, string> = {
+  changed:
+    'A automação mudou depois que o dono marcou os sites com as contas dele, e ele ainda não confirmou. Até lá ela não usa as contas.',
+  foreign:
+    'Esta execução traz um texto escrito por agente que o dono não leu, então ela não usa as contas dele.'
+}
+
 /** Passos de automação rodando: sessão → os sites marcados pelo dono, lidos na hora. */
-const automations = new Map<string, () => Promise<string[]>>()
+const automations = new Map<string, () => Promise<RunSites>>()
 /** Cartões abertos: dois pedidos iguais ao mesmo tempo viram um cartão só. */
 const asking = new Map<string, Promise<void>>()
 
 /** O passo de automação começou: as contas valem só nos sites que o dono marcou. */
-export function registerAutomation(owner: string, sites: () => Promise<string[]>): void {
+export function registerAutomation(owner: string, sites: () => Promise<RunSites>): void {
   automations.set(owner, sites)
 }
 
@@ -48,7 +62,7 @@ export function accessOf(caller: Caller): Access {
   const mayRead = async (host: string): Promise<boolean> => {
     if (!(await accountsAllowed(projectId))) return false
     const sites = automations.get(owner)
-    if (sites) return (await sites()).includes(host)
+    if (sites) return (await sites()).sites.includes(host)
     return granted(host) !== undefined || (await isCeo(caller))
   }
 
@@ -87,7 +101,9 @@ export function accessOf(caller: Caller): Access {
       }
       const sites = automations.get(owner)
       if (sites) {
-        if ((await sites()).includes(host)) return
+        const { sites: marked, off } = await sites()
+        if (off) throw new Error(`${OFF[off]} Sem as contas (sem com_contas), dá para abrir ${host}.`)
+        if (marked.includes(host)) return
         throw new Error(
           `Esta automação não pode usar as contas em ${host}. O dono marca os sites dela na aba Automações, no gatilho, em "Sites com as contas". Sem as contas (sem com_contas), dá para abrir.`
         )

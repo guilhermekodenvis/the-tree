@@ -127,7 +127,7 @@ describe('S18 (e): automação usa contas só nos sites que o dono marcou', () =
     const w = await world()
     let sites: string[] = []
     const caller = { projectId: w.projectId, actor: 'automação X', owner: randomUUID() }
-    registerAutomation(caller.owner, async () => sites)
+    registerAutomation(caller.owner, async () => ({ sites }))
     const access = accessOf(caller)
     await assert.rejects(access.require('ads.exemplo.com', 'read', '', signal), /não pode usar as contas/)
     sites = ['ads.exemplo.com']

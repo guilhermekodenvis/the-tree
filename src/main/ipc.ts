@@ -381,6 +381,10 @@ export function registerIpc(hooks: {
     })
     return engine.setWebSites(id, [...new Set(hosts)].slice(0, 30))
   })
+  ipcMain.handle('automations:webSites', (_e, id: string) => engine.webSites(id))
+  ipcMain.handle('automations:confirmWebSites', (_e, id: string, print: unknown) =>
+    engine.confirmWebSites(id, print)
+  )
   ipcMain.handle('automations:remove', (_e, id: string) => engine.remove(id))
   ipcMain.handle('automations:run', (_e, id: string, guidance?: unknown) =>
     engine.runNow(id, { text: guidance, from: { kind: 'owner' } })

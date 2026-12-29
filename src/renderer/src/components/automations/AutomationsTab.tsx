@@ -325,6 +325,22 @@ function AutomationView({
         </p>
       )}
 
+      {summary.sitesSuspended && selected !== TRIGGER_ID && (
+        <p className="notice automation__notice">
+          Esta automação mudou e não usa mais as suas contas.{' '}
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              onViewChange('flow')
+              setSelected(TRIGGER_ID)
+            }}
+          >
+            Ver o que mudou
+          </button>
+        </p>
+      )}
+
       {view === 'flow' ? (
         <div className="automation__body">
           <FlowCanvas
@@ -355,6 +371,7 @@ function AutomationView({
             <TriggerPanel
               automation={draft}
               nextRunAt={nextRunAt}
+              stamp={`${summary.automation.updatedAt} ${summary.sitesSuspended}`}
               onChange={update}
               onClose={() => setSelected(null)}
             />

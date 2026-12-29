@@ -11,7 +11,7 @@ import { adapters } from '../agents/manager'
 import { setWorking } from '../agents/working'
 import { toolsFor } from '../tools/agent-tools'
 import { releaseCaller } from '../tools/server'
-import { registerAutomation } from '../tools/web-access'
+import { registerAutomation, type RunSites } from '../tools/web-access'
 import { refreshUsage } from '../usage/service'
 
 /** Tempo máximo de uma resposta antes de o passo falhar. */
@@ -22,7 +22,7 @@ export interface AgentRunInput {
   /** Projeto da automação: decide quais ferramentas o agente recebe. */
   projectId: string
   /** Sites em que o dono deixou esta automação usar as contas dele, como estão agora. */
-  webSites(): Promise<string[]>
+  webSites(): Promise<RunSites>
   /** Quem aparece no histórico dos cards que o agente mexer (ex.: "automação X"). */
   actor: string
   cwd: string

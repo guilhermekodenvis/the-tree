@@ -28,6 +28,7 @@ import {
   type AgentStep,
   type Automation,
   type AutomationRun,
+  type AutomationSites,
   type AutomationSummary,
   type Frame,
   type Guidance,
@@ -45,8 +46,10 @@ import * as skills from '../skills/store'
 import { quoted } from '../agents/text'
 import { runAgentOnce } from './agent-run'
 import { authorOf, cited, cleanText, senderOf } from './guidance'
+import type { RunSites } from '../tools/web-access'
 import { openCell, type Cell } from './isolation'
 import { coerce, render, show } from './js'
+import { changesBetween, sealOf, skillPrint } from './seal'
 import * as store from './store'
 
 /** Atraso a partir do qual um disparo conta como "perdido". */
@@ -158,6 +161,7 @@ export class AutomationEngine {
       .sort((a, b) => b.createdAt - a.createdAt)[0]
     return {
       automation,
+      sitesSuspended: (await this.sitesOf(automation)).suspended,
       nextRunAt: this.nextRun(automation),
       active: active ? { runId: active.id, status: active.status } : null,
       unseen: runs.filter((r) => !r.seen && ATTENTION.includes(r.status)).length
@@ -217,18 +221,93 @@ export class AutomationEngine {
     return automation
   }
 
-  /**
-   * Sites em que os agentes desta automação podem usar as contas do dono (regra S18). Só a
-   * tela chama: `save`, que as ferramentas dos agentes também usam, não mexe nesta lista.
-   */
-  async setWebSites(id: string, sites: string[]): Promise<AutomationSummary> {
+  // ---- Sites com as contas do dono (regra S18) ----------------------------------
+  //
+  // Só a tela chama os três métodos abaixo: `save`, que as ferramentas dos agentes também usam,
+  // não mexe na lista. O sim do dono vale para o conteúdo que ele viu (seal.ts): mudou um passo,
+  // um prompt, um código ou o texto de uma skill, por quem for, os sites ficam suspensos.
+
+  private async sitesOf(automation: Automation): Promise<AutomationSites> {
+    const sites = automation.webSites ?? []
+    if (sites.length === 0) return { sites, print: '', suspended: false, changes: [] }
+    const now = await sealOf(automation.projectId, automation.steps)
+    const seal = automation.webSeal
+    return {
+      sites,
+      print: now.print,
+      suspended: seal?.print !== now.print,
+      changes: changesBetween(seal ?? { print: '', steps: [], skills: [], connectors: [] }, now)
+    }
+  }
+
+  private async changeSites(
+    id: string,
+    change: (current: Automation) => Promise<Partial<Automation>>
+  ): Promise<AutomationSites> {
+    const found = (await store.loadAutomations()).find((a) => a.id === id)
+    if (!found) throw new Error('Esta automação não existe mais.')
+    const made = await change(found)
+    // Entre ler e gravar, um agente pode ter mudado os passos: grava por cima da de agora.
     const all = await store.loadAutomations()
-    const current = all.find((a) => a.id === id)
-    if (!current) throw new Error('Esta automação não existe mais.')
-    const next: Automation = { ...current, webSites: sites }
-    await store.saveAutomations(all.map((a) => (a.id === id ? next : a)))
-    this.hooks.changed(next.projectId)
-    return this.summarize(next)
+    const next = all.map((a) => (a.id === id ? { ...a, ...made } : a))
+    await store.saveAutomations(next)
+    this.hooks.changed(found.projectId)
+    return this.webSites(id)
+  }
+
+  async webSites(id: string): Promise<AutomationSites> {
+    const found = (await store.loadAutomations()).find((a) => a.id === id)
+    if (!found) throw new Error('Esta automação não existe mais.')
+    return this.sitesOf(found)
+  }
+
+  /** Marcar o primeiro site vale para o conteúdo de agora; nos seguintes, nada é confirmado. */
+  setWebSites(id: string, sites: string[]): Promise<AutomationSites> {
+    return this.changeSites(id, async (a) => ({
+      webSites: sites,
+      webSeal:
+        sites.length === 0
+          ? undefined
+          : (a.webSites ?? []).length === 0
+            ? await sealOf(a.projectId, a.steps)
+            : a.webSeal
+    }))
+  }
+
+  confirmWebSites(id: string, print: unknown): Promise<AutomationSites> {
+    return this.changeSites(id, async (a) => {
+      const seal = await sealOf(a.projectId, a.steps)
+      if (seal.print !== print) {
+        throw new Error('A automação mudou de novo enquanto você lia. Veja outra vez.')
+      }
+      return { webSeal: seal }
+    })
+  }
+
+  /**
+   * Sites em que um passo desta execução pode usar as contas, agora. O que vale é o que está
+   * rodando: os passos copiados para a execução e o texto das skills que o agente recebeu, e
+   * não só a automação como está gravada.
+   */
+  private async sitesFor(run: AutomationRun, used: Map<string, string>): Promise<RunSites> {
+    const automation = (await store.loadAutomations()).find((a) => a.id === run.automationId)
+    if (!automation || !automation.webSites?.length) return { sites: [] }
+    const seal = automation.webSeal
+    const [now, running] = [
+      await sealOf(automation.projectId, automation.steps),
+      await sealOf(automation.projectId, run.steps)
+    ]
+    const same =
+      seal !== undefined &&
+      seal.print === now.print &&
+      seal.print === running.print &&
+      [...used].every(([id, print]) => seal.skills.some((s) => s.id === id && s.print === print))
+    if (!same) return { sites: [], off: 'changed' }
+    // Orientação que o dono não leu: um agente mandaria nas contas por ela.
+    if (run.guidance?.from.kind === 'agent' && !run.guidance.allowed) {
+      return { sites: [], off: 'foreign' }
+    }
+    return { sites: automation.webSites }
   }
 
   /** Grava as mudanças feitas na tela (nome, gatilho, passos...), menos os sites com as contas. */
@@ -306,13 +385,15 @@ export class AutomationEngine {
   }
 
   /** "Rodar agora", com ou sem orientação. Devolve o id da execução (que pode ficar na fila). */
-  async runNow(automationId: string, guidance?: { text: unknown; from: Guidance['from'] }): Promise<string> {
+  async runNow(automationId: string, guidance?: { text: unknown; from: Guidance['from']; allowed?: boolean }): Promise<string> {
     const text = cleanText(guidance?.text, 'A orientação')
     return this.enqueue(
       automationId,
       'manual',
       undefined,
-      guidance && text ? { text, from: guidance.from } : undefined
+      guidance && text
+        ? { text, from: guidance.from, ...(guidance.allowed ? { allowed: true as const } : {}) }
+        : undefined
     )
   }
 
@@ -830,6 +911,7 @@ export class AutomationEngine {
     await this.persist(ctx.run)
 
     const chosen = await skills.contents(ctx.run.projectId, step.skills)
+    const used = new Map(step.skills.map((id, i) => [id, skillPrint(chosen[i])]))
     const format = FORMAT_HINT[step.output.variable ? step.output.type : 'text']
     const prompt = withSkills(display + format, chosen)
     const name = agentInfo(step.agent)?.name ?? step.agent
@@ -839,8 +921,7 @@ export class AutomationEngine {
         agent: step.agent,
         projectId: ctx.run.projectId,
         actor: `automação ${ctx.run.automationName}`,
-        webSites: async () =>
-          (await store.loadAutomations()).find((a) => a.id === ctx.run.automationId)?.webSites ?? [],
+        webSites: () => this.sitesFor(ctx.run, used),
         cwd: ctx.cwd,
         settings: resolveSettings(step.agent, { model: step.model, effort: step.effort }),
         prompt,

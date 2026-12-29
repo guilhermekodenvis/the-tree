@@ -2035,6 +2035,39 @@ button.group__title:hover {
   font-family: var(--font-mono);
 }
 
+/* Sites com a sua conta, na automação. */
+.web-sites__list {
+  max-height: calc(8 * var(--size-nav-item));
+  overflow-y: auto;
+}
+
+.web-sites__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-nav-item);
+}
+
+.web-sites__row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.web-sites__off {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-control);
+}
+
+.web-sites__off .chat__change {
+  align-self: stretch;
+  min-width: 0;
+}
+
 /* ---- Formulários dos painéis ------------------------------------------------------ */
 .form-field {
   display: flex;

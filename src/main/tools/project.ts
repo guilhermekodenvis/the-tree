@@ -932,6 +932,17 @@ function codeIn(automation: Automation): Excerpt[] {
   return found
 }
 
+/** O pedido de cada passo de agente. */
+function promptsIn(automation: Automation): Excerpt[] {
+  const found: Excerpt[] = []
+  walk(automation.steps, (step) => {
+    if (step.kind !== 'agent') return
+    const label = `Pedido ao agente, passo "${visible(oneLine(step.name))}"`
+    found.push({ label, code: visible(step.prompt) || '(vazio)' })
+  })
+  return found
+}
+
 /** Cada passo de e-mail por extenso: para onde vai e o que diz. */
 function emailsIn(automation: Automation): (Excerpt & { to: string })[] {
   const found: (Excerpt & { to: string })[] = []
@@ -967,7 +978,13 @@ async function describeForOwner(projectId: string, automation: Automation): Prom
   })
   const code = codeIn(automation)
   const emails = emailsIn(automation)
+  const sites = automation.webSites ?? []
   return [
+    ...(sites.length > 0
+      ? [
+          `Usa as suas contas, para ler e mexer, em: ${sites.join(', ')}. Se o que ela faz mudar, isso fica suspenso até você confirmar na aba Automações.`
+        ]
+      : []),
     ...(runsCode
       ? ['Esta automação roda código no computador, sem perguntar. O código pode mexer em arquivos.']
       : []),
@@ -991,7 +1008,7 @@ const shortName = (automation: Automation): string => visible(clip(oneLine(autom
 
 /** O que muda o que a automação faz. (A data do último disparo muda sozinha.) */
 const contentOf = (a: Automation): string =>
-  JSON.stringify([a.name, a.enabled, a.trigger, a.whenMissed, a.steps])
+  JSON.stringify([a.name, a.enabled, a.trigger, a.whenMissed, a.steps, a.webSites ?? []])
 
 /**
  * Regras S12, S13 e S14. Um agente que não é o CEO só cria, muda ou roda uma automação com passo
@@ -1056,7 +1073,8 @@ async function noteAutomation(
   what: 'criada' | 'mudada' | 'posta para rodar' | 'apagada',
   automation: Automation,
   asked: boolean,
-  guidance = ''
+  guidance = '',
+  suspended = false
 ): Promise<void> {
   const { agents } = need()
   const id = agents.conversationOfSession(caller.owner)
@@ -1068,11 +1086,14 @@ async function noteAutomation(
     caller.projectId,
     id,
     `Automação "${shortName(automation)}" ${what} em ${formatDateTime(Date.now())}${asked ? ', com a sua autorização' : ''}.` +
-      (emails.length > 0 ? ` Envia e-mail para: ${to}.` : ''),
+      (emails.length > 0 ? ` Envia e-mail para: ${to}.` : '') +
+      (what === 'mudada' && suspended
+        ? ' Os sites com as suas contas ficaram suspensos: confirme na aba Automações.'
+        : ''),
     [
       ...(guidance && !told ? [{ label: 'Orientação desta execução', code: visible(guidance) }] : []),
       ...emails,
-      ...(told ? [] : codeIn(automation))
+      ...(told ? [] : [...codeIn(automation), ...promptsIn(automation)])
     ].map(({ label, code }) => ({ label, after: code }))
   )
 }
@@ -1214,9 +1235,12 @@ const AUTOMATION_TOOLS: ToolDef[] = [
       const asked = await authorizeAutomation(caller, 'mudar', [current, next], signal)
       if (asked) await unchanged(caller.projectId, current)
       const saved = await need().engine.save(next)
-      await noteAutomation(caller, 'mudada', saved.automation, asked)
+      await noteAutomation(caller, 'mudada', saved.automation, asked, '', saved.sitesSuspended)
       return json({
         atualizada: saved.automation.id,
+        ...(saved.sitesSuspended
+          ? { aviso: 'Os sites com as contas do dono ficaram suspensos até ele confirmar na tela o que mudou.' }
+          : {}),
         gatilho: describeTrigger(saved.automation.trigger),
         falta_configurar: problemsOf(saved.automation.steps)
       })
@@ -1270,7 +1294,8 @@ const AUTOMATION_TOOLS: ToolDef[] = [
       const self = (await agents.list(caller.projectId)).find((c) => c.id === id)
       const run = await engine.runNow(automation.id, {
         text: guidance,
-        from: { kind: 'agent', name: self?.name ?? caller.actor }
+        from: { kind: 'agent', name: self?.name ?? caller.actor },
+        allowed: asked
       })
       if (!asked && (guidance || codeIn(automation).length + emailsIn(automation).length > 0)) {
         await noteAutomation(caller, 'posta para rodar', automation, asked, guidance)

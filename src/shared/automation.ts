@@ -4,7 +4,7 @@
 // precisam aplicar igual: próxima execução, variáveis visíveis em cada passo e
 // validação.
 import { isKnownAgent } from './agents'
-import type { AgentId, ChatItem } from './types'
+import type { AgentId, ChatItem, NoteChange } from './types'
 
 // ---- Fluxo -------------------------------------------------------------------
 
@@ -163,6 +163,8 @@ export interface Automation {
    * "ads.google.com"). Só ele muda, na tela; ausente = nenhum.
    */
   webSites?: string[]
+  /** O conteúdo que o dono viu ao marcar os sites. Diferente do de agora = sites suspensos. */
+  webSeal?: ContentSeal
   createdAt: number
   updatedAt: number
   /** A partir de quando o horário vale (ao criar, ligar ou trocar o gatilho). */
@@ -171,9 +173,29 @@ export interface Automation {
   lastFireAt: number | null
 }
 
+/** O que uma automação faz, como estava num momento (ver `main/automations/seal.ts`). */
+export interface ContentSeal {
+  print: string
+  steps: Step[]
+  skills: { id: string; name: string; print: string }[]
+  connectors: { id: string; account: string }[]
+}
+
+/** Os sites com as contas, como a tela mostra. */
+export interface AutomationSites {
+  sites: string[]
+  /** Impressão do conteúdo mostrado: só ele é confirmado. */
+  print: string
+  /** A automação mudou depois do sim do dono: os sites não valem até ele confirmar. */
+  suspended: boolean
+  changes: NoteChange[]
+}
+
 /** Automação como aparece na lista, com o que a tela precisa saber dela. */
 export interface AutomationSummary {
   automation: Automation
+  /** Sites com as contas suspensos: o conteúdo mudou e o dono ainda não confirmou. */
+  sitesSuspended: boolean
   /** Próximo disparo pelo horário; null = manual, desligada ou sem próxima data. */
   nextRunAt: number | null
   /** Execução em andamento, aguardando aprovação ou na fila (a mais recente). */
@@ -243,6 +265,8 @@ export interface NodeRecord {
 export interface Guidance {
   text: string
   from: { kind: 'owner' } | { kind: 'agent'; name: string }
+  /** Escrita por agente, e o dono leu e permitiu num cartão. */
+  allowed?: true
 }
 
 /** Tamanho máximo da orientação e do motivo da aprovação. */

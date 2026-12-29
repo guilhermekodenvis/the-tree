@@ -950,6 +950,16 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   (clicar, escrever, escolher). O CEO não pede para ler e pede para mexer. Fica só na memória: acaba
   quando a conversa ou o app fecha. Automação: só os sites que o dono marcou nela, no painel do
   gatilho (`webSites`, gravado por `automations:setWebSites`; `engine.save` e as ferramentas não mexem).
+- **O sim do dono vale para o conteúdo que ele viu** (`automations/seal.ts`, a "impressão digital"):
+  passos, prompts, códigos, o **texto** das skills usadas (seguem no disco, fora da automação) e a
+  conta de cada conector. Mudou qualquer um, por quem for, inclusive o CEO ou o próprio dono, os
+  sites ficam **suspensos** e a automação navega sem as contas até "Li e confirmo", na tela, com o que
+  mudou à vista. O sim leva a impressão do que foi lido: se mudou de novo, não vale. Pôr outro site
+  não confirma o resto. Nenhuma ferramenta de agente confirma. A mesma impressão serve ao webhook (S15).
+- O que se confere é **o que está rodando** (`engine.sitesFor`): a automação gravada, os passos copiados
+  para a execução e o texto da skill que o agente recebeu. Uma execução antiga, ou com passos que já
+  foram desfeitos, não usa as contas. Orientação escrita por agente que o dono não leu num cartão (a do
+  CEO vai direto) também tira as contas daquela execução. Automação marcada antes disto começa suspensa.
 - **O que não foi aprovado não carrega**: `Fetch.enable` no Chrome inteiro, em documentos. Pega
   clique, redirecionamento, pop-up e quadro interno antes de o pedido sair. Um quadro interno (iframe)
   de endereço não aprovado também não abre, e a resposta diz qual. No `web_open`, um redirecionamento

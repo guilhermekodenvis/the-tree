@@ -3,6 +3,7 @@ import type { NewsEntry, ProjectNews } from './news'
 import type {
   Automation,
   AutomationRun,
+  AutomationSites,
   AutomationSummary,
   Connector,
   ConnectorInput,
@@ -757,7 +758,11 @@ export interface TreeApi {
     create(projectId: string, name?: string): Promise<Automation>
     save(automation: Automation): Promise<AutomationSummary>
     /** Sites em que os agentes da automação usam as contas do dono; `save` não mexe nisso. */
-    setWebSites(id: string, sites: string[]): Promise<AutomationSummary>
+    setWebSites(id: string, sites: string[]): Promise<AutomationSites>
+    /** Os sites marcados e, se estão suspensos, o que mudou. */
+    webSites(id: string): Promise<AutomationSites>
+    /** O dono viu o que mudou: os sites voltam a valer. `print` é o do conteúdo que ele viu. */
+    confirmWebSites(id: string, print: string): Promise<AutomationSites>
     remove(id: string): Promise<void>
     /** "Rodar agora", com orientação opcional: devolve o id da execução (pode ficar na fila). */
     run(id: string, guidance?: string): Promise<string>
