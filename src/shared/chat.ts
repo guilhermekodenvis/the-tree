@@ -152,6 +152,7 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
         {
           kind: 'permission',
           id: event.requestId,
+          at: Date.now(),
           title: event.title,
           detail: event.detail,
           state: 'pending',
@@ -171,7 +172,13 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
     case 'question':
       return [
         ...items,
-        { kind: 'question', id: event.requestId, questions: event.questions, state: 'pending' }
+        {
+          kind: 'question',
+          id: event.requestId,
+          at: Date.now(),
+          questions: event.questions,
+          state: 'pending'
+        }
       ]
     case 'question-resolved':
       return setQuestion(items, event.requestId, event.state, event.answers)

@@ -57,6 +57,7 @@ import {
   setLive,
   tell
 } from './activity'
+import type { ConversationWait } from '../../shared/activity'
 import {
   flushTiming,
   timingDelivering,
@@ -462,7 +463,7 @@ export class AgentManager {
         auto: presetOf(record).autoSummary,
         late: summaryIsLate(record)
       },
-      state: (session && this.liveOf(session)) ?? 'stopped'
+      state: (session && this.liveOf(session)?.state) ?? 'stopped'
     }
   }
 
@@ -823,11 +824,13 @@ export class AgentManager {
    * Sinal da conversa agora. "Aguardando você" vem dos cartões sem resposta: com dois
    * pedidos abertos, responder um não basta para ele sumir.
    */
-  private liveOf(session: AgentSession): 'waiting' | 'working' | null {
+  private liveOf(
+    session: AgentSession
+  ): { state: 'waiting' | 'working'; wait?: ConversationWait } | null {
     const record = history.cached(session.projectId, session.conversationId)
     const busy = session.status === 'running' || session.status === 'waiting'
     if (!record || !busy || !this.sessions.has(session.id)) return null
-    const waiting = record.items.some(
+    const card = record.items.find(
       (item) =>
         (item.kind === 'question' && item.state === 'pending') ||
         // Com bypass, o pedido é aprovado sozinho logo em seguida (menos os que são do dono).
@@ -835,14 +838,15 @@ export class AgentManager {
           item.state === 'pending' &&
           (!record.bypass || item.ownerOnly === true))
     )
-    return waiting ? 'waiting' : 'working'
+    if (card?.kind !== 'question' && card?.kind !== 'permission') return { state: 'working' }
+    return { state: 'waiting', wait: { id: card.id, type: card.kind, at: card.at } }
   }
 
   private syncLive(session: AgentSession): void {
     const live = this.liveOf(session)
-    setLive(session, live)
+    setLive(session, live?.state ?? null, live?.wait)
     // Sem resposta em andamento (null), quem fecha a conta do tempo é o fim da resposta.
-    if (live) timingWaiting(session.conversationId, live === 'waiting')
+    if (live) timingWaiting(session.conversationId, live.state === 'waiting')
   }
 
   /** Avisa do que pede a sua atenção, se a conversa estiver fora da vista. */
@@ -1156,7 +1160,7 @@ export class AgentManager {
       if (!news) return nothing
       const report = newsReport(news, (id) => {
         const session = this.sessionFor(id)
-        return (session && this.liveOf(session)) ?? 'stopped'
+        return (session && this.liveOf(session)?.state) ?? 'stopped'
       })
       return { report, news, failed: false }
     } catch (err) {

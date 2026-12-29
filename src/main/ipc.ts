@@ -367,6 +367,7 @@ export function registerIpc(hooks: {
 
   ipcMain.handle('automations:list', (_e, projectId: string) => engine.list(projectId))
   ipcMain.handle('automations:unseen', (_e, projectId: string) => engine.unseen(projectId))
+  ipcMain.handle('automations:waiting', () => engine.waiting())
   ipcMain.handle('automations:create', (_e, projectId: string, name?: string) =>
     engine.create(projectId, name)
   )

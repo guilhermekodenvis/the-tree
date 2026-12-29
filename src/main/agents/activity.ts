@@ -8,7 +8,7 @@
 import { app } from 'electron'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ConversationActivity } from '../../shared/activity'
+import type { ConversationActivity, ConversationWait } from '../../shared/activity'
 
 /** Onde a conversa está (e para onde o clique no aviso leva). */
 export interface ConversationTarget {
@@ -26,7 +26,7 @@ interface Hooks {
 
 type Unseen = Record<
   string,
-  { projectId: string; kind: 'new' | 'error' | 'message' | 'created'; from?: string }
+  { projectId: string; kind: 'new' | 'error' | 'message' | 'created'; from?: string; at?: number }
 >
 
 /** Tamanho máximo do texto de um aviso do Windows. */
@@ -36,7 +36,10 @@ let hooks: Hooks = { changed: () => undefined, inUse: () => false, notify: () =>
 let unseen: Unseen = {}
 /** Não deu para ler o arquivo: nada é gravado por cima dele nesta abertura. */
 let readable = false
-const live = new Map<string, { projectId: string; state: 'working' | 'waiting' }>()
+const live = new Map<
+  string,
+  { projectId: string; state: 'working' | 'waiting'; wait?: ConversationWait }
+>()
 /** Um aviso por conversa: o novo substitui o anterior. */
 const shown = new Map<string, { close(): void }>()
 /** Conversa que está na tela agora (com a janela em uso ou não). */
@@ -79,8 +82,10 @@ export function activityList(): ConversationActivity[] {
     projectId: (live.get(conversationId) ?? unseen[conversationId]).projectId,
     conversationId,
     live: live.get(conversationId)?.state ?? null,
+    wait: live.get(conversationId)?.wait,
     unseen: unseen[conversationId]?.kind ?? null,
-    from: unseen[conversationId]?.from
+    from: unseen[conversationId]?.from,
+    unseenAt: unseen[conversationId]?.at
   }))
 }
 
@@ -88,10 +93,16 @@ function changed(): void {
   hooks.changed(activityList())
 }
 
-export function setLive(target: ConversationTarget, state: 'working' | 'waiting' | null): void {
+/** `wait`: o cartão que espera, com `state` 'waiting'. */
+export function setLive(
+  target: ConversationTarget,
+  state: 'working' | 'waiting' | null,
+  wait?: ConversationWait
+): void {
   const { projectId, conversationId } = target
-  if ((live.get(conversationId)?.state ?? null) === state) return
-  if (state) live.set(conversationId, { projectId, state })
+  const now = live.get(conversationId)
+  if ((now?.state ?? null) === state && now?.wait?.id === wait?.id) return
+  if (state) live.set(conversationId, { projectId, state, wait })
   else live.delete(conversationId)
   changed()
 }
@@ -121,7 +132,7 @@ export function tell(
   // resposta vem junto. Só um erro é mais importante.
   const kind = unseen[conversationId]?.kind
   if (mark && !(mark === 'new' && (kind === 'message' || kind === 'created'))) {
-    unseen = { ...unseen, [conversationId]: { projectId, kind: mark } }
+    unseen = { ...unseen, [conversationId]: { projectId, kind: mark, at: Date.now() } }
     save()
     changed()
   }

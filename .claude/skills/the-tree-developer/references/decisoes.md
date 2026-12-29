@@ -666,6 +666,19 @@ cadastrados".
   Claude Code antigo demais para receber os MCPs pela entrada do processo diz para atualizar
   o app (`failureText`, em `claude.ts`).
 
+## Esperando você (v1.8)
+
+- Etiqueta na barra de título, antes dos botões da janela: "2 esperam você" em cor de atenção;
+  sem ninguém esperando, "1 resposta nova" discreta; sem nada, some. Conta todos os projetos e
+  os chats rápidos: pergunta, pedido de autorização e aprovação de automação.
+- **A lista só leva ao lugar.** Não se responde, autoriza nem aprova por ela, nem se mostra o
+  que foi pedido: a decisão é tomada na conversa, com o cartão inteiro à vista. Há teste que
+  confere o que a tela da lista pode chamar (`tests/esperando.test.ts`).
+- O pedido mais antigo de cada conversa vai junto dos sinais (`wait` em `shared/activity.ts`),
+  com o horário (`at`) guardado no cartão desde a 0.1.8. Sem horário, a linha fica no alto,
+  sem tempo. A espera mais antiga vem primeiro; a resposta nova, a mais recente primeiro.
+- Mensagem de outro agente, agente novo e erro continuam só nos sinais, fora da lista.
+
 ## Pesquisar conversas (v1.8)
 
 - "Pesquisar" no alto do menu lateral ou Ctrl+K. Procura no nome e no texto das conversas

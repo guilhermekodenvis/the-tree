@@ -11,6 +11,7 @@
 import { powerMonitor } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
+import type { PendingApproval } from '../../shared/activity'
 import { agentInfo, resolveSettings } from '../../shared/agents'
 import {
   APPROVAL_TTL,
@@ -172,6 +173,19 @@ export class AutomationEngine {
   /** Execuções que pedem atenção e ainda não foram vistas, no projeto. */
   async unseen(projectId: string): Promise<number> {
     return (await this.list(projectId)).reduce((sum, s) => sum + s.unseen, 0)
+  }
+
+  /** Aprovações que esperam o dono, em todos os projetos. */
+  async waiting(): Promise<PendingApproval[]> {
+    const list: PendingApproval[] = []
+    for (const { id, projectId } of await store.loadAutomations()) {
+      for (const run of (await store.loadRuns(id)).values()) {
+        if (run.status !== 'waiting') continue
+        const at = run.nodes.findLast((n) => n.status === 'waiting')?.startedAt
+        list.push({ projectId, automationId: id, runId: run.id, name: run.automationName, at })
+      }
+    }
+    return list
   }
 
   async create(projectId: string, name?: string): Promise<Automation> {

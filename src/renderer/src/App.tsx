@@ -20,7 +20,9 @@ import { ModelsScreen } from './components/ModelsScreen'
 import { McpScreen } from './components/McpScreen'
 import { QuickChatList, QuickChatScreen } from './components/QuickChats'
 import { SearchWindow } from './components/SearchWindow'
+import { WaitingForYou } from './components/WaitingForYou'
 import { UpdateBanner } from './components/UpdateBanner'
+import type { WaitingRow } from '../../shared/activity'
 import { useActivity } from './lib/activity'
 import { jumpTo } from './lib/jump'
 import type { OpenRunTarget } from './components/automations/AutomationsTab'
@@ -72,17 +74,17 @@ export function App() {
 
   // Clique num aviso de automação: abre o projeto na aba Automações, na execução.
   const { openProject: openTab, setTab } = tabs
-  useEffect(
-    () =>
-      window.api.automations.onOpen((target) => {
-        setSection('projects')
-        setPicking(false)
-        openTab(target.projectId)
-        setTab(target.projectId, 'automations')
-        setOpenRun(target)
-      }),
+  const showRun = useCallback(
+    (target: OpenRunTarget & { projectId: string }) => {
+      setSection('projects')
+      setPicking(false)
+      openTab(target.projectId)
+      setTab(target.projectId, 'automations')
+      setOpenRun(target)
+    },
     [openTab, setTab]
   )
+  useEffect(() => window.api.automations.onOpen(showRun), [showRun])
 
   // Clique num aviso sobre um card: abre o projeto na aba Atividades, no card.
   useEffect(
@@ -136,6 +138,16 @@ export function App() {
     },
     [openTab, setTab]
   )
+
+  const openWaiting = async ({ projectId, conversation, run }: WaitingRow): Promise<boolean> => {
+    if (conversation) return goTo(projectId, conversation.id, conversation.item)
+    if (!run) return false
+    const { automationId, runId } = run
+    const exists = await window.api.automations.getRun(automationId, runId).catch(() => null)
+    if (!exists) return false
+    showRun({ projectId, automationId, runId })
+    return true
+  }
 
   const [searching, setSearching] = useState(false)
   useEffect(() => {
@@ -206,6 +218,7 @@ export function App() {
         <Icon name="tree" className="icon titlebar__logo" />
         <span className="titlebar__name">The Tree</span>
         {inFront && <span className="truncate">{contextLine(inFront.name, working)}</span>}
+        <WaitingForYou projects={projects.projects} onOpen={openWaiting} />
       </header>
       <NavMenu
         active={section}

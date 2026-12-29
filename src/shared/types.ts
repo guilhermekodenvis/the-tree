@@ -12,7 +12,7 @@ import type { McpDraft, McpServerInfo, McpTestResult } from './mcp'
 import type { Board, ColumnRules } from './board'
 import type { AgentCatalog } from './agents'
 import type { AgentUsage } from './usage'
-import type { ConversationActivity } from './activity'
+import type { ConversationActivity, PendingApproval } from './activity'
 import type { SearchPage } from './search'
 import type { SummaryEdit } from './summary'
 import type { ConversationTiming } from './timing'
@@ -391,6 +391,7 @@ export type ChatItem =
   | {
       kind: 'permission'
       id: string
+      at?: number
       title: string
       detail: string
       state: PermissionState
@@ -403,6 +404,7 @@ export type ChatItem =
   | {
       kind: 'question'
       id: string
+      at?: number
       questions: AgentQuestion[]
       state: QuestionState
       answers?: QuestionAnswers
@@ -746,6 +748,8 @@ export interface TreeApi {
     list(projectId: string): Promise<AutomationSummary[]>
     /** Execuções que falharam ou aguardam você e ainda não foram vistas. */
     unseen(projectId: string): Promise<number>
+    /** Aprovações que esperam o dono, em todos os projetos. */
+    waiting(): Promise<PendingApproval[]>
     create(projectId: string, name?: string): Promise<Automation>
     save(automation: Automation): Promise<AutomationSummary>
     /** Sites em que os agentes da automação usam as contas do dono; `save` não mexe nisso. */

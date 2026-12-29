@@ -161,6 +161,7 @@ const api: TreeApi = {
     cancel: (id, runId) => ipcRenderer.invoke('automations:cancel', id, runId),
     decide: (id, runId, approve, reason) =>
       ipcRenderer.invoke('automations:decide', id, runId, approve, reason),
+    waiting: () => ipcRenderer.invoke('automations:waiting'),
     onChanged: (listener) => listen<string>('automations:changed', listener),
     onOpen: (listener) =>
       listen<{ projectId: string; automationId: string; runId: string }>('automations:open', listener)
