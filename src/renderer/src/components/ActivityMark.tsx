@@ -2,6 +2,7 @@
 // que vem depois do nome ("Espera você", resposta nova, parou com erro).
 import { ACTIVITY_LABEL, signalLabel, type ActivitySignal } from '../../../shared/activity'
 import type { ConversationActivity } from '../../../shared/activity'
+import { whenText } from '../../../shared/usage'
 import type { AgentId } from '../../../shared/types'
 
 /** Bolinha de um sinal, com a dica dele (ou outra, como a contagem da aba). */
@@ -53,6 +54,11 @@ export function ActivityMark({ activity }: { activity: ConversationActivity | un
       {activity?.live === 'waiting' && (
         <span className="waiting-mark" title={ACTIVITY_LABEL.waiting}>
           Espera você
+        </span>
+      )}
+      {activity?.resumeAt && !activity.live && (
+        <span className="resume-mark truncate">
+          Continua {whenText(activity.resumeAt, Date.now())}
         </span>
       )}
       {activity?.unseen && <SignalDot signal={activity.unseen} hint={signalLabel(activity.unseen, activity.from)} />}

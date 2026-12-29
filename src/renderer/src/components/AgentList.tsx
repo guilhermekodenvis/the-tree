@@ -36,7 +36,8 @@ export function AgentList(props: Props) {
   const live = activity.filter((a) => a.projectId === props.projectId && a.live !== null)
   const { list: automations } = useAutomationList(props.projectId)
   const running = (automations ?? []).filter((a) => a.active !== null).length
-  const busy = live.length + running > 0
+  const resuming = activity.filter((a) => a.projectId === props.projectId && a.resumeAt).length
+  const busy = live.length + running + resuming > 0
   const [confirming, setConfirming] = useState(false)
   // Todos terminaram sozinhos: a confirmação não pode voltar aberta no próximo trabalho.
   useEffect(() => {
@@ -117,6 +118,7 @@ export function AgentList(props: Props) {
         <StopAll
           live={live}
           automations={running}
+          resuming={resuming}
           projectId={props.projectId}
           onClose={() => setConfirming(false)}
         />
@@ -173,12 +175,15 @@ export function AgentList(props: Props) {
 function StopAll({
   live,
   automations,
+  resuming,
   projectId,
   onClose
 }: {
   live: ConversationActivity[]
   /** Automações rodando, na fila ou esperando aprovação. */
   automations: number
+  /** Conversas que o app vai continuar quando o limite renovar. */
+  resuming: number
   projectId: string
   onClose(): void
 }) {
@@ -192,7 +197,8 @@ function StopAll({
   ].filter(Boolean)
   const who = [
     working > 0 ? `${working} trabalhando` : '',
-    waiting > 0 ? `${waiting} aguardando você` : ''
+    waiting > 0 ? `${waiting} aguardando você` : '',
+    resuming > 0 ? `${resuming} ${resuming === 1 ? 'vai' : 'vão'} continuar depois do limite` : ''
   ].filter(Boolean)
 
   const stop = (): void => {
@@ -206,7 +212,7 @@ function StopAll({
 
   return (
     <div className="agent-item--confirm stop-all" role="group" aria-label="Parar todos">
-      <span>Parar {what.join(' e ')}?</span>
+      <span>{what.length > 0 ? `Parar ${what.join(' e ')}?` : 'Parar todos?'}</span>
       <span className="text-caption">
         Para todas as respostas, automações e retomadas.
         {who.length > 0 && ` Agora: ${who.join(' e ')}.`} As conversas ficam, e as mensagens em espera

@@ -4994,3 +4994,17 @@ button.group__title:hover {
   margin: var(--space-1) 0;
   background: var(--color-stroke);
 }
+
+/* ---- Continuar quando o limite renovar ---------------------------------------- */
+.resume-mark {
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+}
+
+.resume-line {
+  flex-wrap: wrap;
+}
+
+.resume-line__text {
+  flex: 1;
+}

@@ -112,6 +112,8 @@ export const emptyChat = (): Chat => ({
   waiting: [],
   paused: null,
   passes: [],
+  continueOnLimit: false,
+  resume: null,
   items: [],
   loaded: false,
   seq: 0,

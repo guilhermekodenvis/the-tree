@@ -16,6 +16,9 @@ import type {
 /** Mensagens em espera por conversa, no máximo (do dono e de outros agentes, somadas). */
 export const MAX_WAITING = 5
 
+/** Retomadas depois do limite, no máximo, por mensagem do dono (S22). */
+export const RESUMES = 2
+
 const newId = (): string => crypto.randomUUID()
 
 export function addUserMessage(
@@ -45,7 +48,7 @@ export function addUserMessage(
 export function addUnsent(
   items: ChatItem[],
   id: string,
-  message: ChatDraft & { from?: MessageAuthor }
+  message: ChatDraft & { from?: MessageAuthor; byApp?: { n: number } }
 ): ChatItem[] {
   const before = items.find((item) => item.id === id)
   const from = message.from ?? (before?.kind === 'user' ? before.from : undefined)
@@ -57,6 +60,7 @@ export function addUnsent(
       at: Date.now(),
       text: message.text,
       ...(from ? { from } : {}),
+      ...(message.byApp ? { byApp: message.byApp } : {}),
       ...(message.skills.length > 0 ? { skills: message.skills.map((s) => s.name) } : {}),
       ...(message.attachments.length > 0 ? { attachments: message.attachments } : {}),
       unsent: { state: 'sending', skills: message.skills }

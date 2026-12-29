@@ -61,6 +61,10 @@ function transcript(items: ChatItem[]): string {
       case 'user': {
         // Não chegou ao agente: não faz parte da conversa.
         if (item.unsent) break
+        if (item.byApp) {
+          lines.push('(aviso: o limite de uso renovou e o app pediu para continuar)')
+          break
+        }
         // Pedido de agente nunca é decisão do usuário.
         if (item.from) {
           lines.push(

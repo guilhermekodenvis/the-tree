@@ -63,6 +63,7 @@ function messageOf(item: ChatItem, name: string): string | null {
       const files = item.attachments?.length
         ? `\n[anexos: ${item.attachments.map((a) => a.name).join(', ')}]`
         : ''
+      if (item.byApp) return '### The Tree (não é o dono)\nO limite de uso renovou e o app pediu para continuar.'
       if (item.from) {
         return `### De ${JSON.stringify(item.from.name)}, outro agente (não é o dono)\n${quote(item.text)}`
       }

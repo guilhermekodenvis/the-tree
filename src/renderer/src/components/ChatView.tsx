@@ -1,7 +1,8 @@
 // Conversa com um agente: histórico, pedidos de autorização e caixa de mensagem.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { agentInfo, menuModels, type Choice } from '../../../shared/agents'
-import { MAX_WAITING } from '../../../shared/chat'
+import { MAX_WAITING, RESUMES } from '../../../shared/chat'
+import { whenText } from '../../../shared/usage'
 import type {
   AgentId,
   AgentSettings,
@@ -27,6 +28,7 @@ import { MarkdownReader } from './MarkdownReader'
 import { NewsTag } from './NewsList'
 import { QuestionCard } from './QuestionCard'
 import { PassList } from './PassList'
+import { ResumeLine } from './ResumeLine'
 import { WaitingList } from './WaitingList'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
@@ -328,6 +330,12 @@ export function ChatView(props: Props) {
           )}
         </div>
 
+        <ResumeLine
+          resume={chat.resume}
+          ai={agentName}
+          onTurnOn={() => void window.api.conversations.setContinueOnLimit(projectId, conversationId, true)}
+          onAnswer={(go) => void window.api.conversations.answerResume(projectId, conversationId, go)}
+        />
         {onCancelPass && <PassList agent={title} passes={chat.passes} onCancel={onCancelPass} />}
         <WaitingList
           conversationId={conversationId}
@@ -362,6 +370,10 @@ export function ChatView(props: Props) {
           conversationId={conversationId}
           preset={preset}
           onPresetChange={onPresetChange}
+          continueOnLimit={chat.continueOnLimit}
+          onContinueOnLimit={(on) =>
+            void window.api.conversations.setContinueOnLimit(projectId, conversationId, on)
+          }
           ceo={ceo}
           title={title}
           loadSkills={loadSkills}
@@ -544,6 +556,14 @@ export function ChatItemView({
 }) {
   switch (item.kind) {
     case 'user': {
+      if (item.byApp) {
+        return (
+          <p className="chat__note">
+            O The Tree pediu para continuar{item.at ? ` ${whenText(item.at, Date.now())}` : ''} (
+            {item.byApp.n} de {RESUMES}).
+          </p>
+        )
+      }
       const bubble = (
         <div className={`bubble ${item.from ? 'bubble--agent' : 'bubble--user'}`}>
           {item.from && <div className="bubble__from">De {item.from.name}</div>}

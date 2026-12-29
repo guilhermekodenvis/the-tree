@@ -645,6 +645,8 @@ const AGENT_TOOLS: ToolDef[] = [
       if ('bypass' in args) {
         throw new Error('Em conversas que já existem, o bypass só o dono liga.')
       }
+      const extra = Object.keys(args).find((key) => key !== 'agent_id' && !(key in AGENT_FIELDS))
+      if (extra) throw new Error(`"${extra}" não existe aqui, ou só o dono muda, na tela.`)
       const list = await agents.list(projectId)
       const self = selfOf(list, caller)
       const target = conversationOf(list, args.agent_id)

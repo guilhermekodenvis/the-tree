@@ -34,6 +34,9 @@ interface Props {
   conversationId: string
   preset: ConversationPreset
   onPresetChange(change: Partial<ConversationPreset>): void
+  /** Continuar sozinho quando o limite de uso renovar (S22). */
+  continueOnLimit: boolean
+  onContinueOnLimit(on: boolean): void
   /** Ausente nos chats rápidos: não têm CEO. */
   ceo?: CeoChoice
   /** Nome da conversa. */
@@ -246,7 +249,16 @@ function SitesSection({ conversationId }: { conversationId: string }) {
   )
 }
 
-function SettingsTab({ conversationId, preset, onPresetChange, loadSkills, ceo, title }: Props) {
+function SettingsTab({
+  conversationId,
+  preset,
+  onPresetChange,
+  continueOnLimit,
+  onContinueOnLimit,
+  loadSkills,
+  ceo,
+  title
+}: Props) {
   const [skills, setSkills] = useState<Skill[] | null>(null)
   const [instructions, setInstructions] = useState(preset.instructions)
 
@@ -351,6 +363,31 @@ function SettingsTab({ conversationId, preset, onPresetChange, loadSkills, ceo, 
             onClick={() => onPresetChange({ autoSummary: !preset.autoSummary })}
           >
             {preset.autoSummary ? 'Ligado' : 'Desligado'}
+            <span className="switch__track">
+              <span className="switch__thumb" />
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <section className="conv-settings__section">
+        <div className="settings-row">
+          <div className="card__body">
+            <span className="settings-row__name">Continuar quando o limite renovar</span>
+            <span className="text-caption">
+              Se o limite acabar no meio de uma resposta, o The Tree pede para continuar na hora
+              certa. No máximo 2 vezes por mensagem sua.
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={continueOnLimit}
+            aria-label="Continuar quando o limite renovar"
+            className="switch switch--accent"
+            onClick={() => onContinueOnLimit(!continueOnLimit)}
+          >
+            {continueOnLimit ? 'Ligado' : 'Desligado'}
             <span className="switch__track">
               <span className="switch__thumb" />
             </span>

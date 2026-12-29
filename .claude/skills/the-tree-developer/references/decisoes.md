@@ -427,6 +427,14 @@ cadastrados".
 - **Ajustes fixos** (`ConversationRecord.preset`): skills fixas (valem em toda a
   conversa, além das do "/"; fixa que sumiu do disco fica de fora com aviso, sem impedir o envio; não aparecem nas
   bolhas), instruções fixas e resumo automático (liga/desliga).
+- **Continuar quando o limite renovar (S22, v1.8, `agents/limit-resume.ts`)**: só o dono liga, por conversa, na tela
+  (nenhuma ferramenta tem o campo, nem para o CEO). Na hora dita, o app manda "Continue de onde parou" na mesma
+  sessão, nunca a mensagem de novo, no máximo 2 vezes por mensagem do dono. Fica em `limit-resume.json`, com a conta.
+  - A mensagem do app vai marcada (`byApp`): não vale como palavra do dono. Não zera a conta da S3, não leva relato ao
+    CEO e não conta como envio das fixas. Se a resposta era a um agente, conta na S3; no fim da conta, pergunta.
+  - App fechado ou computador dormindo na hora: pergunta. Cartão ou pergunta aberta: não marca. Automação: não vale.
+  - Parou, escreveu, mudou o agente, "Parar todos" ou desligou a chave: cancela e diz.
+  - Vários na mesma hora: um por vez, na ordem em que pararam; o próximo espera o anterior terminar.
 - **Fixas uma vez por sessão (S27, v1.8, `agents/fixed.ts`)**: o texto inteiro vai no começo da sessão e de novo quando
   muda, quando a sessão reinicia, quando a conversa é compactada, dá erro ou é parada. Nas outras mensagens vai uma
   linha de lembrete. 10 mensagens com uma skill fixa de 16 mil caracteres: de 160.600 para 17.104 caracteres.

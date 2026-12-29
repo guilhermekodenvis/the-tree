@@ -14,6 +14,8 @@ export interface ConversationActivity {
   from?: string
   /** Quando `unseen` aconteceu; ausente = de antes da 0.1.8. */
   unseenAt?: number
+  /** O limite acabou, e ela continua sozinha nesta hora (S22). */
+  resumeAt?: number
 }
 
 /** Cartão sem resposta numa conversa: qual é, o tipo e desde quando. */

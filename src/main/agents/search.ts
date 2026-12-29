@@ -44,7 +44,7 @@ function prepare(record: ConversationRecord): Indexed {
   for (const item of record.items) {
     if (item.kind !== 'user' && item.kind !== 'assistant') continue
     // Escrita por outro agente: não é do dono nem resposta desta conversa.
-    if (item.kind === 'user' && item.from) continue
+    if (item.kind === 'user' && (item.from || item.byApp)) continue
     if (!item.text) continue
     entries.push({ itemId: item.id, kind: item.kind, text: item.text, folded: fold(item.text) })
   }

@@ -210,6 +210,10 @@ const api: TreeApi = {
       ipcRenderer.invoke('conversations:removeUnsent', projectId, conversationId, messageId),
     sendWaiting: (projectId, conversationId, messageId) =>
       ipcRenderer.invoke('conversations:sendWaiting', projectId, conversationId, messageId),
+    setContinueOnLimit: (projectId, conversationId, on) =>
+      ipcRenderer.invoke('conversations:setContinueOnLimit', projectId, conversationId, on),
+    answerResume: (projectId, conversationId, go) =>
+      ipcRenderer.invoke('conversations:answerResume', projectId, conversationId, go),
     cancelPass: (projectId, conversationId, to) =>
       ipcRenderer.invoke('conversations:cancelPass', projectId, conversationId, to),
     cancelWaiting: (projectId, conversationId, messageId) =>

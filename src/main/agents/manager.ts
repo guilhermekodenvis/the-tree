@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { formatDateTime } from '../../shared/automation'
-import { isKnownAgent, resolveSettings } from '../../shared/agents'
+import { agentInfo, isKnownAgent, resolveSettings } from '../../shared/agents'
 import {
   addUnsent,
   applyEvent,
@@ -55,6 +55,7 @@ import {
   markCreated,
   markMessage,
   setLive,
+  setResumeAt,
   tell
 } from './activity'
 import type { ConversationWait } from '../../shared/activity'
@@ -67,7 +68,7 @@ import {
   timingSent,
   timingWaiting
 } from './timing'
-import { resetTurns } from './exchange'
+import { countTurn, resetTurns, turnsOver } from './exchange'
 import { dropPasses, givePass, passesFrom, returnPass, takePass, type Pass } from './passes'
 import { refreshUsage } from '../usage/service'
 import { waitingLimitText } from '../../shared/usage'
@@ -84,6 +85,7 @@ import {
 } from './news'
 import type { ProjectNews } from '../../shared/news'
 import * as drafts from './drafts'
+import { LimitResume } from './limit-resume'
 import { withFixed, type FixedSkill, type Given } from './fixed'
 import * as history from './history'
 import * as projects from '../projects/store'
@@ -103,6 +105,13 @@ interface OwnerAsk {
   notice?: { title: string; detail: string }
   offersNext?: true
 }
+
+const CONTINUE = 'Continue de onde parou.'
+
+/** A mensagem do app depois do limite: a IA não pode achar que o dono escreveu ou decidiu algo. */
+const continueText =
+  '[O limite de uso renovou, e o The Tree está pedindo para continuar. O dono não escreveu nada ' +
+  'novo: isto não vale como resposta, decisão nem autorização dele.]\n\n' + CONTINUE
 
 const PAUSED = 'O agente parou. Esta mensagem ainda não foi enviada.'
 
@@ -201,6 +210,33 @@ export interface ConversationReading {
 
 export class AgentManager {
   private sessions = new Map<string, AgentSession>()
+  /** Retomada quando o limite renovar (S22). */
+  private resumes = new LimitResume({
+    changed: (projectId, conversationId) => {
+      const resume = this.resumes.stateOf(conversationId)
+      const at = resume?.state === 'scheduled' ? resume.at : null
+      setResumeAt({ projectId, conversationId }, at)
+      this.pushState(projectId, conversationId)
+    },
+    note: (projectId, conversationId, text) =>
+      void this.addNote(projectId, conversationId, text).catch((err) =>
+        console.error('Falha ao anotar a retomada:', err)
+      ),
+    working: (conversationId) =>
+      this.sending.has(conversationId) || this.sessionFor(conversationId)?.status === 'running',
+    turnsOver: async (projectId, conversationId) =>
+      turnsOver(projectId) && (await this.isFromAgent(projectId, conversationId)),
+    go: async (projectId, conversationId, n) => {
+      // Retomar a mensagem de um agente conta como mais uma entre eles; nunca zera a conta (S3).
+      if (await this.isFromAgent(projectId, conversationId)) countTurn(projectId)
+      const id = randomUUID()
+      const message = { id, text: CONTINUE, skills: [], attachments: [], byApp: { n } }
+      await this.dispatch(projectId, conversationId, message).catch(async (err) => {
+        await this.removeUnsent(projectId, conversationId, id)
+        throw err
+      })
+    }
+  })
   /** Fixas que cada sessão já recebeu inteiras (S27). Fora daqui = manda de novo. */
   private given = new Map<string, Given>()
   /** Sessões em que você clicou em Parar: o fim delas não é novidade. */
@@ -275,6 +311,7 @@ export class AgentManager {
     this.newsChanged(projectId)
     // Mudou um dos dois: o dono liberou outra coisa (S26).
     if (kind !== 'created') this.endPasses(projectId, agent.id)
+    if (kind === 'changed') this.resumes.cancel(projectId, agent.id)
   }
 
   /** Conta à tela o que mudou numa conversa, tenha ela pedido a resposta ou não. */
@@ -316,7 +353,9 @@ export class AgentManager {
         to,
         left,
         name: history.nameOf(projectId, to) ?? 'outro agente'
-      }))
+      })),
+      continueOnLimit: this.resumes.isOn(conversationId),
+      resume: this.resumes.stateOf(conversationId)
     }
   }
 
@@ -443,6 +482,7 @@ export class AgentManager {
     this.failures.delete(conversationId)
     this.flowing.delete(conversationId)
     this.limits.delete(conversationId)
+    this.resumes.forget((_, id) => id === conversationId)
     timingForgotten(conversationId)
     await history.remove(projectId, conversationId)
     if (record) this.logChange(projectId, record, 'deleted', by)
@@ -530,6 +570,7 @@ export class AgentManager {
   async setCeo(projectId: string, conversationId: string, on: boolean): Promise<void> {
     if (projectId === QUICK_PROJECT_ID) throw new Error('Os chats rápidos não têm CEO.')
     await history.setCeo(projectId, conversationId, on)
+    this.resumes.cancel(projectId, conversationId)
     this.endPasses(projectId)
     this.newsChanged(projectId)
   }
@@ -602,6 +643,7 @@ export class AgentManager {
     await drafts.removeProject(projectId)
     resetTurns(projectId)
     this.endPasses(projectId)
+    this.resumes.forget((project) => project === projectId)
     forgetProjectActivity(projectId)
   }
 
@@ -771,6 +813,7 @@ export class AgentManager {
         ? { ...raw, detail: withAgentName(raw.detail, (v) => history.nameOf(session.projectId, v)) }
         : raw
     if (event.type === 'status' && event.status !== 'waiting') this.askedIdle.delete(session.id)
+    if (event.type === 'error' && event.limit) this.limitHit(session, event.limit.resetsAt)
     // Compactada, com erro ou caída: não dá para garantir que as fixas continuam lá (S27).
     if (
       event.type === 'compacted' ||
@@ -985,6 +1028,48 @@ export class AgentManager {
     return 'delivered'
   }
 
+  // ---- Continuar quando o limite renovar (S22) --------------------------------------
+
+  /** Lê o que ficou marcado e começa a contar o tempo. Uma vez, ao abrir o app. */
+  startResumes(): void {
+    this.resumes.start()
+    this.resumes.run()
+  }
+
+  /** Só para os testes: confere o relógio agora. */
+  tickResumes(now?: number): Promise<void> {
+    return this.resumes.tick(now)
+  }
+
+  async setContinueOnLimit(projectId: string, conversationId: string, on: boolean): Promise<void> {
+    await history.get(projectId, conversationId)
+    this.resumes.setOn(projectId, conversationId, on)
+  }
+
+  async answerResume(projectId: string, conversationId: string, go: boolean): Promise<void> {
+    await history.get(projectId, conversationId)
+    if (go) await this.resumes.accept(projectId, conversationId)
+    else this.resumes.cancel(projectId, conversationId)
+  }
+
+  private limitHit(session: AgentSession, resetsAt: number | null): void {
+    const { projectId, conversationId } = session
+    const items = history.cached(projectId, conversationId)?.items ?? []
+    // Esperava o dono, ou ele mandou parar: não é o app que continua.
+    const waits = items.some(
+      (i) => (i.kind === 'permission' || i.kind === 'question') && i.state === 'pending'
+    )
+    if (waits || this.interrupted.has(session.id)) return
+    this.resumes.hit(projectId, conversationId, resetsAt, agentInfo(session.agent)?.name ?? '')
+  }
+
+  /** A resposta que parou era a uma mensagem de outro agente. */
+  private async isFromAgent(projectId: string, conversationId: string): Promise<boolean> {
+    const { items } = await history.get(projectId, conversationId)
+    const last = items.findLast((i) => i.kind === 'user' && !i.byApp && !i.unsent)
+    return last?.kind === 'user' && last.from !== undefined
+  }
+
   // ---- "Permitir as próximas 5" (S26) ---------------------------------------------
 
   allowNext(projectId: string, from: string, to: string): void {
@@ -1130,7 +1215,8 @@ export class AgentManager {
       throw new Error('O agente ainda está trabalhando. Tente de novo quando ele terminar.')
     }
 
-    if (!message.from) resetTurns(projectId)
+    if (!message.from && !message.byApp) resetTurns(projectId)
+    if (!message.byApp) this.resumes.wrote(projectId, conversationId, !message.from)
     this.sending.add(conversationId)
     this.flowing.add(conversationId)
     this.limits.delete(conversationId)
@@ -1226,7 +1312,7 @@ export class AgentManager {
   private async briefing(
     projectId: string,
     conversationId: string,
-    from: MessageAuthor | undefined
+    from: MessageAuthor | { n: number } | undefined
   ): Promise<{ report: string; news: News | null; failed: boolean }> {
     const nothing = { report: '', news: null, failed: false }
     const ceo = history.cached(projectId, conversationId)?.ceo === true
@@ -1298,7 +1384,7 @@ export class AgentManager {
       .filter((a) => a.kind === 'image')
       .map((a) => ({ path: a.path, mime: a.mime }))
     const { text, given, ever } = withFixed(
-      withAuthor(item.text, item.from),
+      item.byApp ? continueText : withAuthor(item.text, item.from),
       skills,
       { instructions: preset.instructions, skills: fixed },
       this.given.get(session.id),
@@ -1306,7 +1392,11 @@ export class AgentManager {
       preset.skills
     )
     // Por último: o relato conta o que há de novo na hora em que a mensagem sai.
-    const { report, news, failed } = await this.briefing(projectId, conversationId, item.from)
+    const { report, news, failed } = await this.briefing(
+      projectId,
+      conversationId,
+      item.from ?? item.byApp
+    )
     if (this.halted.has(conversationId)) {
       throw new Error('Você parou o agente antes de esta mensagem chegar a ele.')
     }
@@ -1315,7 +1405,7 @@ export class AgentManager {
       const message = withNews(report, withAttachments(text, attachments))
       // Antes de enviar: se a conversa for compactada durante a resposta, a marca cai. Junto da
       // mensagem de outro agente as fixas vão, mas não contam: na do dono, vão inteiras.
-      if (!item.from) this.given.set(session.id, given)
+      if (!item.from && !item.byApp) this.given.set(session.id, given)
       await adapters[session.agent].send(session.id, message, images)
     } catch (err) {
       this.given.delete(session.id)
@@ -1324,7 +1414,7 @@ export class AgentManager {
       throw err
     }
     const nothing = !record.fixedSent && !ever.instructions && Object.keys(ever.skills).length === 0
-    if (!nothing && (!item.from || !record.fixedSent)) {
+    if (!nothing && ((!item.from && !item.byApp) || !record.fixedSent)) {
       history.update(projectId, conversationId, (c) => ({ ...c, fixedSent: ever }))
     }
     if (news) this.briefed(projectId, conversationId, messageId, news)
@@ -1401,6 +1491,7 @@ export class AgentManager {
     }
     this.cancelAsks(sessionId)
     this.given.delete(sessionId)
+    this.resumes.cancel(session.projectId, session.conversationId)
     await adapters[session.agent].interrupt(sessionId)
   }
 
@@ -1416,6 +1507,7 @@ export class AgentManager {
       .filter(({ id, session }) => this.isBusy(id) || (session && this.liveOf(session) !== null))
     this.halting.add(projectId)
     this.endPasses(projectId)
+    this.resumes.cancelAll(projectId)
     try {
       // Primeiro todos seguram a espera; só então param, ao mesmo tempo.
       for (const { id } of working) this.hold(projectId, id)
@@ -1458,6 +1550,7 @@ export class AgentManager {
     await drafts.flush()
     await flushActivity()
     await flushTiming()
+    await this.resumes.flush()
   }
 
   private async stopWhere(match: (session: AgentSession) => boolean): Promise<void> {

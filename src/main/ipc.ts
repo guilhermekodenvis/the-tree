@@ -113,6 +113,7 @@ export function registerIpc(hooks: {
     (change) => broadcast('conversations:summary', change),
     (projectId) => broadcast('conversations:newsChanged', projectId)
   )
+  agents.startResumes()
   // O motor e as regras do quadro se conhecem: a execução avisa o quadro (estado no
   // card, mover ao terminar) e o passo "Mover card" passa pelas regras.
   const engine: AutomationEngine = new AutomationEngine({
@@ -531,6 +532,12 @@ export function registerIpc(hooks: {
   )
   ipcMain.handle('conversations:sendWaiting', (_e, p: unknown, id: unknown, m: unknown) =>
     agents.sendWaiting(text(p), text(id), text(m))
+  )
+  ipcMain.handle('conversations:setContinueOnLimit', (_e, p: unknown, id: unknown, on: unknown) =>
+    agents.setContinueOnLimit(text(p), text(id), on === true)
+  )
+  ipcMain.handle('conversations:answerResume', (_e, p: unknown, id: unknown, go: unknown) =>
+    agents.answerResume(text(p), text(id), go === true)
   )
   ipcMain.handle('conversations:cancelPass', (_e, p: unknown, id: unknown, to: unknown) =>
     agents.endPasses(text(p), text(id), text(to))

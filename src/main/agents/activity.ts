@@ -40,6 +40,8 @@ const live = new Map<
   string,
   { projectId: string; state: 'working' | 'waiting'; wait?: ConversationWait }
 >()
+/** Retomadas marcadas para quando o limite renovar (limit-resume.ts é quem as guarda). */
+const resumes = new Map<string, { projectId: string; at: number }>()
 /** Um aviso por conversa: o novo substitui o anterior. */
 const shown = new Map<string, { close(): void }>()
 /** Conversa que está na tela agora (com a janela em uso ou não). */
@@ -78,19 +80,30 @@ export function flushActivity(): Promise<void> {
 }
 
 export function activityList(): ConversationActivity[] {
-  return [...new Set([...live.keys(), ...Object.keys(unseen)])].map((conversationId) => ({
-    projectId: (live.get(conversationId) ?? unseen[conversationId]).projectId,
+  const ids = new Set([...live.keys(), ...resumes.keys(), ...Object.keys(unseen)])
+  return [...ids].map((conversationId) => ({
+    projectId: (live.get(conversationId) ?? resumes.get(conversationId) ?? unseen[conversationId])
+      .projectId,
     conversationId,
     live: live.get(conversationId)?.state ?? null,
     wait: live.get(conversationId)?.wait,
     unseen: unseen[conversationId]?.kind ?? null,
     from: unseen[conversationId]?.from,
-    unseenAt: unseen[conversationId]?.at
+    unseenAt: unseen[conversationId]?.at,
+    resumeAt: resumes.get(conversationId)?.at
   }))
 }
 
 function changed(): void {
   hooks.changed(activityList())
+}
+
+/** null = nada marcado. */
+export function setResumeAt({ projectId, conversationId }: ConversationTarget, at: number | null): void {
+  if ((resumes.get(conversationId)?.at ?? null) === at) return
+  if (at === null) resumes.delete(conversationId)
+  else resumes.set(conversationId, { projectId, at })
+  changed()
 }
 
 /** `wait`: o cartão que espera, com `state` 'waiting'. */
@@ -184,7 +197,7 @@ export function windowFocused(): void {
 
 /** Conversa excluída. */
 export function forgetActivity(conversationId: string): void {
-  if (live.delete(conversationId)) changed()
+  if (live.delete(conversationId) || resumes.delete(conversationId)) changed()
   seen(conversationId)
 }
 

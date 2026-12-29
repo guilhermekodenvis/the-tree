@@ -489,6 +489,8 @@ export type ChatItem =
       text: string
       /** Outro agente do projeto escreveu, não o dono. Só o processo principal marca. */
       from?: MessageAuthor
+      /** O The Tree pediu para continuar depois do limite (S22): qual tentativa. Não é do dono. */
+      byApp?: { n: number }
       /** Novidades dos outros agentes que foram junto (só na mensagem do dono ao CEO). */
       news?: NewsEntry[]
       skills?: string[]
@@ -549,7 +551,20 @@ export interface ConversationLive {
   paused: string | null
   /** Envios que o dono já liberou deste agente para outros, com quantos faltam (S26). */
   passes: SendPass[]
+  /** Chave "Continuar quando o limite renovar" (S22). Só o dono a muda, na tela. */
+  continueOnLimit: boolean
+  /** O limite acabou no meio de uma resposta; null = nada marcado. */
+  resume: LimitResumeState | null
 }
+
+/**
+ * 'offer': dá para continuar sozinho, se o dono quiser. 'scheduled': marcado para `at`. 'ask':
+ * a hora passou e o app pergunta (estava fechado, os agentes chegaram ao limite de mensagens
+ * sem o dono, ou não deu para continuar).
+ */
+export type LimitResumeState =
+  | { state: 'offer' | 'scheduled'; at: number }
+  | { state: 'ask'; at: number; why: 'closed' | 'turns' | 'failed' }
 
 /** "Permitir as próximas 5": quantas mensagens ainda saem sem cartão, e para quem. */
 export interface SendPass {
@@ -568,6 +583,8 @@ export interface MessageAuthor {
 export interface WaitingMessage extends ChatDraft {
   id: string
   from?: MessageAuthor
+  /** Do próprio app (S22): ver ChatItem. */
+  byApp?: { n: number }
 }
 
 /** O que mudou numa conversa. */
@@ -978,6 +995,10 @@ export interface TreeApi {
     sendWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
     /** Tira uma mensagem da espera, sem enviar. false = ela já tinha ido para o agente. */
     cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<boolean>
+    /** Liga ou desliga "Continuar quando o limite renovar" nesta conversa. */
+    setContinueOnLimit(projectId: string, conversationId: string, on: boolean): Promise<void>
+    /** "Continuar" (o app perguntou) ou desistir da retomada marcada. */
+    answerResume(projectId: string, conversationId: string, go: boolean): Promise<void>
     /** Cancela o "Permitir as próximas 5" desta conversa para outra. */
     cancelPass(projectId: string, conversationId: string, to: string): Promise<void>
     /** O que vai junto da próxima mensagem do dono a este agente, se ele for o CEO. */
