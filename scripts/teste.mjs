@@ -4,6 +4,7 @@
 //   npm run teste -- --dados=C:/pasta --porta=9223 -> outra pasta ou outra porta
 //   npm run teste -- --sem-watch                   -> editar src/main não reinicia o app
 //   npm run teste -- --conta=NOME=valor            -> variável de conta de mentira (pode repetir)
+//   npm run teste -- --simular-contas              -> contas de mentira no navegador (web-sim.ts)
 //   npm run teste -- --simular-uso=claude:86:65    -> o resto vai para o app como veio
 //
 // Nunca usa os dados do dono (%APPDATA%/the-tree), e as variáveis de conta de quem abriu não
@@ -53,6 +54,8 @@ const env = Object.fromEntries(
     ([name]) => !/^(ANTHROPIC|CLAUDE|OPENAI|CODEX|GOOGLE|ELECTRON_RUN_AS_NODE)/i.test(name)
   )
 )
+// Sem esta marca o app recusa as contas de mentira.
+env.THE_TREE_TESTE = '1'
 for (const pair of values('conta')) {
   const at = pair.indexOf('=')
   if (at < 1) fail('--conta espera NOME=valor.')

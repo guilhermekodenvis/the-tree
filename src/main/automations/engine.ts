@@ -316,6 +316,24 @@ export class AutomationEngine {
     }
   }
 
+  /**
+   * "Parar todos" do projeto: cancela o que roda, espera aprovação ou está na fila. Só a tela
+   * chama. As da fila saem primeiro, senão uma começaria no lugar da que parou.
+   */
+  async stopProject(projectId: string): Promise<void> {
+    const mine = (await store.loadAutomations()).filter((a) => a.projectId === projectId)
+    const runs = (await Promise.all(mine.map(async (a) => [...(await store.loadRuns(a.id)).values()]))).flat()
+    const active = runs.filter((r) => ['queued', 'waiting', 'running'].includes(r.status))
+    const still = active.filter((r) => !this.live.has(r.id))
+    for (const run of active) run.stopped = true
+    for (const run of still) {
+      this.finishNodes(run, 'Você parou.')
+      Object.assign(run, { status: 'cancelled', endedAt: Date.now(), approval: null, resume: null })
+    }
+    for (const run of active) this.live.get(run.id)?.abort('cancel')
+    for (const run of still) await this.persist(run)
+  }
+
   /** Resposta à aprovação humana: aprova (continua) ou recusa (encerra). */
   async decide(automationId: string, runId: string, approve: boolean): Promise<void> {
     const run = await this.getRun(automationId, runId)
@@ -429,7 +447,7 @@ export class AutomationEngine {
       await this.runSteps(ctx, run.steps, resume)
       run.status = 'succeeded'
     } catch (err) {
-      if (err instanceof Pause) {
+      if (err instanceof Pause && !controller.signal.aborted) {
         run.status = 'waiting'
         run.resume = { position: err.position, emails: ctx.emails }
         run.seen = false

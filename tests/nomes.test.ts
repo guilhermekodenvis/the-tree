@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { agentNameOf } from '../src/main/agents/names'
+import { setOwnerName } from '../src/main/agents/owner-name'
 import { world } from './world'
 
 describe('Nomes que um agente pode dar', () => {
@@ -21,6 +22,20 @@ describe('Nomes que um agente pode dar', () => {
   ]) {
     it(`aceita ${JSON.stringify(name)}`, () => assert.equal(agentNameOf(name), name))
   }
+  it('recusa o primeiro nome do dono, lido da conta do Windows', () => {
+    setOwnerName('Zoraide da Silva')
+    for (const name of ['Zoraide', 'ZORAIDE', 'Z0raide', 'z.o.r.a.i.d.e', 'A Zoraide', 'Zoraide real', 'Zoraide 2']) {
+      assert.throws(() => agentNameOf(name), /parece o nome do dono/, name)
+    }
+    for (const name of ['Zoraide Souza', 'Zora', 'Chefe', 'Diretor', 'Gestor']) {
+      assert.equal(agentNameOf(name), name)
+    }
+    // Conta sem nome completo, ou com um curto demais: fica o que já se sabia.
+    setOwnerName('')
+    setOwnerName('Jo Lima')
+    assert.throws(() => agentNameOf('Zoraide'), /nome do dono/)
+    assert.equal(agentNameOf('Jo'), 'Jo')
+  })
   it('vale ao criar e ao mudar, e pela tela o dono dá o nome que quiser', async () => {
     const w = await world()
     const ceo = await w.agent('Dono', { ceo: true })

@@ -176,6 +176,12 @@ export class BoardRules {
       if (!terminal || c.run.handled) return
       c.run.handled = true
 
+      // "Parar todos": levar o card para outra coluna poderia rodar a automação dela.
+      if (run.stopped) {
+        store.addEvent(c, { at: Date.now(), kind: 'note', text: 'Você parou todos; o card ficou onde está.' })
+        return
+      }
+
       const origin = b.columns.find((col) => col.id === c.run?.columnId)
       const rules = origin?.rules
       const target = run.status === 'succeeded' ? rules?.onSuccess : rules?.onFailure

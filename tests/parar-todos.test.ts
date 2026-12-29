@@ -1,8 +1,12 @@
 // "Parar todos": só o dono, só o projeto dele, e ninguém volta sozinho.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { AutomationEngine } from '../src/main/automations/engine'
+import { BoardRules } from '../src/main/boards/rules'
+import * as boards from '../src/main/boards/store'
+import type { Step } from '../src/shared/automation'
 import { claudeAdapter } from './fakes/adapters'
-import { manager, toolNames, until, world, type Agent, type World } from './world'
+import { engine, manager, toolNames, until, world, type Agent, type World } from './world'
 
 const live = async (w: World, a: Agent) => (await manager.open(w.projectId, a.id)).live
 
@@ -75,6 +79,61 @@ describe('Parar todos', () => {
     }
     assert.equal(sent, 'paused')
     assert.equal(a.fake.received.length, 1)
+  })
+
+  const agentStep = { id: 'a', name: 'Passo', kind: 'agent', agent: 'claude', model: null, effort: null, prompt: 'Oi', skills: [], output: { type: 'text', variable: '' } } as unknown as Step
+  const approval: Step = { id: 'b', name: 'Ok', kind: 'approval', message: 'Pode?' } as Step
+
+  it('cancela as automações: a que roda, a da fila e a que espera aprovação', async () => {
+    const [w, other] = [await world(), await world()]
+    const make = async (project: string, step: Step): Promise<string> => {
+      const made = await engine.create(project)
+      await engine.save({ ...made, steps: [step] })
+      return made.id
+    }
+    const [busy, waits, far] = [await make(w.projectId, agentStep), await make(w.projectId, approval), await make(other.projectId, approval)]
+    const status = async (id: string) => (await engine.runs(id)).map((r) => r.status).sort()
+    await engine.runNow(busy)
+    await until('a primeira rodar', async () => (await status(busy)).includes('running'))
+    await engine.runNow(busy)
+    for (const id of [waits, far]) await engine.runNow(id)
+    await until('as aprovações', async () => (await status(waits))[0] === 'waiting' && (await status(far))[0] === 'waiting')
+
+    await engine.stopProject(w.projectId)
+    await until('tudo parar', async () => (await status(busy)).every((s) => s === 'cancelled'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.deepEqual(await status(busy), ['cancelled', 'cancelled'])
+    assert.deepEqual(await status(waits), ['cancelled'])
+    assert.deepEqual(await status(far), ['waiting'], 'outro projeto continua')
+  })
+
+  it('o card de uma automação parada não vai para a coluna que roda outra', async () => {
+    const w = await world()
+    let pending: Promise<void> = Promise.resolve()
+    const own: AutomationEngine = new AutomationEngine({
+      changed: () => undefined,
+      notify: () => undefined,
+      runChanged: (run) => void (pending = pending.then(() => rules.runChanged(run)))
+    })
+    const rules = new BoardRules(own, { notify: () => undefined })
+    const first = await own.create(w.projectId, 'Primeira')
+    await own.save({ ...first, steps: [approval] })
+    const second = await own.create(w.projectId, 'Segunda')
+    await own.save({ ...second, steps: [approval] })
+    const board = await boards.get(w.projectId)
+    const [a, b] = board.columns
+    await boards.update(w.projectId, { kind: 'user' }, (now) => {
+      now.columns[0].rules = { onEnter: first.id, onSuccess: null, onFailure: b.id }
+      now.columns[1].rules = { onEnter: second.id, onSuccess: null, onFailure: null }
+    })
+    await rules.addCard(w.projectId, { columnId: a.id, title: 'Card' }, { kind: 'user' })
+    await until('esperar aprovação', async () => (await own.runs(first.id))[0]?.status === 'waiting')
+    await own.stopProject(w.projectId)
+    await pending
+    const card = (await boards.get(w.projectId)).cards[0]
+    assert.equal(card.columnId, a.id)
+    assert.ok(card.history.some((e) => e.kind === 'note' && /Você parou todos/.test(e.text)))
+    assert.equal((await own.runs(second.id)).length, 0)
   })
 
   it('nenhuma ferramenta de agente para outro agente', () => {

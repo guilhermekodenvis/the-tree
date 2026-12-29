@@ -95,6 +95,11 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
 - Para ver a **faixa de atualização** (só aparece no app instalado), abra a instância de
   teste com mais uma opção depois do `--`: `--simular-atualizacao=0.1.7`. Vale só
   em desenvolvimento, e "Reiniciar agora" não faz nada.
+- **Contas de mentira no navegador**: `npm run teste -- --simular-contas`. Ligue o Navegador em Conectores e
+  clique em "Abrir para entrar nas contas": abre `contas.teste`, onde "Entrar" já entra, sem senha. Feche a
+  janela e peça a um agente `http://painel.teste` com as contas; os cartões são os de verdade. "Publicar"
+  serve para o cartão de mexer e `outro.teste` para sair do site aprovado. Nunca existe no app instalado
+  (`tools/web-sim.ts`).
 - Para ver o **medidor de uso** em outros estados sem gastar o limite:
   `--simular-uso=claude:86:65,codex:100:42` (percentual e minutos para renovar), ou
   `sem-dado`, `carregando` e `desconectada` no lugar dos números. Só em desenvolvimento.

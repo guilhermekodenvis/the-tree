@@ -247,7 +247,9 @@ cadastrados".
   enganarem. A comparação ignora acentos, maiúsculas, pontuação, espaços, invisíveis e letra repetida,
   troca número e sinal por letra ("D0no", "Si$tema") e pega a palavra soletrada ("C.E.O.") ou com um
   complemento colado ("DonoReal"). Misturar alfabetos também não vale. A palavra precisa estar inteira:
-  "Donato", "Oceano", "Abandono de carrinho" e "Product Owner" passam. O texto do nome não muda, só a
+  "Donato", "Oceano", "Abandono de carrinho" e "Product Owner" passam. O **primeiro nome do dono** também
+  não passa como nome inteiro (v1.8): é lido da conta do Windows, só na memória (`owner-name.ts`), e nunca
+  fica escrito no código, que é público. "Chefe", "Diretor" e "Gestor" são livres. O texto do nome não muda, só a
   comparação. Pela tela o dono é livre. Nome de automação que vem de agente
   é limpo e cortado em 80 letras, também no título do cartão. Com dois nomes iguais, só o id serve: a ferramenta recusa e
   lista os dois, em vez de mexer no primeiro.
@@ -376,7 +378,9 @@ cadastrados".
 - É o Parar de cada conversa, em todas ao mesmo tempo: as conversas ficam, os cartões abertos são cancelados
   e a mensagem em espera não vai sozinha. Mensagem ainda a caminho não chega ao agente e fica "Não enviada".
   Recado de agente que chega nesse instante espera, para não acordar quem acabou de parar.
-- As automações não param (não são agentes da lista); a confirmação diz isso.
+- **Para as automações também** (`engine.stopProject`; decisão da revisão de segurança, trocada na rodada C): cancela
+  as que rodam, as da fila e as que esperam aprovação. O card de uma automação parada assim fica onde
+  está: a regra de "se falhar" poderia levá-lo a uma coluna que roda outra.
 
 ## Painel ao lado da conversa (v1.2)
 

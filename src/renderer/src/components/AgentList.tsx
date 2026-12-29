@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import type { ConversationActivity } from '../../../shared/activity'
 import type { AgentId, Conversation } from '../../../shared/types'
+import { useAutomationList } from '../hooks/useAutomations'
 import { useActivity } from '../lib/activity'
 import { messageOf } from '../lib/errors'
 import { ActivityMark, AgentDot } from './ActivityMark'
@@ -31,11 +32,14 @@ export function AgentList(props: Props) {
   const [dropIndex, setDropIndex] = useState<number | null>(null)
 
   const live = activity.filter((a) => a.projectId === props.projectId && a.live !== null)
+  const { list: automations } = useAutomationList(props.projectId)
+  const running = (automations ?? []).filter((a) => a.active !== null).length
+  const busy = live.length + running > 0
   const [confirming, setConfirming] = useState(false)
   // Todos terminaram sozinhos: a confirmação não pode voltar aberta no próximo trabalho.
   useEffect(() => {
-    if (live.length === 0) setConfirming(false)
-  }, [live.length])
+    if (!busy) setConfirming(false)
+  }, [busy])
 
   const onDrop = (event: DragEvent): void => {
     event.preventDefault()
@@ -52,7 +56,7 @@ export function AgentList(props: Props) {
     <nav className="split__side" aria-label="Agentes do projeto">
       <div className="split__side-header">
         <span className="split__side-title">Agentes</span>
-        {live.length > 0 && !confirming && (
+        {busy && !confirming && (
           <Button icon="stop" className="stop-all__open" onClick={() => setConfirming(true)}>
             Parar todos
           </Button>
@@ -80,8 +84,13 @@ export function AgentList(props: Props) {
         </div>
       </div>
 
-      {confirming && live.length > 0 && (
-        <StopAll live={live} projectId={props.projectId} onClose={() => setConfirming(false)} />
+      {confirming && busy && (
+        <StopAll
+          live={live}
+          automations={running}
+          projectId={props.projectId}
+          onClose={() => setConfirming(false)}
+        />
       )}
 
       {error && (
@@ -134,10 +143,13 @@ export function AgentList(props: Props) {
 /** Confirmação de "Parar todos". Os números acompanham quem termina enquanto você decide. */
 function StopAll({
   live,
+  automations,
   projectId,
   onClose
 }: {
   live: ConversationActivity[]
+  /** Automações rodando, na fila ou esperando aprovação. */
+  automations: number
   projectId: string
   onClose(): void
 }) {
@@ -145,6 +157,10 @@ function StopAll({
   const [failed, setFailed] = useState<string | null>(null)
   const working = live.filter((a) => a.live === 'working').length
   const waiting = live.length - working
+  const what = [
+    live.length > 0 ? `${live.length} ${live.length === 1 ? 'agente' : 'agentes'}` : '',
+    automations > 0 ? `${automations} ${automations === 1 ? 'automação' : 'automações'}` : ''
+  ].filter(Boolean)
   const who = [
     working > 0 ? `${working} trabalhando` : '',
     waiting > 0 ? `${waiting} aguardando você` : ''
@@ -160,11 +176,12 @@ function StopAll({
   }
 
   return (
-    <div className="agent-item--confirm stop-all" role="group" aria-label="Parar todos os agentes">
-      <span>{live.length === 1 ? 'Parar 1 agente?' : `Parar ${live.length} agentes?`}</span>
+    <div className="agent-item--confirm stop-all" role="group" aria-label="Parar todos">
+      <span>Parar {what.join(' e ')}?</span>
       <span className="text-caption">
-        {who.join(' e ')}. As conversas ficam, e as mensagens em espera não vão sozinhas. As
-        automações não param.
+        Para todas as respostas, automações e retomadas.
+        {who.length > 0 && ` Agora: ${who.join(' e ')}.`} As conversas ficam, e as mensagens em espera
+        não vão sozinhas.
       </span>
       {failed && (
         <span className="notice" role="alert">

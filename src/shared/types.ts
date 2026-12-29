@@ -893,7 +893,10 @@ export interface TreeApi {
     answer(sessionId: string, requestId: string, answers: QuestionAnswers | null): Promise<void>
     /** Interrompe a resposta em andamento; a conversa continua aberta. */
     interrupt(sessionId: string): Promise<void>
-    /** "Parar todos": interrompe todo agente do projeto que trabalha ou espera você. */
+    /**
+     * "Parar todos": interrompe todo agente do projeto que trabalha ou espera você, e cancela as
+     * automações rodando, na fila ou esperando aprovação.
+     */
     interruptAll(projectId: string): Promise<void>
     stop(sessionId: string): Promise<void>
   }

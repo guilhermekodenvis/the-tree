@@ -448,7 +448,8 @@ async function saveAccounts(context: BrowserContext): Promise<void> {
   const cookies = await context.cookies()
   const sites = new Set(
     cookies
-      .filter((c) => c.secure && c.httpOnly && c.expires > now + 86_400)
+      // Os sites de mentira não têm https, então o cookie deles não é "seguro".
+      .filter((c) => (c.secure || (simulation && c.domain.endsWith('.teste'))) && c.httpOnly && c.expires > now + 86_400)
       // O Google grava cookies seguros até para quem só visitou a página (NID, AEC...):
       // nele, só os cookies da sessão da conta contam.
       .filter((c) => !/(^|\.)google\.[a-z.]+$/.test(c.domain) || GOOGLE_SESSION.test(c.name))
@@ -461,6 +462,12 @@ async function saveAccounts(context: BrowserContext): Promise<void> {
 // ---------------------------------------------------------------------------
 // A janela do dono, para ele entrar nas contas: o Chrome comum, com o perfil do The Tree e
 // sem controle nenhum. O app só sabe se ela está aberta.
+
+/** Contas de mentira da instância de teste (web-sim.ts); null = o Google de verdade. */
+let simulation: { start: string; args: string[] } | null = null
+export function simulateAccounts(sites: { start: string; args: string[] }): void {
+  simulation = sites
+}
 
 let ownerWindow: ChildProcess | null = null
 let windowTimer: NodeJS.Timeout | null = null
@@ -515,7 +522,8 @@ export async function openLogin(): Promise<void> {
       '--no-default-browser-check',
       // Sem isto o Chrome pode continuar sem janela depois de fechado, segurando o perfil.
       '--disable-background-mode',
-      'https://accounts.google.com/'
+      ...(simulation?.args ?? []),
+      simulation?.start ?? 'https://accounts.google.com/'
     ],
     { stdio: 'ignore' }
   )

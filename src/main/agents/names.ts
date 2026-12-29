@@ -7,6 +7,10 @@
 // números e sinais que passam por letra. Para não recusar "Donato", "Oceano" ou "Abandono de
 // carrinho", a palavra proibida precisa estar inteira: sozinha, soletrada ou com um dos
 // complementos de FILLERS colado.
+//
+// O primeiro nome do dono também não passa, mas só como o nome inteiro: ele pode ser igual ao de
+// outra pessoa, e "Ana Souza" não engana quem se chama Ana.
+import { ownerFirstName } from './owner-name'
 import { clean, oneLine } from './text'
 
 /** Não podem aparecer nem como uma das palavras do nome. */
@@ -93,6 +97,10 @@ export function agentNameOf(value: unknown): string | undefined {
   const split = read.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
   const words = [...wordsOf(read), ...wordsOf(split)]
   const whole = squash(read)
+  const owner = ownerFirstName()
+  if (owner && matcher(owner).test(whole)) {
+    throw new Error(`Um agente não pode se chamar "${name}": parece o nome do dono, e ele confundiria. Use outro nome.`)
+  }
   const found =
     WHOLE.find(({ like }) => like.test(whole)) ??
     WORDS.find(({ like }) => words.some((word) => like.test(word)))

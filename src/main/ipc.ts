@@ -532,9 +532,14 @@ export function registerIpc(hooks: {
     return agents.answer(String(sessionId), String(requestId), clean)
   })
   ipcMain.handle('agents:interrupt', (_e, sessionId: string) => agents.interrupt(sessionId))
-  ipcMain.handle('agents:interruptAll', (_e, projectId: unknown) =>
-    agents.interruptAll(String(projectId))
-  )
+  ipcMain.handle('agents:interruptAll', async (_e, projectId: unknown) => {
+    // Os dois ao mesmo tempo, e um que falhe não deixa o outro rodando.
+    const results = await Promise.allSettled([
+      agents.interruptAll(String(projectId)),
+      engine.stopProject(String(projectId))
+    ])
+    for (const result of results) if (result.status === 'rejected') throw result.reason
+  })
   ipcMain.handle('agents:stop', (_e, sessionId: string) => agents.stop(sessionId))
 
   return { agents, engine }

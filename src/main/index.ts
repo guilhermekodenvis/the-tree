@@ -7,6 +7,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { TITLEBAR_HEIGHT, windowChrome } from '../shared/theme'
 import appIcon from '../../resources/icon.png?asset'
+import { learnOwnerName } from './agents/owner-name'
 import { registerIpc } from './ipc'
 import { unwatchAll } from './files/watcher'
 import { createTray, ensureStartWithWindows, HIDDEN_ARG } from './tray'
@@ -148,6 +149,12 @@ if (!app.requestSingleInstanceLock()) {
 
 async function start(): Promise<void> {
   app.setAppUserModelId('com.thetree.app')
+  learnOwnerName()
+  // Fora do build de produção: lá este trecho, e o arquivo que ele carrega, não existem.
+  if (import.meta.env.DEV) {
+    const sim = await import('./tools/web-sim')
+    if (sim.wanted(app.isPackaged, process.argv, process.env)) await sim.startSimulator()
+  }
   serveAttachments()
   const { agents, engine } = registerIpc({
     notify(title, body, target) {

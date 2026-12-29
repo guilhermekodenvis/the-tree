@@ -262,6 +262,8 @@ export interface AutomationRun {
   endedAt: number | null
   /** Você já abriu esta execução. */
   seen: boolean
+  /** Cancelada por "Parar todos": as regras do quadro não levam o card adiante. */
+  stopped?: boolean
   error: string | null
   /** Cópia do fluxo no momento da execução (o histórico não muda se você editar). */
   steps: Step[]
