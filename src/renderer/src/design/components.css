@@ -459,8 +459,9 @@
   border-top: 1px solid var(--color-stroke);
 }
 
-/* Altura ajustável: sempre sobra tela para a conversa. */
+/* Cresce com o texto, até a altura ajustada pelo dono. Sempre sobra tela para a conversa. */
 .chat__field {
+  field-sizing: content;
   min-height: var(--size-composer-min);
   max-height: 50vh;
 }

@@ -2,7 +2,7 @@
 // vira uma etiqueta acima do texto e vai junto com a próxima mensagem.
 // Anexos: colar uma imagem (Ctrl+V), arrastar arquivos para a caixa ou usar o clipe.
 // O que não foi enviado fica guardado por conversa (lib/drafts.ts).
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { MAX_WAITING } from '../../../shared/chat'
 import type { Attachment, PickedSkill, Skill } from '../../../shared/types'
 import {
@@ -20,7 +20,7 @@ import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 import { ResizeHandle, useSize } from './ui/ResizeHandle'
 
-/** Altura do campo, uma só para todas as conversas (projetos e chats rápidos). */
+/** Até onde o campo cresce com o texto, uma medida só para todas as conversas (projetos e chats rápidos). */
 const HEIGHT_KEY = 'the-tree:composer-height'
 
 interface Props {
@@ -76,6 +76,10 @@ export function Composer({
   const [active, setActive] = useState(0)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   const height = useSize(HEIGHT_KEY)
+  // O campo tem a altura do texto, até a que o dono ajustou. Enquanto ele ajusta, e até esta
+  // mensagem sair, fica na altura escolhida: encolher ao soltar pareceria que não funcionou.
+  const [held, setHeld] = useState(false)
+  const lastHeight = useRef(height)
   const caretRef = useRef<number | null>(null)
   const [dragging, setDragging] = useState(false)
 
@@ -83,6 +87,15 @@ export function Composer({
     void openDraft(projectId, conversationId)
     return () => leaveDraft(projectId)
   }, [projectId, conversationId])
+
+  useLayoutEffect(() => {
+    if (height !== lastHeight.current) setHeld(height !== null)
+    lastHeight.current = height
+  }, [height])
+  const empty = text === ''
+  useEffect(() => {
+    if (empty) setHeld(false)
+  }, [empty, conversationId])
 
   const written = !isEmptyDraft(state.draft)
   const canSend = written && !(busy && waitingFull) && state.copying === 0
@@ -297,8 +310,7 @@ export function Composer({
       <textarea
         ref={fieldRef}
         className="field chat__field"
-        rows={3}
-        style={height === null ? undefined : { height }}
+        style={height === null ? undefined : held ? { height } : { maxHeight: `min(${height}px, 50vh)` }}
         value={text}
         // Por um instante ao abrir, até o rascunho guardado chegar.
         readOnly={!state.loaded}

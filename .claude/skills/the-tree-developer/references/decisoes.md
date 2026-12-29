@@ -409,6 +409,9 @@ cadastrados".
 
 - **Campo de mensagem**: a borda de cima se arrasta (projeto e chats rápidos). Mínimo de duas linhas, máximo
   de metade da janela. Uma altura só para todas as conversas (`the-tree:composer-height`, em pixels).
+  - A altura ajustada é o **máximo**: o campo cresce sozinho com o texto até ela, e depois rola. Sem
+    ajuste, o máximo é a metade da janela.
+  - Ao arrastar, o campo fica na altura escolhida até a mensagem sair; depois volta a seguir o texto.
 - **Painel ao lado da conversa**: a divisória se arrasta. Guardado em % (`the-tree:chat-panel-width`), para
   acompanhar o tamanho da janela; o painel nunca fica tão estreito que as abas quebrem, nem a conversa some.
 - Duplo clique volta ao padrão; com o foco na borda, as setas do teclado também movem. O arrasto parte
