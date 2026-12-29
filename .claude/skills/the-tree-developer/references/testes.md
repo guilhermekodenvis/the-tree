@@ -5,14 +5,16 @@ funcionalidade verificada no app rodando, nos temas claro e escuro.
 
 ## Testes automáticos
 
-`npm test` roda tudo em segundos, com o executor do próprio Node (nenhum pacote a mais).
+`npm test` roda tudo com o executor do próprio Node (nenhum pacote a mais). Quase tudo leva segundos; o
+teste da fuga (S20), que abre o Electron de verdade sem janela, leva um minuto e meio, ou bem mais com o
+computador ocupado. `npm run teste:fuga` roda só ele e mostra a tabela, antes e depois.
 
 - Ficam em `tests/*.test.ts`. `tests/setup.mjs` troca só o que não existe fora do app: o Electron,
   os dois agentes e o medidor de uso (`tests/fakes`). O resto é o código de verdade, com os dados
   numa pasta temporária que some no fim. Nada gasta limite nem toca nos dados do dono.
 - `tests/world.ts` monta um projeto com agentes de mentira: `call` chama uma ferramenta como o agente
   faria, `asks` faz o dono responder ao cartão, `ownerSays` é o dono escrevendo.
-- Cobrem as regras S1 a S14 (ler, enviar, criar, mudar, apagar, limite de 10, citação, automações), a
+- Cobrem as regras S1 a S14, S18, S20 e S25 (ler, enviar, criar, mudar, apagar, limite de 10, citação, automações), a
   fila de mensagens, a estimativa de tempo, o medidor e a leitura e edição do resumo.
 - Mudou ou criou uma regra de segurança? O teste dela vai no mesmo commit. Confira que ele acusa:
   desfaça a regra no código por um instante e veja o teste falhar.

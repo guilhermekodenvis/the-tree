@@ -13,7 +13,7 @@
 // - O agente não liga o bypass de uma conversa que já existe (aprovar tudo sozinho é decisão
 //   do dono), não marca nem desmarca o CEO do projeto e não apaga a própria conversa.
 // - Automação não é atalho para o bypass: o agente de uma automação roda sempre com bypass, o
-//   código dela alcança o computador e o e-mail sai da conta do dono. Criar, mudar ou rodar uma
+//   código decide o que ela faz e o e-mail sai da conta do dono. Criar, mudar ou rodar uma
 //   que tenha passo de agente, código ou e-mail pede o dono (menos o CEO). Apagar pede sempre.
 // - O que o dono lê num cartão é o que a IA recebe: caracteres que não se veem saem na entrada.
 // - O agente bloqueia ferramentas, nunca libera; na chave "Configurações" ele não mexe.
@@ -988,7 +988,7 @@ const contentOf = (a: Automation): string =>
 /**
  * Regras S12, S13 e S14. Um agente que não é o CEO só cria, muda ou roda uma automação com passo
  * de agente, código ou e-mail se o dono permitir: o agente dela age com bypass, que quem pede
- * pode não ter, o código alcança o computador (automations/js.ts não o prende) e o e-mail sai da
+ * pode não ter, o código decide o que ela faz (mesmo isolado, S20) e o e-mail sai da
  * conta do dono. Apagar pede para qualquer uma: não dá para desfazer. Devolve true se o dono foi
  * perguntado. `versions`: como a automação é e, se for mudar, como ficará.
  */

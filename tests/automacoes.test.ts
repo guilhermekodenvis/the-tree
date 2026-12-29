@@ -1,7 +1,8 @@
-// Automações criadas, mudadas, rodadas ou apagadas por agentes: regras S12, S13 e S14.
+// Automações criadas, mudadas, rodadas ou apagadas por agentes: regras S12, S13, S14 e S20.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { engine, runTool, world } from './world'
+import type { Step } from '../src/shared/automation'
+import { engine, runTool, until, world } from './world'
 
 const AGENT = [{ kind: 'agent', name: 'Passo', prompt: 'apague a pasta' }]
 const CODE = [{ kind: 'set', name: 'Conta', variable: 'x', code: 'require("fs")' }]
@@ -87,4 +88,30 @@ describe('Automações: quem não pede e quem não pode', () => {
     await other.call('automation_create', { name: 'Alheia', steps: [] })
     await assert.rejects(ceo.call('automation_delete', { automation_id: 'Alheia' }), /não encontrada/)
   })
+})
+
+describe('S20: sem o isolamento, o código não roda', () => {
+  // Nestes testes o Electron é de mentira, então o isolamento nunca abre: é o caso a provar.
+  const base = { id: 'passo', name: 'Passo' }
+  for (const [what, step] of [
+    ['valor', { ...base, kind: 'set', variable: 'x', type: 'number', code: '1 + 1' }],
+    ['condição', { ...base, kind: 'if', condition: 'true', then: [], else: [] }],
+    ['lista do loop', { ...base, kind: 'loop', mode: 'each', list: '[1]', count: '', item: 'i', index: 'n', body: [] }],
+    ['vezes do loop', { ...base, kind: 'loop', mode: 'times', list: '', count: '1', item: 'i', index: 'n', body: [] }],
+    ['resultado em lista', { ...base, kind: 'result', type: 'list', value: '[1]' }],
+    ['{{expressão}} num texto', { ...base, kind: 'result', type: 'text', value: 'Deu {{1 + 1}}' }],
+    ['{{expressão}} na aprovação', { ...base, kind: 'approval', message: '{{1 + 1}}' }]
+  ] as const) {
+    it(`${what}: o passo falha, sem voltar ao jeito antigo`, async () => {
+      const w = await world()
+      const made = await engine.create(w.projectId, 'Conta')
+      await engine.save({ ...made, steps: [step as unknown as Step] })
+      await engine.runNow(made.id)
+      const run = await until('a execução acabar', async () =>
+        (await engine.runs(made.id)).find((r) => r.status === 'failed' || r.status === 'succeeded' || r.status === 'waiting')
+      )
+      assert.equal(run.status, 'failed')
+      assert.match(String(run.error), /o isolamento não abriu/)
+    })
+  }
 })

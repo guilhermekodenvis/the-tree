@@ -138,7 +138,7 @@ comandos sozinho.
 | S10 | A estimativa de tempo só informa e só guarda números | Aprender com o tempo não exige guardar conversa |
 | S11 | Chave de MCP nunca vai na linha de comando | Outros programas do computador conseguem lê-la ali |
 | S12 | Automação com passo de agente, criada, mudada ou rodada por quem não é o CEO, pede o cartão; apagar pede para qualquer automação | O agente dela roda com bypass: seria um atalho. Apagar não tem volta |
-| S13 | Automação com código, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com o código inteiro à vista | O código não fica preso no `node:vm`: alcança o computador, e seria um atalho para quem não tem bypass |
+| S13 | Automação com código, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com o código inteiro à vista | O código decide o que a automação faz, e o agente dela roda com bypass. Desde a 0.1.8 ele também roda isolado (S20), mas o cartão continua: duas travas |
 | S14 | Automação com passo de e-mail, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com Para, Assunto e Texto | O e-mail sai da conta do dono |
 
 Onde está cada uma: S1 a S5, S7, S8 e S12 a S14 nesta seção (S5 também em "Agentes cuidando do projeto", S1 em "Anexos no chat"); S6 em
@@ -285,8 +285,9 @@ cadastrados".
     ou disparadas por horário e por regra do quadro, não mudam.
 - **S13, código em automação pede o dono** (mesma `authorizeAutomation`; furo achado na rodada 5, já
   existia na 0.1.6):
-  - `node:vm` não é barreira de segurança. Um agente sem bypass criava uma automação só com um passo
-    de valor e, por ela, rodava o que quisesse no computador.
+  - Até a 0.1.7 o código rodava em `node:vm`, que não é barreira de segurança. Um agente sem bypass
+    criava uma automação só com um passo de valor e, por ela, rodava o que quisesse no computador.
+    A 0.1.8 isolou o código (S20) e **manteve o cartão**, por decisão.
   - O que conta como código está em `codeOf` (`shared/automation.ts`), campo por campo: valor,
     condição, lista e vezes do loop, resultado em lista, e qualquer texto com `{{expressão}}` (pedido
     ao agente, e-mail, aprovação, resultado). Só "mover card" nunca roda código. **Campo novo que
@@ -699,7 +700,25 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   as variáveis visíveis no passo (`scopeAt`) e, depois do ponto, os métodos do tipo da
   variável (lista → `find`, `findIndex`...). Cada variável tem tipo declarado
   (texto, número, sim/não, lista, objeto). Em textos usa-se `{{expressão}}`. O código
-  roda em `node:vm` com limite de 2 s, que evita travar o app mas **não isola** o código (S13).
+  roda isolado, com limite de 2 s por trecho (S20, abaixo).
+- **S20, código isolado** (v1.8, `automations/isolation.ts`). Todo código, inclusive condições e
+  `{{expressões}}`, roda numa página invisível do Electron com sandbox: sem Node, sem preload, sem disco,
+  sem rede, sem permissões e sem janelas (nem aviso, nem imprimir). Uma por execução, com processo e sessão só dela.
+  - **Sem exceções na 0.1.8.** Código que lia arquivo ou chamava site (só dava pela fuga do `vm`) para
+    de funcionar: o caminho é um passo de agente.
+  - **Não abriu? O passo falha.** Nunca volta ao modo antigo, nem com `--no-sandbox`.
+  - Tempo (2 s por trecho), memória (512 MB) e tamanho da resposta (5 milhões de letras) são cortados
+    **de fora**: a página é destruída. Cancelar a execução também a destrói na hora.
+  - Só texto volta, e o app o lê como JSON. Data vira texto e `undefined` vira vazio, como antes.
+  - Cada trecho roda num quadro novo: o que um troca (`JSON`, `Array`) não chega ao seguinte.
+  - É uma `WebContentsView` solta, não uma janela: os avisos do app vão para todas as janelas
+    (`broadcast`) e levam dados dos projetos.
+  - O processo é posto na prioridade comum do Windows. Página que ninguém vê nasce na mais baixa, e com
+    o computador ocupado um `1 + 1` passava dos 2 s.
+  - Fecha antes de um passo de agente (que pode levar uma hora) e abre outra depois.
+  - Protege do **código**. O passo de agente continua com bypass.
+  - `npm run teste:fuga` roda os ataques nos dois jeitos e mostra a tabela. Mudou `isolation.ts` ou a
+    versão do Electron? Rode.
 - Variáveis de sempre: `agora` e `execucao` (`id`, `gatilho`, `automacao`).
 - Passo agente com saída tipada: o prompt pede um bloco ```json no fim e o motor lê o
   último bloco; se não vier válido, o passo falha.

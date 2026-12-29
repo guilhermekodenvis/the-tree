@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const data = mkdtempSync(join(tmpdir(), 'the-tree-npm-test-'))
 process.env.THE_TREE_TEST_DATA = data
-process.on('exit', () => rmSync(data, { recursive: true, force: true }))
+process.on('exit', () => rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 const fake = (name) => new URL(`./fakes/${name}.ts`, import.meta.url).href
 const REPLACED = {

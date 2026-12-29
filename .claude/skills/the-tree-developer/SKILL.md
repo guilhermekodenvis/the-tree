@@ -60,7 +60,8 @@ src/main/        processo principal (Node)
                    arquivo de tempos; timing-sim.ts simula), catalog.ts
                    (modelos de cada IA, lidos dos agentes), engines.ts (Claude Code
                    atualizado sozinho pelo npm)
-  automations/     engine.ts (fila, execução, aprovação, agendador), js.ts (vm), store.ts,
+  automations/     engine.ts (fila, execução, aprovação, agendador), js.ts (textos e tipos),
+                   isolation.ts (onde o código roda, isolado), store.ts,
                    agent-run.ts (conversa temporária de um passo)
   connectors/      store.ts (SMTP com nodemailer)
   tools/           ferramentas dos agentes vindas dos conectores: server.ts (servidor MCP
@@ -175,7 +176,7 @@ conseguimos ler).
 - **Bypass** por conversa: o manager aprova sozinho cada pedido de autorização
   (estado `'auto'`, mostrado em vermelho) e, ao ligar, aprova os pendentes. **Menos os
   cartões que só o dono responde** (`ownerOnly`): enviar a outro agente, criar com bypass,
-  mudar ou apagar outro agente e automação com passo de agente, código ou e-mail, e apagar automação. As 14 regras (S1 a S14)
+  mudar ou apagar outro agente e automação com passo de agente, código ou e-mail, e apagar automação. As regras (S1 a S14, S18, S20 e S25)
   estão em `references/decisoes.md`, "CEO do projeto e conversa entre agentes". Não
   afrouxe nenhuma sem o dono decidir.
 
@@ -194,8 +195,8 @@ conseguimos ler).
   final. Não há `.prettierrc`: se usar prettier, passe
   `--single-quote --no-semi --print-width 100 --trailing-comma none`, senão ele
   reformata o arquivo inteiro.
-- Validação: `npm run typecheck` (tsc), `npm test` (regras de segurança e contas, em
-  segundos) e a verificação no app rodando (veja `references/testes.md`).
+- Validação: `npm run typecheck` (tsc), `npm test` (regras de segurança, contas e o teste
+  da fuga) e a verificação no app rodando (veja `references/testes.md`).
 
 ## Segredos e limites que não mudam
 

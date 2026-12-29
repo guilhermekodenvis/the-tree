@@ -36,7 +36,8 @@ import * as projects from '../projects/store'
 import { withSkills } from '../skills/prompt'
 import * as skills from '../skills/store'
 import { runAgentOnce } from './agent-run'
-import { coerce, evaluate, render, show } from './js'
+import { openCell, type Cell } from './isolation'
+import { coerce, render, show } from './js'
 import * as store from './store'
 
 /** Atraso a partir do qual um disparo conta como "perdido". */
@@ -68,6 +69,8 @@ interface Ctx {
   vars: Record<string, unknown>
   emails: number
   signal: AbortSignal
+  /** Onde o código desta execução roda (S20); aberto no primeiro trecho de código. */
+  cell: Promise<Cell> | null
   /** Posição atual (uma moldura por nível de aninhamento). */
   position: Frame[]
   /** Voltas dos loops em andamento. */
@@ -407,9 +410,12 @@ export class AutomationEngine {
       vars: run.vars,
       emails,
       signal: controller.signal,
+      cell: null,
       position: [],
       iteration: []
     }
+    // Cancelar no meio de um código não espera ele terminar.
+    controller.signal.addEventListener('abort', () => this.closeCell(ctx))
 
     try {
       if (!project) throw new Error('O projeto desta automação não existe mais.')
@@ -443,6 +449,7 @@ export class AutomationEngine {
       }
     } finally {
       this.live.delete(run.id)
+      this.closeCell(ctx)
     }
 
     run.vars = ctx.vars
@@ -488,6 +495,22 @@ export class AutomationEngine {
   }
 
   // ---- Passos -----------------------------------------------------------------
+
+  /** Roda um trecho de código isolado. Se o isolamento não abrir, o passo falha. */
+  private async evaluate(ctx: Ctx, code: string): Promise<unknown> {
+    if (ctx.signal.aborted) throw new Error('Execução cancelada.')
+    ctx.cell ??= openCell()
+    return (await ctx.cell).evaluate(code, ctx.vars)
+  }
+
+  private render(ctx: Ctx, template: string): Promise<string> {
+    return render(template, (code) => this.evaluate(ctx, code))
+  }
+
+  private closeCell(ctx: Ctx): void {
+    ctx.cell?.then((cell) => cell.close()).catch(() => undefined)
+    ctx.cell = null
+  }
 
   private async runSteps(ctx: Ctx, steps: Step[], resume: Frame[] | null): Promise<void> {
     const start = resume ? resume[0].index : 0
@@ -539,7 +562,7 @@ export class AutomationEngine {
     try {
       switch (step.kind) {
         case 'approval': {
-          const message = render(step.message, ctx.vars)
+          const message = await this.render(ctx, step.message)
           node = this.record(ctx, step, message)
           node.status = 'waiting'
           ctx.run.approval = { stepId: step.id, message, expiresAt: Date.now() + APPROVAL_TTL }
@@ -549,7 +572,7 @@ export class AutomationEngine {
         case 'if': {
           let branch = resume?.[0].branch
           if (!branch) {
-            const value = evaluate(step.condition, ctx.vars)
+            const value = await this.evaluate(ctx, step.condition)
             branch = value ? 'then' : 'else'
             node = this.record(ctx, step, step.condition)
             node.branch = branch
@@ -562,7 +585,7 @@ export class AutomationEngine {
 
         case 'loop': {
           const source = step.mode === 'each' ? step.list : step.count
-          const value = evaluate(source, ctx.vars)
+          const value = await this.evaluate(ctx, source)
           let total: number
           let items: unknown[] = []
           if (step.mode === 'each') {
@@ -597,7 +620,7 @@ export class AutomationEngine {
 
         case 'set': {
           node = this.record(ctx, step, step.code)
-          const value = coerce(evaluate(step.code, ctx.vars), step.type, `A variável "${step.variable}"`)
+          const value = coerce(await this.evaluate(ctx, step.code), step.type, `A variável "${step.variable}"`)
           ctx.vars[step.variable] = value
           await this.done(ctx, node, value)
           return
@@ -608,12 +631,12 @@ export class AutomationEngine {
           return
 
         case 'email': {
-          const to = render(step.to, ctx.vars)
+          const to = (await this.render(ctx, step.to))
             .split(/[,;\n]/)
             .map((s) => s.trim())
             .filter(Boolean)
-          const subject = render(step.subject, ctx.vars)
-          const text = render(step.body, ctx.vars)
+          const subject = await this.render(ctx, step.subject)
+          const text = await this.render(ctx, step.body)
           node = this.record(ctx, step, `Para: ${to.join(', ')}\nAssunto: ${subject}\n\n${text}`)
           if (to.length === 0) throw new Error('Nenhum destinatário.')
           const invalid = to.find((addr) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr))
@@ -631,10 +654,10 @@ export class AutomationEngine {
           node = this.record(ctx, step, step.value)
           let value: unknown
           if (step.type === 'list') {
-            value = evaluate(step.value, ctx.vars)
+            value = await this.evaluate(ctx, step.value)
             if (!Array.isArray(value)) throw new Error(`O resultado deveria ser uma lista: ${show(value).slice(0, 120)}`)
           } else {
-            value = render(step.value, ctx.vars).trim()
+            value = (await this.render(ctx, step.value)).trim()
             if (step.type === 'file' && !isAbsolute(String(value))) value = join(ctx.cwd, String(value))
           }
           ctx.run.result = { type: step.type, value }
@@ -669,8 +692,10 @@ export class AutomationEngine {
   }
 
   private async runAgent(ctx: Ctx, step: AgentStep): Promise<void> {
-    const display = render(step.prompt, ctx.vars)
+    const display = await this.render(ctx, step.prompt)
     const node = this.record(ctx, step, display)
+    // O agente pode levar uma hora: não segura uma página aberta. Abre outra se precisar.
+    this.closeCell(ctx)
     await this.persist(ctx.run)
 
     const chosen = await skills.contents(ctx.run.projectId, step.skills)

@@ -6,7 +6,8 @@ export const app = {
   getAppPath: () => process.cwd(),
   getName: () => 'the-tree-npm-test',
   getVersion: () => '0.0.0',
-  on: nothing
+  on: nothing,
+  commandLine: { hasSwitch: () => false }
 }
 export const powerMonitor = { on: nothing }
 export const shell = { openExternal: nothing, openPath: nothing }
@@ -15,6 +16,8 @@ export const net = { fetch: nothing }
 export const protocol = { handle: nothing, registerSchemesAsPrivileged: nothing }
 export const session = { fromPartition: nothing }
 export const safeStorage = { isEncryptionAvailable: () => false }
+// Sem página de verdade: o isolamento do código (S20) não abre nos testes sem Electron.
+export class WebContentsView {}
 export class BrowserWindow {
   static getAllWindows = (): BrowserWindow[] => []
   static getFocusedWindow = (): null => null
