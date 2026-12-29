@@ -105,7 +105,8 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   (`tools/web-sim.ts`).
 - **Agentes de mentira**: `npm run teste -- --simular-agentes`. Claude e ChatGPT respondem um texto curto, sem
   gastar limite. Palavras na mensagem mandam no resto: `@@limite@@` (acaba e renova em 1 minuto),
-  `@@limite-sem-hora@@`, `@@limite-sempre@@`, `@@compactar@@`, `@@trabalhar:20@@`, `@@pedir@@`. O que cada um
+  `@@limite-sem-hora@@`, `@@limite-sempre@@`, `@@compactar@@`, `@@trabalhar:20@@`, `@@pedir@@`,
+  `@@usar:agent_send {"agent_id":"Ana","message":"oi"}@@` (chama a ferramenta de verdade; os cartões aparecem). O que cada um
   recebeu, com o tamanho, fica em `<dados>/recebido.jsonl`. O estúdio de skills responde `<dados>/estudio.txt`. Nunca existe no app instalado (`src/main/test-sims.ts`).
 - **Relógio adiantado**: com `--simular-adiantar`, escreva as horas em `<dados>/adiantar.txt` (49 vence uma
   aprovação de 2 dias; vazio volta). Só adianta: voltar o relógio deixa coisas gravadas no futuro.

@@ -439,6 +439,8 @@ export type AgentEvent =
       /** Só o dono responde: o bypass da conversa não aprova (ver AgentManager.askOwner). */
       ownerOnly?: true
       more?: LongText[]
+      /** O cartão oferece "Permitir as próximas 5" (só no envio de um agente a outro). */
+      offersNext?: true
     }
   /**
    * Um pedido de autorização (ou uma pergunta) deixou de valer sem resposta (ex.: o
@@ -473,7 +475,8 @@ export type AgentEvent =
   | { type: 'resume-id'; sessionId: string; resumeId: string }
 
 /** 'auto': aprovado sozinho porque o bypass da conversa estava ligado. */
-export type PermissionState = 'pending' | 'allowed' | 'denied' | 'cancelled' | 'auto'
+/** 'allowed-next': permitiu esta e as próximas 4 deste agente para o mesmo destino (S26). */
+export type PermissionState = 'pending' | 'allowed' | 'allowed-next' | 'denied' | 'cancelled' | 'auto'
 
 /** Um item da conversa como aparece na tela (e como fica salvo no histórico). */
 export type ChatItem =
@@ -510,6 +513,8 @@ export type ChatItem =
       ownerOnly?: true
       /** Textos longos do pedido, recolhidos no cartão com "Ver tudo". */
       more?: LongText[]
+      /** Tem o botão "Permitir as próximas 5" (S26). */
+      offersNext?: true
     }
   /** Pergunta com opções. `answers` guarda o que você respondeu (sensíveis viram •••). */
   | {
@@ -542,6 +547,15 @@ export interface ConversationLive {
   waiting: WaitingMessage[]
   /** Por que a espera está parada (aí só "Enviar agora" a faz andar); null = anda sozinha. */
   paused: string | null
+  /** Envios que o dono já liberou deste agente para outros, com quantos faltam (S26). */
+  passes: SendPass[]
+}
+
+/** "Permitir as próximas 5": quantas mensagens ainda saem sem cartão, e para quem. */
+export interface SendPass {
+  to: string
+  name: string
+  left: number
 }
 
 /** Agente que escreveu uma mensagem para outro. O nome é o daquele momento. */
@@ -962,6 +976,8 @@ export interface TreeApi {
     sendWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
     /** Tira uma mensagem da espera, sem enviar. false = ela já tinha ido para o agente. */
     cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<boolean>
+    /** Cancela o "Permitir as próximas 5" desta conversa para outra. */
+    cancelPass(projectId: string, conversationId: string, to: string): Promise<void>
     /** O que vai junto da próxima mensagem do dono a este agente, se ele for o CEO. */
     news(projectId: string, conversationId: string): Promise<ProjectNews>
     /** Pode ter mudado o que o CEO deste projeto tem de novo para saber. */
@@ -1058,7 +1074,8 @@ export interface TreeApi {
     /** A lista de modelos mudou (lançamento novo, Claude Code atualizado). */
     onCatalog(listener: (list: AgentCatalog[]) => void): () => void
     /** Responde a um pedido de autorização (evento 'permission'). */
-    respond(sessionId: string, requestId: string, allow: boolean): Promise<void>
+    /** `next`: permite também as próximas 4 do mesmo agente para o mesmo destino (S26). */
+    respond(sessionId: string, requestId: string, allow: boolean, next?: boolean): Promise<void>
     /**
      * Responde a uma pergunta com opções (evento 'question'). `null` = fechar sem
      * responder (o agente segue sabendo que você não respondeu).

@@ -68,6 +68,7 @@ import {
   timingWaiting
 } from './timing'
 import { resetTurns } from './exchange'
+import { dropPasses, givePass, passesFrom, returnPass, takePass, type Pass } from './passes'
 import { refreshUsage } from '../usage/service'
 import { waitingLimitText } from '../../shared/usage'
 import { claudeAdapter } from './claude'
@@ -93,13 +94,14 @@ import * as skillStore from '../skills/store'
 import { attachmentExists, cleanAttachments, isAttachment } from '../attachments/store'
 
 /** Resposta do dono a um pedido do app. 'cancelled': o pedido caiu antes de ele responder. */
-export type OwnerAnswer = 'allowed' | 'denied' | 'cancelled'
+export type OwnerAnswer = 'allowed' | 'allowed-next' | 'denied' | 'cancelled'
 
 /** Um pedido do app esperando o dono (ver askOwner). */
 interface OwnerAsk {
   sessionId: string
   settle(answer: OwnerAnswer): void
   notice?: { title: string; detail: string }
+  offersNext?: true
 }
 
 const PAUSED = 'O agente parou. Esta mensagem ainda não foi enviada.'
@@ -276,6 +278,8 @@ export class AgentManager {
       at: Date.now()
     })
     this.newsChanged(projectId)
+    // Mudou um dos dois: o dono liberou outra coisa (S26).
+    if (kind !== 'created') this.endPasses(projectId, agent.id)
   }
 
   /** Conta à tela o que mudou numa conversa, tenha ela pedido a resposta ou não. */
@@ -312,7 +316,12 @@ export class AgentManager {
       waiting,
       paused: waiting.length > 0 && !this.flowing.has(conversationId)
           ? (this.limits.get(conversationId) ?? PAUSED)
-          : null
+          : null,
+      passes: passesFrom(projectId, conversationId).map(({ to, left }) => ({
+        to,
+        left,
+        name: history.nameOf(projectId, to) ?? 'outro agente'
+      }))
     }
   }
 
@@ -526,6 +535,7 @@ export class AgentManager {
   async setCeo(projectId: string, conversationId: string, on: boolean): Promise<void> {
     if (projectId === QUICK_PROJECT_ID) throw new Error('Os chats rápidos não têm CEO.')
     await history.setCeo(projectId, conversationId, on)
+    this.endPasses(projectId)
     this.newsChanged(projectId)
   }
 
@@ -596,6 +606,7 @@ export class AgentManager {
     await history.removeProject(projectId)
     await drafts.removeProject(projectId)
     resetTurns(projectId)
+    this.endPasses(projectId)
     forgetProjectActivity(projectId)
   }
 
@@ -790,7 +801,7 @@ export class AgentManager {
    * adaptador (que é quem o bypass responde), e só `respond`, chamado pela tela, o resolve.
    * Cai (cancelled) se a conversa for parada, se o turno acabar ou se `signal` abortar
    * (o agente desistiu de esperar). `notice`: outro texto para o aviso do Windows. `more`:
-   * textos longos, que o cartão mostra recolhidos.
+   * textos longos, que o cartão mostra recolhidos. `offersNext`: com "Permitir as próximas 5".
    */
   askOwner(
     sessionId: string,
@@ -798,7 +809,8 @@ export class AgentManager {
     detail: string,
     signal?: AbortSignal,
     notice?: { title: string; detail: string },
-    more: LongText[] = []
+    more: LongText[] = [],
+    offersNext = false
   ): Promise<OwnerAnswer> {
     const session = this.sessionOf(sessionId)
     if (signal?.aborted) return Promise.resolve('cancelled')
@@ -817,7 +829,8 @@ export class AgentManager {
         }
         resolve(answer)
       }
-      this.asks.set(requestId, { sessionId, settle, notice })
+      const next = offersNext ? { offersNext: true as const } : {}
+      this.asks.set(requestId, { sessionId, settle, notice, ...next })
       signal?.addEventListener('abort', onAbort, { once: true })
       this.record(session, {
         type: 'permission',
@@ -827,7 +840,8 @@ export class AgentManager {
         title: visible(oneLine(title)),
         detail: visible(detail),
         ownerOnly: true,
-        more: more.map(({ label, text }) => ({ label: visible(oneLine(label)), text: visible(text) }))
+        more: more.map(({ label, text }) => ({ label: visible(oneLine(label)), text: visible(text) })),
+        ...next
       })
       this.record(session, { type: 'status', sessionId, status: 'waiting' })
     })
@@ -955,6 +969,8 @@ export class AgentManager {
     const old = items.find((item) => item.id === messageId)
     const theirs = old?.kind === 'user' && old.from ? { text: old.text, from: old.from } : {}
     const sent: WaitingMessage = { id: messageId, ...cleanDraft(message), ...theirs }
+    // O dono escreveu a um dos dois.
+    if (!sent.from) this.endPasses(projectId, conversationId)
     const waiting = this.waitingOf(projectId, conversationId)
     if (waiting.some((m) => m.id === messageId)) throw new Error('Esta mensagem já está em espera.')
     if (!old && this.isBusy(conversationId)) {
@@ -964,6 +980,32 @@ export class AgentManager {
     }
     await this.dispatch(projectId, conversationId, sent)
     return 'delivered'
+  }
+
+  // ---- "Permitir as próximas 5" (S26) ---------------------------------------------
+
+  allowNext(projectId: string, from: string, to: string): void {
+    givePass(projectId, from, to)
+    this.pushState(projectId, from)
+  }
+
+  usePass(projectId: string, from: string, to: string): Pass | null {
+    const pass = takePass(projectId, from, to)
+    if (pass) this.pushState(projectId, from)
+    return pass
+  }
+
+  refundPass(projectId: string, pass: Pass): void {
+    returnPass(projectId, pass)
+    this.pushState(projectId, pass.from)
+  }
+
+  /** Sem `id`, todas do projeto; com `to`, só a de `id` para ela; só `id`, as que o envolvem. */
+  endPasses(projectId: string, id?: string, to?: string): void {
+    const senders = dropPasses(projectId, (pass) =>
+      to ? pass.from === id && pass.to === to : !id || pass.from === id || pass.to === id
+    )
+    for (const sender of senders) this.pushState(projectId, sender)
   }
 
   // ---- Em espera ----------------------------------------------------------------
@@ -1278,18 +1320,25 @@ export class AgentManager {
     return missing
   }
 
-  async respond(sessionId: string, requestId: string, allow: boolean): Promise<void> {
+  async respond(
+    sessionId: string,
+    requestId: string,
+    allow: boolean,
+    next = false
+  ): Promise<void> {
     const session = this.sessionOf(sessionId)
     const ask = this.asks.get(requestId)
     const own = ask?.sessionId === sessionId ? ask : undefined
     if (!own) await adapters[session.agent].respond(sessionId, requestId, allow)
+    // Só vale no cartão que o ofereceu.
+    const answer = !allow ? 'denied' : next && own?.offersNext ? 'allowed-next' : 'allowed'
     history.update(session.projectId, session.conversationId, (c) => ({
       ...c,
-      items: setPermission(c.items, requestId, allow ? 'allowed' : 'denied')
+      items: setPermission(c.items, requestId, answer)
     }))
     this.syncLive(session)
     if (!own) return
-    own.settle(allow ? 'allowed' : 'denied')
+    own.settle(answer)
     this.resume(session)
   }
 
@@ -1346,6 +1395,7 @@ export class AgentManager {
       .map(({ id }) => ({ id, session: this.sessionFor(id) }))
       .filter(({ id, session }) => this.isBusy(id) || (session && this.liveOf(session) !== null))
     this.halting.add(projectId)
+    this.endPasses(projectId)
     try {
       // Primeiro todos seguram a espera; só então param, ao mesmo tempo.
       for (const { id } of working) this.hold(projectId, id)

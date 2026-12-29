@@ -210,6 +210,8 @@ const api: TreeApi = {
       ipcRenderer.invoke('conversations:removeUnsent', projectId, conversationId, messageId),
     sendWaiting: (projectId, conversationId, messageId) =>
       ipcRenderer.invoke('conversations:sendWaiting', projectId, conversationId, messageId),
+    cancelPass: (projectId, conversationId, to) =>
+      ipcRenderer.invoke('conversations:cancelPass', projectId, conversationId, to),
     cancelWaiting: (projectId, conversationId, messageId) =>
       ipcRenderer.invoke('conversations:cancelWaiting', projectId, conversationId, messageId),
     create: (projectId, agent) => ipcRenderer.invoke('conversations:create', projectId, agent),
@@ -250,8 +252,8 @@ const api: TreeApi = {
   agents: {
     catalog: () => ipcRenderer.invoke('agents:catalog'),
     onCatalog: (listener) => listen<AgentCatalog[]>('agents:catalog', listener),
-    respond: (sessionId, requestId, allow) =>
-      ipcRenderer.invoke('agents:respond', sessionId, requestId, allow),
+    respond: (sessionId, requestId, allow, next) =>
+      ipcRenderer.invoke('agents:respond', sessionId, requestId, allow, next),
     answer: (sessionId, requestId, answers) =>
       ipcRenderer.invoke('agents:answer', sessionId, requestId, answers),
     interrupt: (sessionId) => ipcRenderer.invoke('agents:interrupt', sessionId),

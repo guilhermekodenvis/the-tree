@@ -83,7 +83,10 @@ export function AgentsTab({ project, conversations: state, visible }: Props) {
             onSendWaiting={(id) => void state.sendWaiting(project.id, conversation.id, id)}
             onCancelWaiting={(id) => void state.cancelWaiting(project.id, conversation.id, id)}
             onEditWaiting={(id) => void state.editWaiting(project.id, conversation.id, id)}
-            onRespond={(requestId, allow) => void state.respond(conversation.id, requestId, allow)}
+            onRespond={(requestId, allow, next) =>
+              void state.respond(conversation.id, requestId, allow, next)
+            }
+            onCancelPass={(to) => void state.cancelPass(project.id, conversation.id, to)}
             onAnswer={(requestId, answers) => void state.answer(conversation.id, requestId, answers)}
             onInterrupt={() => void state.interrupt(conversation.id)}
           />

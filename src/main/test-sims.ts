@@ -8,6 +8,8 @@
 //       @@compactar@@       a conversa é compactada antes da resposta
 //       @@trabalhar:20@@    leva 20 segundos para responder
 //       @@pedir@@           pede autorização para rodar um comando
+//       @@usar:agent_send {"agent_id":"Ana","message":"oi"}@@
+//                           chama a ferramenta de verdade do The Tree (os cartões aparecem)
 //     O estúdio de skills responde com o texto de <dados>/estudio.txt, se houver.
 //     Tudo o que o agente recebe fica em <dados>/recebido.jsonl, com o tamanho.
 //   npm run teste -- --simular-adiantar  O app lê <dados>/adiantar.txt a cada segundo e vive
@@ -29,6 +31,27 @@ export const CLOCK_ARG = '--simular-adiantar'
 
 const RENEWS_IN_MS = 60_000
 
+/** Chama uma ferramenta do servidor do app, como o Claude e o ChatGPT chamam. */
+async function callTool(url: string | null, name: string, args: string): Promise<string> {
+  if (!url) return 'Este projeto não tem ferramentas.'
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+  const { StreamableHTTPClientTransport } = await import(
+    '@modelcontextprotocol/sdk/client/streamableHttp.js'
+  )
+  const client = new Client({ name: 'simulador', version: '1.0.0' })
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(url)))
+    const input = { name, arguments: JSON.parse(args || '{}') as Record<string, unknown> }
+    const result = await client.callTool(input, undefined, { timeout: 86_400_000 })
+    const parts = result.content as { type: string; text?: string }[]
+    return parts.map((part) => part.text ?? `[${part.type}]`).join('\n')
+  } catch (err) {
+    return `A ferramenta falhou: ${(err as Error).message}`
+  } finally {
+    await client.close().catch(() => undefined)
+  }
+}
+
 /** Um agente de mentira. `heard` recebe cada mensagem como ela chegou. */
 export function pretend(id: AgentId, heard: (text: string) => void): AgentAdapter {
   interface Live {
@@ -37,6 +60,7 @@ export function pretend(id: AgentId, heard: (text: string) => void): AgentAdapte
     /** O limite continua acabando nas próximas mensagens. */
     always: boolean
     asked?: string
+    tools: string | null
   }
   const live = new Map<string, Live>()
   const of = (sessionId: string): Live => {
@@ -51,8 +75,8 @@ export function pretend(id: AgentId, heard: (text: string) => void): AgentAdapte
   }
   return {
     id,
-    async start(sessionId, _cwd, emit, resumeId) {
-      live.set(sessionId, { emit, always: false })
+    async start(sessionId, _cwd, emit, resumeId, _settings, tools) {
+      live.set(sessionId, { emit, always: false, tools: tools?.treeUrl ?? null })
       emit({ type: 'resume-id', sessionId, resumeId: resumeId ?? randomUUID() })
     },
     async configure() {},
@@ -66,7 +90,14 @@ export function pretend(id: AgentId, heard: (text: string) => void): AgentAdapte
       const unknown = message.includes('@@limite-sem-hora@@')
       const limit = session.always || unknown || message.includes('@@limite@@')
       const seconds = Number(message.match(/@@trabalhar:(\d+)@@/)?.[1] ?? 1)
+      const use = message.match(/@@usar:(\w+)\s*(\{.*?\})?@@/s)
       session.timer = setTimeout(() => {
+        if (use) {
+          void callTool(session.tools, use[1], use[2]).then((text) => {
+            if (live.get(sessionId) === session) answer(sessionId, text)
+          })
+          return
+        }
         if (message.includes('@@pedir@@')) {
           session.asked = randomUUID()
           emit({ type: 'permission', sessionId, requestId: session.asked, title: 'Rodar um comando', detail: 'dir' })

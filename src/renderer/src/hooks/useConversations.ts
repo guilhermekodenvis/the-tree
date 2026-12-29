@@ -89,7 +89,9 @@ export interface ConversationsState {
   cancelWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
   /** "Editar" numa mensagem sua em espera: volta para a caixa e sai da espera. */
   editWaiting(projectId: string, conversationId: string, messageId: string): Promise<void>
-  respond(conversationId: string, requestId: string, allow: boolean): Promise<void>
+  respond(conversationId: string, requestId: string, allow: boolean, next?: boolean): Promise<void>
+  /** Cancela o "Permitir as próximas 5" desta conversa para outra. */
+  cancelPass(projectId: string, conversationId: string, to: string): Promise<void>
   /** Responde a uma pergunta com opções (null = fechar sem responder). */
   answer(conversationId: string, requestId: string, answers: QuestionAnswers | null): Promise<void>
   interrupt(conversationId: string): Promise<void>
@@ -109,6 +111,7 @@ export const emptyChat = (): Chat => ({
   error: null,
   waiting: [],
   paused: null,
+  passes: [],
   items: [],
   loaded: false,
   seq: 0,
@@ -535,20 +538,28 @@ export function useConversations(): ConversationsState {
   )
 
   const respond = useCallback(
-    async (conversationId: string, requestId: string, allow: boolean) => {
+    async (conversationId: string, requestId: string, allow: boolean, next = false) => {
       const sessionId = chatsRef.current[conversationId]?.sessionId
       if (!sessionId) return
       try {
-        await window.api.agents.respond(sessionId, requestId, allow)
+        await window.api.agents.respond(sessionId, requestId, allow, next)
         updateChat(conversationId, (chat) => ({
           ...chat,
-          items: setPermission(chat.items, requestId, allow ? 'allowed' : 'denied')
+          items: setPermission(chat.items, requestId, !allow ? 'denied' : next ? 'allowed-next' : 'allowed')
         }))
       } catch (err) {
         addError(conversationId, err)
       }
     },
     [updateChat, addError]
+  )
+
+  const cancelPass = useCallback(
+    (projectId: string, conversationId: string, to: string) =>
+      window.api.conversations
+        .cancelPass(projectId, conversationId, to)
+        .catch((err) => addError(conversationId, err)),
+    [addError]
   )
 
   /** Responde a uma pergunta com opções; o cartão muda quando o evento de volta chega. */
@@ -605,6 +616,7 @@ export function useConversations(): ConversationsState {
     cancelWaiting,
     editWaiting,
     respond,
+    cancelPass,
     answer,
     interrupt
   }

@@ -3,7 +3,8 @@
 //
 // Regras de enviar:
 // - O CEO marcado pelo dono envia sem pedir. Qualquer outro passa pelo cartão "Permitir ou
-//   Negar", que o bypass não aprova (S2).
+//   Negar", que o bypass não aprova (S2). Nele o dono pode liberar esta e as próximas 4 para o
+//   mesmo destino (S26, agents/passes.ts); a pergunta do limite não oferece isso.
 // - Na 11ª mensagem seguida sem o dono falar, o app pergunta, até ao CEO (S3, exchange.ts).
 // - A mensagem chega marcada como de outro agente, na tela, no resumo e para quem lê (S4).
 // - Só o texto viaja: quem recebe responde com o modelo, as skills e o bypass dele. A
@@ -150,7 +151,9 @@ async function askToSend(
     project && {
       title: 'Os agentes pararam para perguntar',
       detail: `Trocaram ${TURNS} mensagens sem você.`
-    }
+    },
+    [],
+    !over
   )
 }
 
@@ -288,7 +291,9 @@ export const TALK_TOOLS: ToolDef[] = [
           )
         }
         const over = turnsOver(projectId)
-        if (over || !(self.ceo || allowed)) {
+        const pass =
+          over || self.ceo || allowed ? null : agents.usePass(projectId, self.id, target.id)
+        if (over || !(self.ceo || allowed || pass)) {
           const ask = (): Promise<OwnerAnswer> =>
             askToSend(caller, self, target, message, over, signal)
           const { answer, mine } = over
@@ -302,7 +307,8 @@ export const TALK_TOOLS: ToolDef[] = [
           }
           // Se o cartão era de outro envio, o dono liberou o limite, não este texto, que ele
           // não leu: quem não é o CEO ainda passa pelo próprio cartão (S2).
-          if (answer === 'allowed' && mine) allowed = true
+          if (mine) allowed = true
+          if (answer === 'allowed-next') agents.allowNext(projectId, self.id, target.id)
           continue
         }
         // Daqui até a mensagem ser aceita não há espera: dois envios ao mesmo tempo não
@@ -312,6 +318,7 @@ export const TALK_TOOLS: ToolDef[] = [
         const result = await agents
           .receive(projectId, target.id, from, message)
           .catch((err: Error) => {
+            if (pass) agents.refundPass(projectId, pass)
             throw new Error(
               `A mensagem não chegou a ${target.name}: ${err.message} Ela ficou na conversa dele como "Não enviada", e só o dono pode tentar de novo.`
             )

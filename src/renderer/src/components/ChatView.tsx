@@ -26,6 +26,7 @@ import { Markdown } from './Markdown'
 import { MarkdownReader } from './MarkdownReader'
 import { NewsTag } from './NewsList'
 import { QuestionCard } from './QuestionCard'
+import { PassList } from './PassList'
 import { WaitingList } from './WaitingList'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
@@ -66,7 +67,9 @@ interface Props {
   onSendWaiting(messageId: string): void
   onCancelWaiting(messageId: string): void
   onEditWaiting(messageId: string): void
-  onRespond(requestId: string, allow: boolean): void
+  onRespond(requestId: string, allow: boolean, next?: boolean): void
+  /** Cancela o "Permitir as próximas 5" para um destino; ausente nos chats rápidos. */
+  onCancelPass?(to: string): void
   onAnswer(requestId: string, answers: QuestionAnswers | null): void
   onInterrupt(): void
 }
@@ -131,6 +134,7 @@ export function ChatView(props: Props) {
     onCancelWaiting,
     onEditWaiting,
     onRespond,
+    onCancelPass,
     onAnswer,
     onInterrupt
   } = props
@@ -324,6 +328,7 @@ export function ChatView(props: Props) {
           )}
         </div>
 
+        {onCancelPass && <PassList agent={title} passes={chat.passes} onCancel={onCancelPass} />}
         <WaitingList
           conversationId={conversationId}
           messages={chat.waiting}
@@ -470,7 +475,9 @@ function ChangeNote({ text, changes }: { text: string; changes: NoteChange[] }) 
     ? 'Ver o que mudou'
     : changes.every((c) => c.label.startsWith('E-mail'))
       ? 'Ver os e-mails'
-      : 'Ver o código'
+      : changes.every((c) => c.label === 'Texto da skill')
+        ? 'Ver o texto'
+        : 'Ver o código'
   return (
     <>
       <p className="chat__note">
@@ -529,7 +536,7 @@ export function ChatItemView({
   conversation?: ConversationRef
   /** O que aparece embaixo de uma mensagem não enviada. */
   unsentActions?: ReactNode
-  onRespond(requestId: string, allow: boolean): void
+  onRespond(requestId: string, allow: boolean, next?: boolean): void
   /** Responde a uma pergunta com opções; sem isso, o cartão só mostra. */
   onAnswer?(requestId: string, answers: QuestionAnswers | null): void
   /** Abre um .md/.mdx citado na resposta no leitor ao lado. */
@@ -615,11 +622,20 @@ export function ChatItemView({
               <Button variant="accent" onClick={() => onRespond(item.id, true)}>
                 Permitir
               </Button>
+              {item.offersNext && (
+                <Button
+                  title="Esta e as 4 seguintes, do mesmo agente para o mesmo destino. Você continua vendo todas."
+                  onClick={() => onRespond(item.id, true, true)}
+                >
+                  Permitir as próximas 5
+                </Button>
+              )}
               <Button onClick={() => onRespond(item.id, false)}>Negar</Button>
             </div>
           ) : (
             <div className="text-caption">
               {item.state === 'allowed' && 'Você permitiu.'}
+              {item.state === 'allowed-next' && 'Você permitiu esta e as próximas 4.'}
               {item.state === 'denied' && 'Você negou.'}
               {item.state === 'cancelled' && 'Pedido cancelado.'}
             </div>

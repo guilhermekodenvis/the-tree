@@ -532,6 +532,9 @@ export function registerIpc(hooks: {
   ipcMain.handle('conversations:sendWaiting', (_e, p: unknown, id: unknown, m: unknown) =>
     agents.sendWaiting(text(p), text(id), text(m))
   )
+  ipcMain.handle('conversations:cancelPass', (_e, p: unknown, id: unknown, to: unknown) =>
+    agents.endPasses(text(p), text(id), text(to))
+  )
   ipcMain.handle('conversations:cancelWaiting', (_e, p: unknown, id: unknown, m: unknown) =>
     agents.cancelWaiting(text(p), text(id), text(m))
   )
@@ -600,8 +603,10 @@ export function registerIpc(hooks: {
     const which = accountId(id)
     return accounts.logout(which).finally(() => refreshUsage(which))
   })
-  ipcMain.handle('agents:respond', (_e, sessionId: string, requestId: string, allow: boolean) =>
-    agents.respond(sessionId, requestId, allow)
+  ipcMain.handle(
+    'agents:respond',
+    (_e, sessionId: string, requestId: string, allow: boolean, next?: boolean) =>
+      agents.respond(sessionId, requestId, allow === true, next === true)
   )
   // Resposta a uma pergunta com opções: só listas de textos por pergunta (ou null).
   ipcMain.handle('agents:answer', (_e, sessionId: unknown, requestId: unknown, answers: unknown) => {

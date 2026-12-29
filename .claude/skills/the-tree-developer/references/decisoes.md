@@ -370,6 +370,12 @@ cadastrados".
   conversa a "Pronto" (`askedIdle`), senão ela ficaria "Trabalhando" para sempre.
 - Ferramenta bloqueada some da lista do agente; se ele chamar mesmo assim (conversa já
   aberta), recebe "Esta ferramenta está bloqueada neste projeto.".
+- **"Permitir as próximas 5" (S26, v1.8; afrouxa a S2)**: terceiro botão, só no cartão de `agent_send`
+  (`agents/passes.ts`). Vale a mensagem lida e as 4 seguintes, daquele agente para aquele destino, num sentido só. Cada
+  uma chega citada e conta no limite de 10 (S3), cujo cartão aparece mesmo com saldo e sem o botão.
+  - Só na memória. Acaba se o dono escrever a um dos dois, mudar um deles (por ele ou por agente), trocar o CEO,
+    cancelar na linha acima da caixa, usar "Parar todos" ou fechar o app. Envio que falha não gasta.
+  - O gasto é contado sem espera, antes de entregar: envios no mesmo instante não passam das 4. Nenhuma ferramenta liga.
 
 ## Equipe pronta (S28, v1.8)
 
