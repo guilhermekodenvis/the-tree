@@ -145,6 +145,13 @@ export function limitText(agent: AgentId, resetsAt: number | null, now: number):
   return `${start} Renova ${when}${left}. Depois disso, mande "continuar".`
 }
 
+/** O mesmo no estúdio de skills, onde dá para continuar à mão. */
+export function studioLimitText(resetsAt: number | null, now: number): string {
+  const start = 'O limite de uso do Claude acabou.'
+  const renews = resetsAt === null || resetsAt <= now ? '' : ` Renova ${whenText(resetsAt, now)}.`
+  return `${start}${renews} Você pode editar e gravar à mão.`
+}
+
 /**
  * Por que a espera de uma conversa parou, quando o erro dela é o aviso de limite acima (e com
  * a mesma hora); undefined para qualquer outro erro.

@@ -14,6 +14,10 @@ const HIDDEN =
 export const visible = (text: string): string =>
   text.replace(/\r\n/g, '\n').replace(HIDDEN, (c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`)
 
+/** Quantos caracteres que não se veem há no texto. */
+export const hiddenIn = (text: string): number =>
+  text.replace(/\r\n/g, '\n').match(HIDDEN)?.length ?? 0
+
 /** Para guardar e enviar: sai o que não se vê, e o que o dono lê é o que a IA recebe. */
 export const clean = (text: string): string => text.replace(/\r\n?/g, '\n').replace(HIDDEN, '')
 

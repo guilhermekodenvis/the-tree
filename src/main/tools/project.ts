@@ -17,12 +17,12 @@
 //   que tenha passo de agente, código ou e-mail pede o dono (menos o CEO). Apagar pede sempre.
 // - O que o dono lê num cartão é o que a IA recebe: caracteres que não se veem saem na entrada.
 // - O agente bloqueia ferramentas, nunca libera; na chave "Configurações" ele não mexe.
+// - Skill nova escrita por agente que não é o CEO só entra depois de o dono ler o texto (S24).
 // - Skills removidas saem do app, nunca do disco; uma skill global não sai do app pelo
 //   agente, só do projeto.
 // - Toda mudança avisa a tela (onChanged), que se atualiza sozinha.
 import { randomUUID } from 'node:crypto'
-import { mkdir, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import { AGENTS, agentInfo, isKnownAgent, resolveSettings } from '../../shared/agents'
 import {
   SITE_LEVELS,
@@ -40,16 +40,18 @@ import {
   type Trigger,
   type VarType
 } from '../../shared/automation'
-import type {
-  AgentId,
-  AgentSettings,
-  ChatItem,
-  Conversation,
-  ConversationPreset,
-  LongText,
-  NoteChange,
-  ProjectChange,
-  ProjectToolKey
+import {
+  SKILL_MAX,
+  type AgentId,
+  type AgentSettings,
+  type ChatItem,
+  type Conversation,
+  type ConversationPreset,
+  type LongText,
+  type NoteChange,
+  type ProjectChange,
+  type ProjectToolKey,
+  type SkillDraft
 } from '../../shared/types'
 import type { AgentManager, OwnerAnswer } from '../agents/manager'
 import { agentNameOf } from '../agents/names'
@@ -1385,21 +1387,33 @@ const AUTOMATION_TOOLS: ToolDef[] = [
 // ---------------------------------------------------------------------------
 // Skills
 
-/** Nome de pasta a partir do nome da skill ("Revisar PR" → "revisar-pr"). */
-function slug(name: string): string {
-  return (
-    name
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 60) || 'skill'
+/**
+ * Regra S24: skill nova escrita por agente que não é o CEO só depois de o dono ler o texto num
+ * cartão. A do CEO entra e deixa nota. Devolve a conversa que leva a nota.
+ */
+async function authorizeSkill(
+  caller: Caller,
+  draft: SkillDraft,
+  whole: string,
+  signal: AbortSignal
+): Promise<{ conversationId: string; asked: boolean }> {
+  const { agents } = need()
+  const id = agents.conversationOfSession(caller.owner)
+  const self = (await agents.list(caller.projectId)).find((c) => c.id === id)
+  if (!self) throw new Error('Em automações não dá para criar skills.')
+  if (self.ceo) return { conversationId: self.id, asked: false }
+  await askOwner(
+    caller,
+    `${self.name} quer criar a skill "${visible(clip(oneLine(draft.name), 80))}"`,
+    `Quem usar a skill segue este texto:\n\n${quoted(visible(whole))}`,
+    signal
   )
+  // O dono pode ter bloqueado as skills com o cartão aberto.
+  if (!(await projectSettings.allows(caller.projectId, 'skills'))) {
+    throw new Error('Esta ferramenta está bloqueada neste projeto.')
+  }
+  return { conversationId: self.id, asked: true }
 }
-
-/** Uma linha só, sem aspas soltas, para o cabeçalho do SKILL.md. */
-const yamlLine = (text: string): string => JSON.stringify(text.replace(/\s+/g, ' ').trim())
 
 const SKILL_TOOLS: ToolDef[] = [
   {
@@ -1430,7 +1444,7 @@ const SKILL_TOOLS: ToolDef[] = [
     connector: 'skills',
     name: 'skill_create',
     description:
-      'Cria uma skill do projeto: grava <pasta do projeto>/.claude/skills/<nome>/SKILL.md com o nome, a descrição e as instruções, e a adiciona à aba Skills. Para mudar o texto depois, edite o arquivo.',
+      'Cria uma skill do projeto: grava <pasta do projeto>/.claude/skills/<nome>/SKILL.md com o nome, a descrição e as instruções, e a adiciona à aba Skills. Se você não é o CEO, o dono lê o texto e autoriza antes. Para mudar o texto depois, edite o arquivo.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1440,21 +1454,23 @@ const SKILL_TOOLS: ToolDef[] = [
       },
       required: ['name', 'description', 'instructions']
     },
-    async run(args, caller) {
-      const project = await projects.get(caller.projectId)
-      if (!project) throw new Error('Este projeto não existe mais.')
-      const name = str(args.name)
-      const instructions = typeof args.instructions === 'string' ? args.instructions.trim() : ''
-      if (!name || !instructions) throw new Error('Informe "name" e "instructions".')
-      const dir = join(project.path, '.claude', 'skills', slug(name))
-      const file = join(dir, 'SKILL.md')
-      if (await stat(file).catch(() => null)) {
-        throw new Error(`Já existe uma skill em ${file}. Edite o arquivo ou use outro nome.`)
+    async run(args, caller, signal) {
+      const draft: SkillDraft = {
+        name: str(args.name) ?? '',
+        description: str(args.description) ?? '',
+        text: typeof args.instructions === 'string' ? args.instructions.trim() : ''
       }
-      await mkdir(dir, { recursive: true })
-      const text = `---\nname: ${yamlLine(name)}\ndescription: ${yamlLine(str(args.description) ?? '')}\n---\n\n${instructions}\n`
-      await writeFile(file, text, 'utf8')
-      const [skill] = await skills.add(dir, caller.projectId, true)
+      if (!draft.name || !draft.text) throw new Error('Informe "name" e "instructions".')
+      if (draft.text.length > SKILL_MAX) throw new Error('A skill passou de 200 mil caracteres.')
+      const whole = skills.compose(draft)
+      const { conversationId, asked } = await authorizeSkill(caller, draft, whole, signal)
+      const { skill, file } = await skills.createFile(draft, caller.projectId, true)
+      await need().agents.addNote(
+        caller.projectId,
+        conversationId,
+        `Skill "${visible(clip(oneLine(draft.name), 80))}" criada em ${formatDateTime(Date.now())}${asked ? ', com a sua autorização' : ''}.`,
+        asked ? [] : [{ label: 'Texto da skill', after: visible(whole) }]
+      )
       need().changed(caller.projectId, 'skills')
       return json({ criada: skill.id, nome: skill.name, arquivo: file })
     }

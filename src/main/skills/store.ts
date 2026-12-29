@@ -12,7 +12,7 @@ import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve } from 'node:path'
-import type { ProjectSkills, Skill } from '../../shared/types'
+import { SKILL_MAX, type ProjectSkills, type Skill, type SkillDraft } from '../../shared/types'
 import { isInside, realLocalPath, refuseNetwork } from '../files/paths'
 import * as projects from '../projects/store'
 
@@ -53,8 +53,6 @@ export interface SkillContent {
 }
 
 const SKILL_FILE = 'SKILL.md'
-/** Limite do texto da skill enviado ao agente, para não estourar o contexto. */
-const MAX_BODY = 200_000
 
 let cache: SkillsData | null = null
 
@@ -102,8 +100,13 @@ function instructionsOf(path: string): string {
  * atalho pode ter sido trocado depois; e o que se lê é o arquivo conferido, não o atalho.
  */
 async function readInstructions(stored: StoredSkill): Promise<string> {
+  return readFile(await allowedFile(stored), 'utf8')
+}
+
+/** O arquivo de verdade por trás da skill, se ela ainda puder usá-lo. */
+async function allowedFile(stored: StoredSkill): Promise<string> {
   const file = instructionsOf(stored.path)
-  if (!stored.limit) return readFile(file, 'utf8')
+  if (!stored.limit) return file
   const home = stored.projectId ? (await projects.get(stored.projectId))?.path : undefined
   const real = await realLocalPath(file, home)
   const allowed =
@@ -111,10 +114,72 @@ async function readInstructions(stored: StoredSkill): Promise<string> {
       ? home !== undefined && isInside(await realLocalPath(home, home), real)
       : samePath(stored.limit.file, real)
   if (!allowed) throw new SkillMoved()
-  return readFile(real, 'utf8')
+  return real
 }
 
 class SkillMoved extends Error {}
+
+/** Nome de pasta a partir do nome da skill ("Revisar PR" → "revisar-pr"). Nunca é um caminho. */
+export function slug(name: string): string {
+  return (
+    name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .slice(0, 60)
+      .replace(/^-|-$/g, '') || 'skill'
+  )
+}
+
+/** Uma linha só, sem aspas soltas, para o cabeçalho do SKILL.md. */
+const yamlLine = (text: string): string => JSON.stringify(text.replace(/\s+/g, ' ').trim())
+
+/** Uma skill aberta no estúdio: o arquivo como estava, e as partes que o dono edita. */
+export interface OpenedSkill {
+  file: string
+  whole: string
+  draft: SkillDraft
+  projectId: string | null
+  /** Outros arquivos na pasta da skill, que o estúdio não muda. */
+  others: number
+}
+
+/**
+ * O arquivo inteiro de uma skill. De uma que já existe, o que mais houver no cabeçalho fica como
+ * está, e o que não mudou não é reescrito: o antes e depois mostra só o que é novo.
+ */
+export function compose(draft: SkillDraft, was?: Pick<OpenedSkill, 'whole' | 'draft'>): string {
+  if (!was) {
+    const head = [`name: ${yamlLine(draft.name)}`, `description: ${yamlLine(draft.description)}`]
+    return `---\n${head.join('\n')}\n---\n\n${draft.text.trim()}\n`
+  }
+  const eol = was.whole.includes('\r\n') ? '\r\n' : '\n'
+  const { body } = parseFrontmatter(was.whole)
+  const head = was.whole.slice(0, was.whole.length - body.length)
+  const fields = head.trimEnd().split(/\r?\n/).slice(1, -1)
+  let touched = false
+  for (const key of ['description', 'name'] as const) {
+    if (draft[key].trim() === was.draft[key].trim()) continue
+    touched = true
+    const line = `${key}: ${yamlLine(draft[key])}`
+    const at = fields.findIndex((field) => field.startsWith(`${key}:`))
+    if (at < 0) {
+      fields.unshift(line)
+      continue
+    }
+    // Valor em várias linhas recuadas: sai junto.
+    let size = 1
+    while (/^\s+\S/.test(fields[at + size] ?? '')) size++
+    fields.splice(at, size, line)
+  }
+  const newHead = touched ? ['---', ...fields, '---', ...(head ? [''] : ['', ''])].join(eol) : head
+  const text = draft.text.trim()
+  if (text === was.draft.text.trim()) return newHead + body
+  const gap = /^\s*/.exec(body)?.[0] ?? ''
+  const end = body.trim() ? (/\s*$/.exec(body)?.[0] ?? '') : eol
+  return newHead + (body.trim() ? gap : head ? eol : '') + text.replace(/\n/g, eol) + end
+}
 
 /** Lê o cabeçalho `---` do Markdown (name, description). Aceita valores em várias linhas. */
 function parseFrontmatter(text: string): { meta: Record<string, string>; body: string } {
@@ -320,6 +385,95 @@ async function store(
   return Promise.all(result.map(describe))
 }
 
+export async function openForEdit(id: string): Promise<OpenedSkill> {
+  const stored = (await load()).skills.find((s) => s.id === id)
+  if (!stored) throw new Error('Esta skill não está mais no app.')
+  const file = await allowedFile(stored).catch(() => {
+    throw new Error('Esta skill agora aponta para um arquivo que você não autorizou.')
+  })
+  const whole = await readFile(file, 'utf8').catch((err) => {
+    throw new Error(`Não deu para ler ${file}: ${fileReason(err)}`)
+  })
+  const { meta, body } = parseFrontmatter(whole)
+  const others =
+    instructionsOf(stored.path) === stored.path
+      ? 0
+      : (await readdir(stored.path).catch(() => [])).length - 1
+  return {
+    file,
+    whole,
+    projectId: stored.projectId,
+    others: Math.max(0, others),
+    draft: {
+      name: meta.name || fallbackName(stored.path),
+      description: meta.description ?? '',
+      text: body.trim().replace(/\r\n?/g, '\n')
+    }
+  }
+}
+
+export async function find(id: string): Promise<Skill> {
+  const stored = (await load()).skills.find((s) => s.id === id)
+  if (!stored) throw new Error('Esta skill não está mais no app.')
+  return describe(stored)
+}
+
+/** Por que um arquivo não abriu ou não gravou, sem o código do Windows. */
+export function fileReason(err: unknown): string {
+  switch ((err as NodeJS.ErrnoException).code) {
+    case 'ENOENT':
+      return 'o arquivo não existe mais'
+    case 'EPERM':
+    case 'EACCES':
+    case 'EROFS':
+      return 'o Windows não deixa mudar este arquivo'
+    case 'EBUSY':
+      return 'outro programa está usando o arquivo'
+    case 'ENOSPC':
+      return 'o disco está cheio'
+    default:
+      return err instanceof Error ? err.message : String(err)
+  }
+}
+
+/**
+ * Grava uma skill nova. O app escolhe a pasta: a do projeto (.claude/skills, onde o Claude Code
+ * a procura) ou, para todos os projetos, uma pasta própria do The Tree, para não mudar o Claude
+ * Code fora dele. Nome repetido ganha um número, sem tocar na que já existe.
+ */
+export async function createFile(
+  draft: SkillDraft,
+  projectId: string | null,
+  byAgent = false
+): Promise<{ skill: Skill; file: string }> {
+  const project = projectId === null ? null : await projects.get(projectId)
+  if (projectId !== null && !project) throw new Error('Este projeto não existe mais.')
+  const home = project?.path ?? app.getPath('userData')
+  const root = project ? join(home, '.claude', 'skills') : join(home, 'skills')
+  await mkdir(root, { recursive: true })
+  // Um atalho no lugar da pasta levaria a gravação para fora do projeto.
+  if (!isInside(await realLocalPath(home, home), await realLocalPath(root, home))) {
+    throw new Error('A pasta .claude\\skills deste projeto aponta para fora dele.')
+  }
+  const base = slug(draft.name)
+  for (let n = 1; ; n++) {
+    const dir = join(root, n === 1 ? base : `${base}-${n}`)
+    try {
+      await mkdir(dir)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST' && !byAgent && n < 100) continue
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+        throw new Error(`Já existe uma skill em ${dir}. Edite o arquivo ou use outro nome.`)
+      }
+      throw err
+    }
+    const file = join(dir, SKILL_FILE)
+    await writeFile(file, compose(draft), 'utf8')
+    const [skill] = await add(dir, projectId, byAgent)
+    return { skill, file }
+  }
+}
+
 /** Tira a skill do app (o arquivo no disco fica). Uma global sai de todos os projetos. */
 export async function remove(id: string): Promise<void> {
   const data = await load()
@@ -384,7 +538,7 @@ export async function contents(projectId: string, ids: string[]): Promise<SkillC
       name: meta.name || fallbackName(stored.path),
       file,
       dir: file === stored.path ? dirname(file) : stored.path,
-      body: body.trim().slice(0, MAX_BODY)
+      body: body.trim().slice(0, SKILL_MAX)
     })
   }
   return result

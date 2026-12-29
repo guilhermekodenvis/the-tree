@@ -4847,3 +4847,102 @@ button.group__title:hover {
   flex-direction: column;
   min-width: 0;
 }
+
+/* ---- Estúdio de skills ------------------------------------------------------ */
+.modal--wide {
+  width: var(--size-modal-wide);
+  height: 100%;
+}
+
+.studio {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: var(--space-6);
+  height: 100%;
+}
+
+.studio__talk,
+.studio__skill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+}
+
+.studio__skill {
+  overflow-y: auto;
+}
+
+.studio__log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.studio__fields {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.studio__fields .text-caption {
+  flex-shrink: 0;
+}
+
+.studio__text {
+  flex: 1;
+  min-height: var(--size-studio-text);
+  font-family: var(--font-mono);
+}
+
+.studio__answer {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-stroke);
+}
+
+.studio__usage summary {
+  cursor: pointer;
+}
+
+.studio__leaving {
+  flex: 1;
+  align-self: center;
+}
+
+/* Antes e depois, linha a linha. O sinal diz o que mudou, não só a cor. */
+.diff {
+  flex: 1;
+  padding: var(--space-2);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  font-family: var(--font-mono);
+  overflow-y: auto;
+  user-select: text;
+}
+
+.diff__line {
+  display: flex;
+  gap: var(--space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff__line > :last-child {
+  min-width: 0;
+}
+
+.diff__mark {
+  flex-shrink: 0;
+}
+
+.diff__line--in {
+  color: var(--color-success);
+}
+
+.diff__line--out {
+  color: var(--color-danger);
+}

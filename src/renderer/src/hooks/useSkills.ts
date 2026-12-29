@@ -8,6 +8,8 @@ export type PickKind = 'folder' | 'file'
 interface Common {
   loaded: boolean
   error: string | null
+  /** Lê a lista de novo (o estúdio gravou). */
+  refresh(): Promise<void>
   /** Abre o seletor do Windows e adiciona a skill escolhida. */
   pick(kind: PickKind): Promise<void>
   /** Tira a skill do app (o arquivo fica no disco). */
@@ -53,6 +55,7 @@ export function useGlobalSkills(): GlobalSkillsState {
     skills,
     loaded,
     error,
+    refresh: () => run(async () => undefined),
     pick: (kind) => run(() => window.api.skills.pick(kind, null)),
     remove: (skill) => run(() => window.api.skills.remove(skill.id))
   }
@@ -105,6 +108,7 @@ export function useProjectSkills(projectId: string): ProjectSkillsState {
     importable: globals.filter((s) => !importedIds.has(s.id)),
     loaded,
     error,
+    refresh: () => run(async () => undefined),
     pick: (kind) => run(() => window.api.skills.pick(kind, projectId)),
     remove: (skill) => run(() => window.api.skills.remove(skill.id)),
     importGlobal: (skill) => run(() => window.api.skills.importToProject(projectId, skill.id)),

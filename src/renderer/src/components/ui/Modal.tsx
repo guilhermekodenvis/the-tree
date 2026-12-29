@@ -21,6 +21,10 @@ export function Modal({ title, className = '', onClose, children, footer }: Prop
     if (!box.current?.contains(before)) box.current?.focus()
     return () => before?.focus?.()
   }, [])
+  // O botão com o foco sumiu ou desligou: sem isto o Esc e o Tab parariam de funcionar.
+  useEffect(() => {
+    if (document.activeElement === document.body) box.current?.focus()
+  })
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {

@@ -102,7 +102,7 @@ describe('S11: chave de MCP nunca vai na linha de comando', () => {
   it('Claude recebe pela entrada do processo; Codex, pelo protocolo', () => {
     const source = (file: string): string =>
       readFileSync(new URL(`../src/main/agents/${file}.ts`, import.meta.url), 'utf8')
-    for (const file of ['claude', 'summary']) {
+    for (const file of ['claude', 'alone']) {
       assert.match(source(file), /mcpServersDelivery: 'initialize'/, file)
     }
     assert.match(source('codex-rpc'), /args: \['app-server'\]/)

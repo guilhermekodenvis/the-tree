@@ -13,9 +13,11 @@ interface Props {
   /** Pergunta de confirmação antes de tirar. */
   confirmText(skill: Skill): string
   onRemove(skill: Skill): void
+  /** Abre o estúdio com a skill. */
+  onImprove(skill: Skill): void
 }
 
-export function SkillList({ skills, empty, removeLabel, confirmText, onRemove }: Props) {
+export function SkillList({ skills, empty, removeLabel, confirmText, onRemove, onImprove }: Props) {
   const [confirming, setConfirming] = useState<string | null>(null)
 
   if (skills.length === 0) return <p className="group-empty">{empty}</p>
@@ -55,6 +57,7 @@ export function SkillList({ skills, empty, removeLabel, confirmText, onRemove }:
               </div>
             )}
           </div>
+          {!skill.missing && <Button onClick={() => onImprove(skill)}>Melhorar</Button>}
           <IconButton
             icon="delete"
             label={removeLabel}

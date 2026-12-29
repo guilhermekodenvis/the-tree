@@ -3,12 +3,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { Project, Skill } from '../../../shared/types'
 import { useProjectSkills } from '../hooks/useSkills'
 import { SkillList } from './SkillList'
+import { SkillStudio } from './SkillStudio'
 import { Button } from './ui/Button'
 import { Icon } from './ui/Icon'
 
 export function SkillsTab({ project }: { project: Project }) {
   const state = useProjectSkills(project.id)
   const [menuOpen, setMenuOpen] = useState(false)
+  /** null = fechado; 'new' = skill nova. */
+  const [studio, setStudio] = useState<Skill | 'new' | null>(null)
 
   return (
     <div className="skills-tab">
@@ -38,6 +41,9 @@ export function SkillsTab({ project }: { project: Project }) {
               />
             )}
           </div>
+          <Button icon="sparkle" onClick={() => setStudio('new')}>
+            Criar com IA
+          </Button>
           <Button icon="document" onClick={() => void state.pick('file')}>
             Arquivo
           </Button>
@@ -63,6 +69,7 @@ export function SkillsTab({ project }: { project: Project }) {
               removeLabel="Remover do projeto"
               confirmText={() => 'Tirar esta skill do projeto? O arquivo no disco fica.'}
               onRemove={(skill) => void state.remove(skill)}
+              onImprove={setStudio}
             />
           </section>
           <section className="skills-tab__section">
@@ -75,9 +82,18 @@ export function SkillsTab({ project }: { project: Project }) {
                 'Tirar esta skill global do projeto? Ela continua no menu Skills e ainda pode ser usada com /.'
               }
               onRemove={(skill) => void state.unimport(skill)}
+              onImprove={setStudio}
             />
           </section>
         </>
+      )}
+      {studio && (
+        <SkillStudio
+          skill={studio === 'new' ? null : studio}
+          projectId={project.id}
+          onSaved={() => void state.refresh()}
+          onClose={() => setStudio(null)}
+        />
       )}
     </div>
   )

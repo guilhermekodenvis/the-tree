@@ -1,11 +1,16 @@
 // Tela "Skills" do menu lateral: skills globais, que valem em todos os projetos.
+import { useState } from 'react'
+import type { Skill } from '../../../shared/types'
 import { useGlobalSkills } from '../hooks/useSkills'
 import { SkillList } from './SkillList'
+import { SkillStudio } from './SkillStudio'
 import { Button } from './ui/Button'
 import { Icon } from './ui/Icon'
 
 export function SkillsScreen() {
   const state = useGlobalSkills()
+  /** null = fechado; 'new' = skill nova. */
+  const [studio, setStudio] = useState<Skill | 'new' | null>(null)
 
   return (
     <main className="screen">
@@ -18,6 +23,9 @@ export function SkillsScreen() {
           </p>
         </div>
         <div className="screen__actions">
+          <Button icon="sparkle" onClick={() => setStudio('new')}>
+            Criar com IA
+          </Button>
           <Button icon="document" onClick={() => void state.pick('file')}>
             Adicionar arquivo
           </Button>
@@ -51,6 +59,15 @@ export function SkillsScreen() {
             'Tirar esta skill do app? Ela também sai dos projetos que a usam. O arquivo no disco fica.'
           }
           onRemove={(skill) => void state.remove(skill)}
+          onImprove={setStudio}
+        />
+      )}
+      {studio && (
+        <SkillStudio
+          skill={studio === 'new' ? null : studio}
+          projectId={null}
+          onSaved={() => void state.refresh()}
+          onClose={() => setStudio(null)}
         />
       )}
     </main>

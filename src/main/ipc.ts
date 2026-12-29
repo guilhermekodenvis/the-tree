@@ -6,6 +6,8 @@ import type {
   AgentId,
   AgentSettings,
   ProjectSettings,
+  SkillDraft,
+  StudioLine,
   ToolConnectorId,
   WebBrowserInfo
 } from '../shared/types'
@@ -24,6 +26,7 @@ import * as files from './files/service'
 import * as watcher from './files/watcher'
 import { readMarkdown } from './files/markdown'
 import * as skills from './skills/store'
+import * as studio from './skills/studio'
 import { AgentManager } from './agents/manager'
 import { loadCatalog, startCatalog } from './agents/catalog'
 import { currentCatalog } from '../shared/agents'
@@ -254,6 +257,30 @@ export function registerIpc(hooks: {
   )
   ipcMain.handle('skills:removeFromProject', (_e, projectId: string, skillId: string) =>
     skills.removeFromProject(projectId, skillId)
+  )
+
+  // Estúdio de skills: a tela manda o texto; o caminho do arquivo só o app conhece.
+  const users = { agents, engine }
+  const cleanDraft = (draft: SkillDraft): SkillDraft => ({
+    name: String(draft?.name ?? ''),
+    description: String(draft?.description ?? ''),
+    text: String(draft?.text ?? '')
+  })
+  ipcMain.handle('studio:open', (_e, id: string) => studio.open(id))
+  ipcMain.handle('studio:propose', (_e, draft: SkillDraft, talk: StudioLine[]) =>
+    studio.propose(cleanDraft(draft), Array.isArray(talk) ? talk : [])
+  )
+  ipcMain.handle('studio:test', (_e, draft: SkillDraft, request: string) =>
+    studio.test(cleanDraft(draft), String(request))
+  )
+  ipcMain.handle('studio:stop', () => studio.stop())
+  ipcMain.handle('studio:preview', (_e, id: string | null, draft: SkillDraft) =>
+    studio.preview(id ?? null, cleanDraft(draft), users)
+  )
+  ipcMain.handle(
+    'studio:save',
+    (_e, id: string | null, projectId: string | null, draft: SkillDraft, seen: string) =>
+      studio.save(id ?? null, projectId ?? null, cleanDraft(draft), String(seen), users)
   )
 
   ipcMain.handle('system:accent', () => accentColor())

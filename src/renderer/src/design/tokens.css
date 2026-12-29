@@ -152,6 +152,8 @@
   --size-runs-list: 260px; /* lista de execuções de uma automação */
   --size-reader: 500px; /* leitor de .md/.mdx ao lado da conversa */
   --size-modal: 720px; /* janela sobreposta (ex.: adicionar conector) */
+  --size-modal-wide: 1040px; /* estúdio de skills: conversa e texto lado a lado */
+  --size-studio-text: 260px; /* menor altura do texto da skill */
   --size-chat-min: 340px; /* menor largura da conversa com o painel ao lado */
   --size-panel-min: 430px; /* menor largura do painel: as duas abas cabem numa linha */
   --size-composer-min: 52px; /* menor altura do campo de mensagem: duas linhas */

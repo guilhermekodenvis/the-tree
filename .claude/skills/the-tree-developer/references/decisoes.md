@@ -115,7 +115,7 @@ mudar uma regra destas, confirme com ele antes.
   desconhecido é recusado (quebraria o quadro do fluxo). A resposta traz o que falta
   configurar (`stepProblems`).
 - **Skills**: `skills_list`, `skill_create` (grava `<projeto>/.claude/skills/<nome>/
-  SKILL.md` e adiciona ao projeto), `skill_add` (caminho existente; S25), `skill_import`
+  SKILL.md` e adiciona ao projeto; S24: o dono lê antes, menos do CEO), `skill_add` (caminho existente; S25), `skill_import`
   (global → projeto), `skill_remove` (do projeto: sai do app, o arquivo fica; global:
   só sai do projeto, nunca do app).
 - **S25, skill só de dentro do projeto** (v1.8). A skill vira texto da mensagem: adicionar um arquivo é ler
@@ -738,6 +738,20 @@ cadastrados".
   a mensagem do usuário e os nomes das skills.
 - A pasta `.claude/skills` de um projeto **não** é detectada sozinha (pendência
   conhecida; o usuário adiciona pelo botão "Pasta").
+- **Estúdio (S24, v1.8)**: "Criar com IA" e "Melhorar" (menu Skills e aba do projeto), em `skills/studio.ts` e
+  `SkillStudio.tsx`. A IA (Claude, `agents/alone.ts`: sem ferramenta, MCP, configuração nem sessão, em pasta
+  vazia) só devolve nome, descrição e texto; o que ela disser de arquivo não é lido. O ChatGPT não entra: lê o disco.
+  - Quem escolhe o arquivo é o app: do projeto em `.claude/skills/<nome>`, de todos os projetos em
+    `<dados>/skills/<nome>` (e não em `~/.claude/skills`, para não mudar o Claude Code fora daqui). Nome repetido
+    ganha número. `.claude` que aponta para fora do projeto é recusada.
+  - Gravar passa sempre pelo antes e depois, com o que não se vê escrito (`\u{200b}`) e contado. A tela devolve o
+    arquivo que ela mostrou (`seen`); se já é outro, não grava e mostra de novo. Grava no arquivo de origem e só
+    troca o que mudou: o resto do cabeçalho fica.
+  - A tela diz quem usa (projetos, agentes, automações) e avisa quando algum agente tem bypass. O aviso de webhook
+    entra com o webhook (rodada E).
+  - **`skill_create` de agente que não é o CEO pede cartão** com o arquivo inteiro, citado; o bypass não o aprova. A do
+    CEO entra e deixa nota com o texto. Automação não cria skill. Limite honesto: quem tem bypass continua podendo
+    escrever o arquivo pelas ferramentas dele; o que o cartão impede é entrar na aba Skills sem o dono ver.
 
 ## Automações (aba Automações do projeto)
 

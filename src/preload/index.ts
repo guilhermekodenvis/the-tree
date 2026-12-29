@@ -64,6 +64,15 @@ const api: TreeApi = {
     removeFromProject: (projectId, skillId) =>
       ipcRenderer.invoke('skills:removeFromProject', projectId, skillId)
   },
+  studio: {
+    open: (skillId) => ipcRenderer.invoke('studio:open', skillId),
+    propose: (draft, talk) => ipcRenderer.invoke('studio:propose', draft, talk),
+    test: (draft, request) => ipcRenderer.invoke('studio:test', draft, request),
+    stop: () => ipcRenderer.invoke('studio:stop'),
+    preview: (skillId, draft) => ipcRenderer.invoke('studio:preview', skillId, draft),
+    save: (skillId, projectId, draft, seen) =>
+      ipcRenderer.invoke('studio:save', skillId, projectId, draft, seen)
+  },
   system: {
     showInFolder: (path) => ipcRenderer.invoke('system:showInFolder', path),
     accent: () => ipcRenderer.invoke('system:accent'),

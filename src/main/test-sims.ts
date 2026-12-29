@@ -8,6 +8,7 @@
 //       @@compactar@@       a conversa é compactada antes da resposta
 //       @@trabalhar:20@@    leva 20 segundos para responder
 //       @@pedir@@           pede autorização para rodar um comando
+//     O estúdio de skills responde com o texto de <dados>/estudio.txt, se houver.
 //     Tudo o que o agente recebe fica em <dados>/recebido.jsonl, com o tamanho.
 //   npm run teste -- --simular-adiantar  O app lê <dados>/adiantar.txt a cada segundo e vive
 //     tantas horas à frente (ex.: 49 vence uma aprovação de 2 dias; vazio ou 0 volta).
@@ -20,6 +21,7 @@ import { join } from 'node:path'
 import { limitText } from '../shared/usage'
 import type { AgentEvent, AgentId } from '../shared/types'
 import type { AgentAdapter } from './agents/adapter'
+import { pretendAlone } from './agents/alone'
 import { limitReached } from './usage/state'
 
 export const AGENTS_ARG = '--simular-agentes'
@@ -112,6 +114,15 @@ export function shiftClock(hours: () => number): () => void {
 export function startSims(adapters: Record<AgentId, AgentAdapter>): void {
   const file = (name: string): string => join(app.getPath('userData'), name)
   if (process.argv.includes(AGENTS_ARG)) {
+    pretendAlone(async (text) => {
+      appendFileSync(file('recebido.jsonl'), `${JSON.stringify({ id: 'solta', size: text.length, text })}\n`)
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      try {
+        return readFileSync(file('estudio.txt'), 'utf8')
+      } catch {
+        return `Recebi ${text.length} caracteres.`
+      }
+    })
     for (const id of ['claude', 'codex'] as const) {
       adapters[id] = pretend(id, (text) =>
         appendFileSync(file('recebido.jsonl'), `${JSON.stringify({ id, size: text.length, text })}\n`)

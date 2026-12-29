@@ -17,6 +17,7 @@ import type { AgentUsage } from './usage'
 import type { ConversationActivity, PendingApproval } from './activity'
 import type { SearchPage } from './search'
 import type { SummaryEdit } from './summary'
+import type { DiffLine } from './lines'
 import type { ConversationTiming } from './timing'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
@@ -235,6 +236,47 @@ export interface Skill {
   missing: boolean
   /** Um agente escreveu o arquivo (ferramenta skill_create). */
   byAgent?: boolean
+}
+
+/** O que se edita de uma skill no estúdio. O arquivo e a pasta quem escolhe é o app. */
+export interface SkillDraft {
+  name: string
+  description: string
+  /** As instruções, sem o cabeçalho do arquivo. */
+  text: string
+}
+
+/** Texto máximo de uma skill, em caracteres. Passou disto, o agente não recebe o resto. */
+export const SKILL_MAX = 200_000
+
+/** Quem segue uma skill: o dono vê antes de gravar uma mudança nela. */
+export interface SkillUsage {
+  projects: number
+  agents: { name: string; project: string; bypass: boolean }[]
+  automations: { name: string; project: string }[]
+}
+
+/** O antes e depois do arquivo da skill, com o que não se vê escrito por extenso. */
+export interface SkillPreview {
+  /** O arquivo como estava ao montar este antes e depois ('' = skill nova). */
+  seen: string
+  lines: DiffLine[]
+  /** Quantos caracteres escondidos ficam no arquivo. */
+  hidden: number
+  usage: SkillUsage
+}
+
+export interface OpenSkill {
+  draft: SkillDraft
+  projectId: string | null
+  /** Outros arquivos na pasta da skill, que o estúdio não muda. */
+  others: number
+}
+
+/** Uma fala da conversa do estúdio. */
+export interface StudioLine {
+  who: 'owner' | 'ai'
+  text: string
 }
 
 /** Skills da aba Skills de um projeto. */
@@ -645,6 +687,25 @@ export interface TreeApi {
     /** Traz uma skill global para a aba Skills do projeto. */
     importToProject(projectId: string, skillId: string): Promise<void>
     removeFromProject(projectId: string, skillId: string): Promise<void>
+  }
+  /** Estúdio de skills (regra S24): a IA só propõe texto; quem grava é o dono, na tela. */
+  studio: {
+    open(skillId: string): Promise<OpenSkill>
+    /** A IA responde na conversa e, se for o caso, propõe um texto (`draft`). */
+    propose(draft: SkillDraft, talk: StudioLine[]): Promise<{ reply: string; draft: SkillDraft | null }>
+    /** Responde a um pedido de exemplo seguindo o texto da tela, sem nenhuma ferramenta. */
+    test(draft: SkillDraft, request: string): Promise<string>
+    /** Interrompe a IA (a proposta ou o teste). */
+    stop(): Promise<void>
+    /** `skillId` null = skill nova. */
+    preview(skillId: string | null, draft: SkillDraft): Promise<SkillPreview>
+    /** Grava o que o dono viu. Se o arquivo mudou desde `seen`, não grava e devolve o novo. */
+    save(
+      skillId: string | null,
+      projectId: string | null,
+      draft: SkillDraft,
+      seen: string
+    ): Promise<{ saved: Skill } | { changed: SkillPreview }>
   }
   system: {
     /** Abre a pasta do arquivo no Explorer, com ele selecionado. */

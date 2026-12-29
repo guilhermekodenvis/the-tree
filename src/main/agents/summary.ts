@@ -12,8 +12,6 @@
 // Uma atualização por conversa de cada vez. Se você editar o resumo enquanto a IA
 // escreve, as suas mudanças entram na versão nova dela. Se uma não couber (o trecho mudou,
 // sumiu ou se repete), vale o seu texto inteiro e a IA refaz uma vez, a partir dele.
-import { tmpdir } from 'node:os'
-import { agentErrorText } from '../../shared/agent-errors'
 import type { ChatItem, ConversationRecord, ConversationSummary } from '../../shared/types'
 import {
   applyChanges,
@@ -22,11 +20,10 @@ import {
   type SummaryChange,
   type SummaryEdit
 } from '../../shared/summary'
+import { askAlone, type AloneAnswer } from './alone'
 import { clip } from './describe'
-import { claudeExecutable } from './engines'
 import { oneLine, quoted } from './text'
 import { summaryLimitText } from '../../shared/usage'
-import { knownReset, limitReached } from '../usage/state'
 import * as history from './history'
 import { logSummaryCall, summarySimulation } from './summary-sim'
 
@@ -185,72 +182,11 @@ export function summaryIsLate(record: ConversationRecord): boolean {
   return record.updatedAt > (updatedAt ?? 0) + 2000
 }
 
-interface Answer {
-  text: string
-  /** Tokens que o Claude informou ao terminar (só vão para o registro da simulação). */
-  usage?: unknown
-}
-
 /** Pede o resumo ao Claude, sem ferramentas. */
-async function askClaude(text: string, effort: 'low' | 'medium'): Promise<Answer> {
-  const { query } = await import('@anthropic-ai/claude-agent-sdk')
-  const run = query({
-    prompt: text,
-    options: {
-      cwd: tmpdir(),
-      pathToClaudeCodeExecutable: claudeExecutable(),
-      model: SUMMARY_MODEL,
-      effort,
-      // Nada de ferramentas, MCPs, configurações do usuário nem sessão gravada: é só
-      // ler e escrever texto.
-      tools: [],
-      mcpServers: {},
-      mcpServersDelivery: 'initialize',
-      strictMcpConfig: true,
-      settingSources: [],
-      persistSession: false,
-      maxTurns: 1,
-      env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' },
-      canUseTool: async () => ({ behavior: 'deny', message: 'O resumo não usa ferramentas.' })
-    }
-  })
-  const timer = setTimeout(() => run.close(), TIMEOUT_MS)
-  let out = ''
-  let usage: unknown
-  let limitResetsAt: number | null = null
-  try {
-    for await (const message of run) {
-      if (message.type === 'rate_limit_event') {
-        const { status, resetsAt } = message.rate_limit_info
-        limitResetsAt = status === 'rejected' && resetsAt ? resetsAt * 1000 : null
-      }
-      if (message.type === 'assistant') {
-        for (const block of message.message.content) if (block.type === 'text') out += block.text
-        if (message.error === 'rate_limit') {
-          const resetsAt = limitResetsAt ?? knownReset('claude')
-          limitReached('claude', resetsAt)
-          throw new Error(summaryLimitText(resetsAt, Date.now()))
-        }
-        if (message.error) {
-          throw new Error(agentErrorText('claude', { code: message.error, text: out }))
-        }
-      }
-      if (message.type === 'result') {
-        if (message.subtype !== 'success') {
-          const text = message.errors.filter((line) => !line.startsWith('[')).join('; ')
-          throw new Error(agentErrorText('claude', { code: message.subtype, text }))
-        }
-        usage = { ...message.usage, custo: message.total_cost_usd }
-        break
-      }
-    }
-  } finally {
-    clearTimeout(timer)
-    run.close()
-  }
-  const clean = out.trim()
-  if (!clean) throw new Error('O Claude não devolveu o resumo. Tente "Atualizar agora".')
-  return { text: clean, usage }
+async function askClaude(text: string, effort: 'low' | 'medium'): Promise<AloneAnswer> {
+  const answer = await askAlone(text, { model: SUMMARY_MODEL, effort, limit: summaryLimitText })
+  if (!answer.text) throw new Error('O Claude não devolveu o resumo. Tente "Atualizar agora".')
+  return answer
 }
 
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
@@ -261,7 +197,7 @@ async function ask(conversationId: string, text: string): Promise<string> {
   if (!sim) return (await askClaude(text, SUMMARY_EFFORT)).text
   const effort = sim.esforco ?? SUMMARY_EFFORT
   const started = Date.now()
-  let answer: Answer = { text: '' }
+  let answer: AloneAnswer = { text: '' }
   let failure: unknown = null
   try {
     if (sim.real) answer = await askClaude(text, effort)
