@@ -885,14 +885,14 @@ const SNAPSHOT = `(() => {
     url: location.href,
     text,
     elements,
-    // Formulário de login: senha visível marcada como senha atual, ou um formulário com
-    // uma única senha e um campo de usuário. "Trocar senha" num painel logado (senha
-    // fora de formulário, "nova senha", ou várias senhas no mesmo formulário) não conta.
+    // Tela de login: senha visível marcada como senha atual, ou uma única senha com um campo de
+    // usuário, no mesmo formulário ou soltos na página (comum em site feito em React). "Trocar
+    // senha" num painel logado ("nova senha", ou várias senhas juntas) não conta.
     login_form: [...document.querySelectorAll('input')].some((el) => {
       if (!isPassword(el) || !visible(el) || /new-password/i.test(el.autocomplete)) return false
       if (/current-password/i.test(el.autocomplete)) return true
-      if (!el.form) return false
-      const fields = [...el.form.elements].filter((o) => o.tagName === 'INPUT' && visible(o))
+      const group = el.form ? el.form.elements : document.querySelectorAll('input')
+      const fields = [...group].filter((o) => o.tagName === 'INPUT' && visible(o))
       if (fields.filter(isPassword).length !== 1) return false
       return fields.some((o) => o !== el && /^(text|email|tel)?$/i.test(o.getAttribute('type') || ''))
     }),

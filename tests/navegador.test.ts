@@ -287,6 +287,12 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
     if (path === '/senha') {
       return { body: page('<form><input name=u><input type=password name=p><button>Entrar</button></form>') }
     }
+    if (path === '/solta') {
+      return { body: page('<div><input type=email aria-label=Email><input type=password><button>Entrar</button></div>') }
+    }
+    if (path === '/trocar-senha') {
+      return { body: page('<p>Olá</p><input aria-label=Busca><input type=password><input type=password autocomplete=new-password><button>Trocar</button>') }
+    }
     return {
       body: page(
         `<p>Olá de ${host}</p>
@@ -432,6 +438,22 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
       assert.match(text, /precisa_login/, tool)
       assert.ok(!text.includes('[imagem]'), tool)
     }
+    web.closeTabsOf(agent.caller.owner)
+  })
+
+  it('M2: usuário e senha soltos na página, sem formulário, também são tela de login', async () => {
+    const w = await world()
+    const agent = await w.agent('Teimoso')
+    const seen = parse(await agent.call('web_open', { url: 'http://publico.teste/solta' }))
+    assert.match(seen.precisa_login ?? '', /precisa_login/)
+    for (const [tool, args] of [['web_click', { ref: 'e3' }], ['web_screenshot', {}]] as const) {
+      const text = await agent.call(tool, { tab_id: seen.tab_id, ...args })
+      assert.match(text, /precisa_login/, tool)
+      assert.ok(!text.includes('[imagem]'), tool)
+    }
+    // Trocar a senha num painel em que já se entrou não é login.
+    const change = parse(await agent.call('web_open', { url: 'http://publico.teste/trocar-senha' }))
+    assert.equal(change.precisa_login, undefined)
     web.closeTabsOf(agent.caller.owner)
   })
 
