@@ -64,6 +64,16 @@ const api: TreeApi = {
     removeFromProject: (projectId, skillId) =>
       ipcRenderer.invoke('skills:removeFromProject', projectId, skillId)
   },
+  teams: {
+    list: () => ipcRenderer.invoke('teams:list'),
+    draft: (projectId) => ipcRenderer.invoke('teams:draft', projectId),
+    save: (projectId, name, picked) => ipcRenderer.invoke('teams:save', projectId, name, picked),
+    remove: (teamId) => ipcRenderer.invoke('teams:remove', teamId),
+    plan: (projectId, teamId, picked) =>
+      ipcRenderer.invoke('teams:plan', projectId, teamId, picked),
+    create: (projectId, teamId, index) =>
+      ipcRenderer.invoke('teams:create', projectId, teamId, index)
+  },
   studio: {
     open: (skillId) => ipcRenderer.invoke('studio:open', skillId),
     propose: (draft, talk) => ipcRenderer.invoke('studio:propose', draft, talk),

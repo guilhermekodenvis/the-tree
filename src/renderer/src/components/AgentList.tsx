@@ -8,6 +8,7 @@ import { useActivity } from '../lib/activity'
 import { messageOf } from '../lib/errors'
 import { ActivityMark, AgentDot } from './ActivityMark'
 import { NewAgentMenu } from './NewAgentMenu'
+import { SaveTeam, UseTeam } from './Teams'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 
@@ -27,6 +28,7 @@ export function AgentList(props: Props) {
   const { conversations, selected, error, onCreate, onMove } = props
   const activity = useActivity()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [team, setTeam] = useState<'save' | 'use' | null>(null)
   const anchor = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<string | null>(null)
   const [dropIndex, setDropIndex] = useState<number | null>(null)
@@ -79,10 +81,37 @@ export function AgentList(props: Props) {
                 onCreate(agent)
               }}
               onClose={() => setMenuOpen(false)}
-            />
+            >
+              <div className="popover__separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="popover__item"
+                onClick={() => {
+                  setMenuOpen(false)
+                  setTeam('use')
+                }}
+              >
+                Criar equipe
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="popover__item"
+                disabled={conversations.length === 0}
+                onClick={() => {
+                  setMenuOpen(false)
+                  setTeam('save')
+                }}
+              >
+                Salvar esta equipe
+              </button>
+            </NewAgentMenu>
           )}
         </div>
       </div>
+      {team === 'save' && <SaveTeam projectId={props.projectId} onClose={() => setTeam(null)} />}
+      {team === 'use' && <UseTeam projectId={props.projectId} onClose={() => setTeam(null)} />}
 
       {confirming && busy && (
         <StopAll

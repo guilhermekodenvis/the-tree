@@ -371,6 +371,17 @@ cadastrados".
 - Ferramenta bloqueada some da lista do agente; se ele chamar mesmo assim (conversa já
   aberta), recebe "Esta ferramenta está bloqueada neste projeto.".
 
+## Equipe pronta (S28, v1.8)
+
+- No "+" da aba Agentes: "Criar equipe" e "Salvar esta equipe" (`agents/teams.ts`, `Teams.tsx`, `teams.json`). Só o
+  dono, na tela: nenhuma ferramenta de agente salva nem usa equipe.
+- O modelo guarda nome, IA, modelo, esforço, instruções e skills fixas. Ao ler, só esses campos são olhados: bypass ou
+  CEO escritos à mão no arquivo não valem. Quem nasce da equipe nasce parado, sem CEO, sem bypass e sem mensagem.
+- "Salvar equipe" só liga depois de o dono abrir as instruções de cada um. Mudar ali muda só o modelo. Caracteres
+  escondidos aparecem marcados e não vão para o modelo.
+- Até 15 agentes. Nome repetido ganha número ("Ana 2"); a skill é procurada pelo id, nunca pelo nome (outra de mesmo
+  nome teria outro texto): se não existe no projeto, fica de fora com aviso. Modelo que sumiu usa o padrão.
+
 ## Configurações do projeto (v1.2)
 
 - Aba com: Geral (nome, pasta com "Abrir pasta", grupo), Conversas novas (modelo e

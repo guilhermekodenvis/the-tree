@@ -355,6 +355,35 @@ export class AgentManager {
     return summary(projectId, record)
   }
 
+  /** Agente de uma equipe pronta (S28): nasce parado, sem CEO e sem bypass, e não recebe nada. */
+  async createFromTeam(
+    projectId: string,
+    agent: AgentId,
+    born: {
+      team: string
+      name: string
+      settings: Partial<AgentSettings>
+      preset: Pick<ConversationPreset, 'instructions' | 'skills'>
+    }
+  ): Promise<Conversation> {
+    const { team, name, settings, preset } = born
+    const defaults = await projectSettings.newConversationSettings(projectId, agent)
+    const note: ChatItem = {
+      kind: 'note',
+      id: randomUUID(),
+      at: Date.now(),
+      text: `Criado pela equipe "${team}" em ${formatDateTime(Date.now())}.`
+    }
+    const record = await history.create(
+      projectId,
+      agent,
+      { ...defaults, ...settings },
+      { name, preset, bypass: false, items: [note] }
+    )
+    this.logChange(projectId, record, 'created', null)
+    return summary(projectId, record)
+  }
+
   /**
    * Conversa criada por um agente (ferramenta agent_create), já com os ajustes dela e a nota
    * de quem criou. `ceo` não existe aqui: a marca é só do dono.

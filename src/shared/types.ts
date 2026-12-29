@@ -329,6 +329,52 @@ export interface ConversationPreset {
 
 export const DEFAULT_PRESET: ConversationPreset = { skills: [], instructions: '', autoSummary: true }
 
+/** Quantos agentes cabem numa equipe pronta. */
+export const TEAM_MAX = 15
+
+/** Agente guardado numa equipe pronta (S28). Nunca tem bypass, marca de CEO, chave nem conversa. */
+export interface TeamMember {
+  name: string
+  agent: AgentId
+  model: string | null
+  effort: string | null
+  instructions: string
+  /** O nome fica guardado para avisar quando a skill não existir no outro projeto. */
+  skills: { id: string; name: string }[]
+}
+
+export interface Team {
+  id: string
+  name: string
+  members: TeamMember[]
+}
+
+/** Agente do projeto na janela "Salvar esta equipe". */
+export interface TeamDraftMember {
+  conversationId: string
+  name: string
+  agent: AgentId
+  /** Já sem os caracteres escondidos, que não vão para o modelo. */
+  instructions: string
+  hidden: number
+  /** Com os escondidos escritos por extenso; null = não há nenhum. */
+  marked: string | null
+}
+
+/** Como cada agente da equipe entraria no projeto. */
+export interface TeamPlanMember {
+  name: string
+  /** Diferente de `name` quando já existe um igual no projeto. */
+  newName: string
+  agent: AgentId
+  model: string | null
+  effort: string | null
+  instructions: string
+  skills: string[]
+  missingSkills: string[]
+  modelGone: boolean
+}
+
 /** "Resumo em tempo real" da conversa, como a tela mostra. */
 export interface ConversationSummary {
   /** Markdown. Vazio = ainda não há resumo. */
@@ -687,6 +733,21 @@ export interface TreeApi {
     /** Traz uma skill global para a aba Skills do projeto. */
     importToProject(projectId: string, skillId: string): Promise<void>
     removeFromProject(projectId: string, skillId: string): Promise<void>
+  }
+  /** Equipe pronta (regra S28): só o dono, na tela. */
+  teams: {
+    list(): Promise<Team[]>
+    draft(projectId: string): Promise<TeamDraftMember[]>
+    save(
+      projectId: string,
+      name: string,
+      picked: { conversationId: string; instructions: string }[]
+    ): Promise<Team>
+    remove(teamId: string): Promise<void>
+    /** `picked`: quais serão criados (null = todos), para o número dos nomes repetidos. */
+    plan(projectId: string, teamId: string, picked: number[] | null): Promise<TeamPlanMember[]>
+    /** Cria um agente da equipe, parado. A tela chama um por um, para contar. */
+    create(projectId: string, teamId: string, index: number): Promise<Conversation>
   }
   /** Estúdio de skills (regra S24): a IA só propõe texto; quem grava é o dono, na tela. */
   studio: {

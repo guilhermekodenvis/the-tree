@@ -25,6 +25,7 @@ import { testMcp } from './mcp/test'
 import * as files from './files/service'
 import * as watcher from './files/watcher'
 import { readMarkdown } from './files/markdown'
+import * as teams from './agents/teams'
 import * as skills from './skills/store'
 import * as studio from './skills/studio'
 import { AgentManager } from './agents/manager'
@@ -258,6 +259,24 @@ export function registerIpc(hooks: {
   ipcMain.handle('skills:removeFromProject', (_e, projectId: string, skillId: string) =>
     skills.removeFromProject(projectId, skillId)
   )
+
+  ipcMain.handle('teams:list', () => teams.list())
+  ipcMain.handle('teams:draft', (_e, projectId: string) => teams.draft(projectId, agents))
+  ipcMain.handle(
+    'teams:save',
+    (_e, projectId: string, name: string, picked: { conversationId: string; instructions: string }[]) =>
+      teams.save(projectId, name, Array.isArray(picked) ? picked : [], agents)
+  )
+  ipcMain.handle('teams:remove', (_e, teamId: string) => teams.remove(teamId))
+  ipcMain.handle('teams:plan', (_e, projectId: string, teamId: string, picked: number[] | null) =>
+    teams.plan(projectId, teamId, Array.isArray(picked) ? picked : null, agents)
+  )
+  ipcMain.handle('teams:create', async (_e, projectId: string, teamId: string, index: number) => {
+    if (!(await projects.get(projectId))) throw new Error('Este projeto não existe mais.')
+    const created = await teams.create(projectId, teamId, Number(index), agents)
+    broadcast('projects:changed', { projectId, area: 'agents' })
+    return created
+  })
 
   // Estúdio de skills: a tela manda o texto; o caminho do arquivo só o app conhece.
   const users = { agents, engine }
