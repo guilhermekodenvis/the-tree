@@ -991,6 +991,16 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   baixa em segundo plano, avisa (faixa no topo + aviso do Windows) e instala com
   "Reiniciar agora" ou ao fechar. O menu do ícone mostra a versão e "Procurar
   atualizações" / "Reiniciar e atualizar".
+- **Cópia dos dados antes de instalar** (v1.8, `src/main/backup.ts`): em "Reiniciar agora" e ao
+  fechar com versão baixada, a pasta de dados vai para `<dados>\copias`, as 2 últimas. **Sem a
+  cópia, a versão nova não entra**: o app reabre na atual e a faixa diz por quê (ao fechar, um
+  aviso do Windows). "Ver as cópias dos dados", no menu do ícone, abre a pasta.
+- Roda **depois** de parar tudo e gravar: o Windows recusa trocar um arquivo que está sendo
+  copiado, e uma conversa gravada naquele instante se perderia (medido).
+- Entra tudo, menos o que está na lista `LEFT_OUT`: as contas do navegador, os caches, os
+  programas baixados e `quick-chats` (a pasta de trabalho dos agentes, que o app não muda ao
+  atualizar). `Local State` precisa ir: é a chave, protegida pelo Windows, que abre `secrets.json`.
+- A cópia nunca sai do computador. O que o dono apagar continua nela até sair das 2 últimas.
 - A faixa diz o que acontece ao reiniciar (v1.7): sem agente trabalhando, tudo continua;
   com um ou mais, quantos vão parar. A conta (`agents/working.ts`) inclui agente
   iniciando, esperando você e em passo de automação.

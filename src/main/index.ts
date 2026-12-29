@@ -13,7 +13,7 @@ import { unwatchAll } from './files/watcher'
 import { createTray, ensureStartWithWindows, HIDDEN_ARG } from './tray'
 import { startAttachmentCleanup } from './attachments/cleanup'
 import { registerAttachmentScheme, serveAttachments } from './attachments/store'
-import { startUpdater } from './updater'
+import { finishQuit, startUpdater } from './updater'
 import { removeRetiredSecrets } from './secrets'
 import { shutdownAll as shutdownWeb } from './tools/web'
 
@@ -234,8 +234,15 @@ async function start(): Promise<void> {
     event.preventDefault()
     unwatchAll()
     // O Chrome do navegador com login é um processo à parte: fecha junto (grava os cookies).
-    Promise.allSettled([engine.stopAll(), agents.stopAll(), shutdownWeb()]).finally(() =>
-      app.quit()
+    void Promise.allSettled([engine.stopAll(), agents.stopAll(), shutdownWeb()]).then(() =>
+      finishQuit(() => {
+        if (!Notification.isSupported()) return
+        new Notification({
+          title: 'A atualização ficou para depois',
+          body: 'Não deu para guardar a cópia dos seus dados. Confira o espaço livre no disco.',
+          icon: appIcon
+        }).show()
+      })
     )
   })
 

@@ -25,11 +25,25 @@ export function UpdateBanner() {
 
   if (state?.status !== 'ready' || !state.version || later === state.version) return null
 
+  if (state.saving) {
+    return (
+      <div className="update-banner" role="status">
+        <Icon name="refresh" />
+        <span className="update-banner__text">
+          Guardando uma cópia dos seus dados antes de instalar. O app reabre sozinho.
+        </span>
+      </div>
+    )
+  }
+
   return (
     <div className="update-banner" role="status">
       <Icon name="refresh" />
       <span className="update-banner__text">
-        A versão {state.version} do The Tree está pronta. {consequence(state.working)}
+        {state.backupFailed
+          ? 'A atualização não entrou: não deu para guardar a cópia dos seus dados. Confira o espaço livre no disco e tente de novo. '
+          : `A versão ${state.version} do The Tree está pronta. `}
+        {(!state.backupFailed || state.working > 0) && consequence(state.working)}
       </span>
       <Button variant="accent" onClick={() => void window.api.updates.install()}>
         Reiniciar agora

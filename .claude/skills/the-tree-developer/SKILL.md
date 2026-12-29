@@ -50,6 +50,7 @@ src/main/        processo principal (Node)
   ipc.ts           todos os ipcMain.handle; liga canais aos serviços
   tray.ts          ícone da bandeja, "iniciar com o Windows", procurar/instalar atualização
   updater.ts       atualização automática (electron-updater + Releases do GitHub)
+  backup.ts        cópia da pasta de dados antes de instalar uma versão nova
   secrets.ts       segredos criptografados (safeStorage/DPAPI)
   agents/          adapter.ts (interface comum), claude.ts, codex.ts,
                    manager.ts (sessões, bypass, histórico, ajustes fixos), history.ts
@@ -138,6 +139,7 @@ app instalado e o `npm run dev` compartilharem os mesmos dados):
 | `secrets.json` | chave do Google Maps, senhas dos conectores e segredos dos MCPs, criptografados |
 | `app-state.json` | `startupConfigured`, `trayHintShown` |
 | `attachments/<uuid>/<arquivo>` | cópias dos anexos do chat |
+| `copias/` | as 2 últimas cópias dos dados, feitas antes de atualizar |
 | `quick-chats/` | pasta de trabalho dos agentes nos chats rápidos |
 
 Chats rápidos são conversas do "projeto" interno `QUICK_PROJECT_ID` (`'__quick'`), em

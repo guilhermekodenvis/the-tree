@@ -1,8 +1,9 @@
 // Ícone do The Tree na bandeja do Windows (ao lado do relógio).
 // Fechar a janela só a esconde: o app continua rodando para as automações
 // dispararem no horário. "Sair", no menu do ícone, encerra de verdade.
-import { app, Menu, nativeImage, Tray } from 'electron'
+import { app, Menu, nativeImage, shell, Tray } from 'electron'
 import trayIcon from '../../resources/tray@2x.png?asset'
+import { backupsDir, listBackups } from './backup'
 import { checkNow, installNow, updateState } from './updater'
 
 let tray: Tray | null = null
@@ -35,7 +36,7 @@ export function createTray(handlers: { show(): void; quit(): void }): Tray {
   tray = new Tray(image)
   tray.setToolTip('The Tree')
 
-  const build = (): Menu => {
+  const build = (backups: number): Menu => {
     const update = updateState()
     return Menu.buildFromTemplate([
       { label: 'Abrir The Tree', click: handlers.show },
@@ -57,6 +58,11 @@ export function createTray(handlers: { show(): void; quit(): void }): Tray {
             click: (item) => setStartsWithWindows(item.checked)
           }
         : { label: 'Iniciar com o Windows (só no app instalado)', enabled: false },
+      {
+        label: backups > 0 ? 'Ver as cópias dos dados' : 'Cópias dos dados (nenhuma ainda)',
+        enabled: backups > 0,
+        click: () => void shell.openPath(backupsDir())
+      },
       { type: 'separator' },
       { label: 'Sair do The Tree', click: handlers.quit }
     ])
@@ -64,6 +70,9 @@ export function createTray(handlers: { show(): void; quit(): void }): Tray {
 
   tray.on('click', handlers.show)
   // Monta o menu na hora de abrir, para o "Iniciar com o Windows" estar atualizado.
-  tray.on('right-click', () => tray?.popUpContextMenu(build()))
+  tray.on('right-click', async () => {
+    const backups = await listBackups().catch(() => [])
+    tray?.popUpContextMenu(build(backups.length))
+  })
   return tray
 }

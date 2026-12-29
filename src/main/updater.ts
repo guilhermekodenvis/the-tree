@@ -8,23 +8,34 @@
 //
 // No modo de desenvolvimento (npm run dev) nada disso roda. Para conferir a faixa, abra a
 // instância de teste com --simular-atualizacao=<versão>: ela aparece como se a versão já
-// estivesse baixada, e "Reiniciar agora" não faz nada.
+// estivesse baixada. "Reiniciar agora" guarda a cópia dos dados e só reabre o app.
+//
+// Antes de instalar, por qualquer caminho, os dados são copiados (ver backup.ts). Sem a
+// cópia, a versão nova não entra.
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { UpdateState } from '../shared/types'
 import { onWorking } from './agents/working'
+import { backupData } from './backup'
 
 const CHECK_EVERY_MS = 60 * 60 * 1000
 
 const SIMULATE_ARG = '--simular-atualizacao='
+
+/** O app reabriu sem atualizar, porque a cópia dos dados falhou: a faixa diz isso. */
+const BACKUP_FAILED_ARG = '--copia-falhou'
 
 let state: UpdateState = {
   current: app.getVersion(),
   status: 'idle',
   version: null,
   error: null,
-  working: 0
+  working: 0,
+  saving: false,
+  backupFailed: process.argv.includes(BACKUP_FAILED_ARG)
 }
+/** "Reiniciar agora": instala e abre de novo. Sem ele, instala ao fechar e fica fechado. */
+let restart = false
 let notify: (state: UpdateState) => void = () => undefined
 
 function set(change: Partial<UpdateState>): void {
@@ -83,9 +94,36 @@ export async function checkNow(): Promise<void> {
   }
 }
 
-/** Fecha e instala a versão baixada; o app abre de novo sozinho. */
+/** Fecha e instala a versão baixada (ver `finishQuit`); o app abre de novo sozinho. */
 export function installNow(): void {
-  // (Fora do app instalado, a versão pronta é só simulada.)
-  if (state.status !== 'ready' || !app.isPackaged) return
-  autoUpdater.quitAndInstall(true, true)
+  if (state.status !== 'ready' || restart) return
+  restart = true
+  set({ saving: true })
+  app.quit()
+}
+
+/**
+ * Fim do app, com os agentes parados e tudo gravado. Havendo versão nova, guarda a cópia dos
+ * dados e só então deixa instalar. `onBackupFailed`: fechou sem instalar.
+ */
+export async function finishQuit(onBackupFailed: () => void): Promise<void> {
+  if (state.status !== 'ready') return app.quit()
+  const args = process.argv.slice(1).filter((arg) => arg !== BACKUP_FAILED_ARG)
+  try {
+    await backupData()
+  } catch (err) {
+    console.error('Falha ao guardar a cópia dos dados; a versão nova não foi instalada:', err)
+    autoUpdater.autoInstallOnAppQuit = false
+    if (restart) app.relaunch({ args: [...args, BACKUP_FAILED_ARG] })
+    else onBackupFailed()
+    return app.quit()
+  }
+  // Fora do app instalado, a versão pronta é só simulada: apenas reabre.
+  if (!app.isPackaged) {
+    if (restart) app.relaunch({ args })
+    return app.quit()
+  }
+  // Sem "Reiniciar agora", quem instala é o próprio atualizador, quando o app termina.
+  if (restart) autoUpdater.quitAndInstall(true, true)
+  else app.quit()
 }

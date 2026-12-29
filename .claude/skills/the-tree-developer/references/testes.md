@@ -94,7 +94,9 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   Anote o valor antes e **devolva o mesmo valor** depois do teste; não apague a entrada.
 - Para ver a **faixa de atualização** (só aparece no app instalado), abra a instância de
   teste com mais uma opção depois do `--`: `--simular-atualizacao=0.1.7`. Vale só
-  em desenvolvimento, e "Reiniciar agora" não faz nada.
+  em desenvolvimento. "Reiniciar agora" faz a cópia dos dados de verdade (em `copias/` da pasta de
+  teste) e reabre o app sem instalar; fora do `npm run teste` a tela reaberta fica vazia. Para ver a
+  cópia falhar, ponha um arquivo chamado `copias` no lugar da pasta; `--copia-falhou` abre com o aviso.
 - **Contas de mentira no navegador**: `npm run teste -- --simular-contas`. Ligue o Navegador em Conectores e
   clique em "Abrir para entrar nas contas": abre `contas.teste`, onde "Entrar" já entra, sem senha. Feche a
   janela e peça a um agente `http://painel.teste` com as contas; os cartões são os de verdade. "Publicar"
@@ -169,6 +171,48 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   Google nela, o perfil de teste fica com a sessão; apague o perfil no fim ("Sair de todas as contas").
 - **O Claude Code carrega as ferramentas sob demanda**: num servidor de mentira, chame pelo nome
   inteiro (`mcp__the-tree__web_open`); elas podem não vir em `tools`.
+
+## Voltar para a versão anterior com a cópia dos dados
+
+Antes de instalar uma versão nova, o app guarda a pasta de dados em `%APPDATA%\the-tree\copias`
+(as 2 últimas; o nome traz a versão de que os dados são). A volta é feita **pelo dono ou pelo DevOps a
+pedido dele**, com o The Tree fechado, então nunca por um agente que roda dentro dele.
+
+1. **Segure a versão ruim**: o app instalado baixa sozinho a Release mais nova. O DevOps marca a boa
+   como a mais nova (`gh release edit v0.1.N --latest`), senão a ruim volta.
+2. "Sair do The Tree" no ícone da bandeja. O X só esconde. Se ele tiver acabado de baixar uma versão,
+   ela é instalada ao sair: espere terminar e saia de novo.
+3. No PowerShell, volte os dados da última cópia. O que estava lá não é apagado, vai para
+   `copias\antes-da-volta-...`:
+
+```powershell
+$dados = "$env:APPDATA\the-tree"
+$copia = Get-ChildItem "$dados\copias" -Directory | Where-Object Name -Match '^versao-.*_\d\d-\d\d-\d\d$' | Sort-Object { $_.Name.Substring($_.Name.IndexOf('_')) } | Select-Object -Last 1
+$guarda = "$dados\copias\antes-da-volta-$(Get-Date -Format yyyyMMdd-HHmmss)"
+New-Item -ItemType Directory $guarda | Out-Null
+Get-ChildItem $copia.FullName -Force | ForEach-Object {
+  $atual = Join-Path $dados $_.Name
+  if (Test-Path -LiteralPath $atual) { Move-Item -LiteralPath $atual -Destination $guarda }
+  Copy-Item -LiteralPath $_.FullName -Destination $dados -Recurse
+}
+```
+
+4. Baixe o instalador da versão boa na página de Releases do repositório e instale por cima.
+5. Abra e confira projetos, conversas e conectores. As contas do navegador e os arquivos dos chats
+   rápidos não estão na cópia e continuam como estavam. Tudo certo, apague a `antes-da-volta-...`.
+
+As chaves da cópia só abrem nesta conta do Windows, neste computador.
+
+**De 0.1.7 para 0.1.8 a cópia não é automática**: quem instala é a 0.1.7, que ainda não sabe fazê-la.
+Antes de atualizar, com o app fechado, copie à mão (o nome tem de seguir o mesmo formato):
+
+```powershell
+$dados = "$env:APPDATA\the-tree"
+$fora = 'copias','browser-profile','browser-temp','engines','quick-chats','Cache','Code Cache','GPUCache','GrShaderCache','ShaderCache','Network','lockfile'
+$destino = "$dados\copias\versao-0.1.7_$(Get-Date -Format yyyy-MM-dd_HH-mm-ss)"
+New-Item -ItemType Directory $destino | Out-Null
+Get-ChildItem $dados -Force | Where-Object { $fora -notcontains $_.Name } | Copy-Item -Destination $destino -Recurse
+```
 
 ## Depois de testar
 

@@ -75,6 +75,10 @@ export interface UpdateState {
   error: string | null
   /** Agentes com resposta em andamento: param se o app reiniciar. */
   working: number
+  /** Guardando a cópia dos dados, antes de instalar. */
+  saving: boolean
+  /** O app reabriu sem atualizar: a cópia dos dados falhou. */
+  backupFailed: boolean
 }
 
 /** Conta de um agente, mostrada como conector. */
