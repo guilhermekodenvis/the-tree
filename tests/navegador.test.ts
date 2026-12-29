@@ -371,7 +371,13 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
     const seen = parse(await ceo.call('web_open', { url: `http://localhost:${port}/meu-site` }))
     assert.match(seen.text ?? '', /Olá de localhost/)
     // localhost é um endereço "seguro" para o Chrome: aqui uma página poderia pedir tudo.
-    const { text } = parse(await ceo.call('web_open', { url: `http://localhost:${port}/pede` }))
+    const asked = parse(await ceo.call('web_open', { url: `http://localhost:${port}/pede` }))
+    // A página escreve quando as respostas chegam: com o computador ocupado, depois da leitura.
+    let text = asked.text
+    for (let tries = 0; tries < 40 && !text?.includes('gravar='); tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      text = parse(await ceo.call('web_read', { tab_id: asked.tab_id })).text
+    }
     assert.equal(
       text?.replace(/\s*Baixar\s*/, '').trim(),
       'camera=denied microphone=denied geolocation=denied notifications=denied clipboard-read=denied gravar=NotAllowedError'
