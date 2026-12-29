@@ -170,16 +170,62 @@ function raise(page: WebContents): void {
   }
 }
 
+// Uma página pronta de antemão, enquanto alguma automação roda: com o computador cheio, abrir
+// levou de 3 a 10 segundos. É a mesma página, com as mesmas conferências, que ainda não rodou
+// código nenhum; serve a uma execução só, e nunca volta para cá depois de usada.
+let spare: Promise<Built> | null = null
+let wanted = 0
+let leaving: NodeJS.Timeout | undefined
+/** Quanto a página pronta espera a próxima execução, para não ocupar memória à toa. */
+const SPARE_MS = 60_000
+
+function prepare(): void {
+  if (spare) return
+  const made = build()
+  spare = made
+  // Não abriu: quem precisar tenta de novo, e é ele quem recebe o erro.
+  made.catch(() => {
+    if (spare === made) spare = null
+  })
+}
+
+/** Começou (true) ou terminou (false) uma execução com código. */
+export function keepReady(on: boolean): void {
+  wanted = Math.max(0, wanted + (on ? 1 : -1))
+  clearTimeout(leaving)
+  if (wanted > 0) return prepare()
+  leaving = setTimeout(() => {
+    void spare?.then((cell) => cell.close()).catch(() => undefined)
+    spare = null
+  }, SPARE_MS)
+  leaving.unref()
+}
+
+/** A pronta, ou uma nova se não há, ou se ela fechou enquanto esperava. */
+async function take(): Promise<Built> {
+  const ready = spare
+  spare = null
+  const cell = await ready?.catch(() => null)
+  return cell?.alive() ? cell : build()
+}
+
 /** Abre a página isolada. Erro se algo não abrir ou algum bloqueio não ligar: nunca há outro jeito. */
 export async function openCell(): Promise<Cell> {
   try {
-    return await build()
+    const cell = await take()
+    if (wanted > 0) prepare()
+    return cell
   } catch (err) {
     throw new Error(`O código não rodou: o isolamento não abriu (${(err as Error).message}).`)
   }
 }
 
-async function build(): Promise<Cell> {
+interface Built extends Cell {
+  /** Ainda aberta, com o processo no ar. */
+  alive(): boolean
+}
+
+async function build(): Promise<Built> {
   if (app.commandLine.hasSwitch('no-sandbox')) {
     throw new Error('ele está desligado neste computador, --no-sandbox')
   }
@@ -261,6 +307,7 @@ async function build(): Promise<Cell> {
 
   return {
     close,
+    alive: () => !closed && !page.isDestroyed() && !page.isCrashed(),
     async evaluate(code, vars) {
       if (closed) throw new Error(why)
       running++

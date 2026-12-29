@@ -5,6 +5,8 @@ import * as real from '../../src/main/automations/isolation'
 /** `opened`: quantas páginas de mentira já abriram. */
 export const cells = { fake: false, opened: 0 }
 
+export const keepReady = (): void => undefined
+
 export async function openCell(): Promise<real.Cell> {
   if (!cells.fake) return real.openCell()
   cells.opened++

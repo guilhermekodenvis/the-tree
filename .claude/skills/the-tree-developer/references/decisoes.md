@@ -770,12 +770,17 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   - Tempo (2 s por trecho), memória (512 MB) e tamanho da resposta (5 milhões de letras) são cortados
     **de fora**: a página é destruída. Cancelar a execução também a destrói na hora.
   - Só texto volta, e o app o lê como JSON. Data vira texto e `undefined` vira vazio, como antes.
-  - Cada trecho roda num quadro novo: o que um troca (`JSON`, `Array`) não chega ao seguinte.
+  - Cada trecho roda num quadro novo, para um não atrapalhar o outro **sem querer**. Não é barreira dentro da
+    mesma execução: um trecho mal-intencionado alcança o seguinte. Por isso o e-mail começa em página nova.
   - É uma `WebContentsView` solta, não uma janela: os avisos do app vão para todas as janelas
     (`broadcast`) e levam dados dos projetos.
   - O processo é posto na prioridade comum do Windows. Página que ninguém vê nasce na mais baixa, e com
     o computador ocupado um `1 + 1` passava dos 2 s.
   - Fecha antes de um passo de agente (que pode levar uma hora) e abre outra depois.
+  - **Uma página fica pronta de antemão** enquanto roda uma automação com código, e por mais 1 minuto
+    (`keepReady`). Tem as mesmas conferências, nunca rodou nada e serve a uma execução só. Medido em 30
+    aberturas: de 137 para 18 ms no comum e, com o processador cheio, de 389 para 16 ms (a pior, de 858 para
+    138). O limite de 15 s para abrir não mudou, e o modo antigo não voltou.
   - Protege do **código**. O passo de agente continua com bypass.
   - `npm run teste:fuga` roda os ataques nos dois jeitos e mostra a tabela. Mudou `isolation.ts` ou a
     versão do Electron? Rode.

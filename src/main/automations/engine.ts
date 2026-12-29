@@ -18,6 +18,7 @@ import {
   ATTENTION,
   EMAIL_LIMIT,
   expressionsIn,
+  codeOf,
   flowProblems,
   givenNames,
   givenTexts,
@@ -25,6 +26,7 @@ import {
   mentions,
   nextOccurrence,
   RUN_STATUS_LABELS,
+  walk,
   type AgentStep,
   type Automation,
   type AutomationRun,
@@ -48,7 +50,7 @@ import { quoted } from '../agents/text'
 import { runAgentOnce } from './agent-run'
 import { authorOf, cited, cleanText, senderOf } from './guidance'
 import type { RunSites } from '../tools/web-access'
-import { openCell, type Cell } from './isolation'
+import { keepReady, openCell, type Cell } from './isolation'
 import { coerce, render, show } from './js'
 import { changesBetween, sealOf, skillPrint } from './seal'
 import * as store from './store'
@@ -566,6 +568,12 @@ export class AutomationEngine {
       position: [],
       iteration: []
     }
+    // A página isolada abre enquanto o resto começa: com o computador cheio, ela demora.
+    let hasCode = false
+    walk(run.steps, (step) => {
+      hasCode ||= codeOf(step).length > 0
+    })
+    if (hasCode) keepReady(true)
     // Cancelar no meio de um código não espera ele terminar.
     controller.signal.addEventListener('abort', () => this.closeCell(ctx))
 
@@ -606,6 +614,7 @@ export class AutomationEngine {
     } finally {
       this.live.delete(run.id)
       this.closeCell(ctx)
+      if (hasCode) keepReady(false)
     }
 
     run.vars = ctx.vars

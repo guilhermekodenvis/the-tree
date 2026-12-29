@@ -11,7 +11,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { openCell, type Cell } from '../../src/main/automations/isolation'
+import { keepReady, openCell, type Cell } from '../../src/main/automations/isolation'
 import { evaluate as old } from './antigo'
 
 export interface Outcome {
@@ -86,6 +86,8 @@ async function main(): Promise<void> {
     return String(value)
   }
 
+  // Os ataques rodam nas páginas prontas de antemão, que são as do dia a dia.
+  keepReady(true)
   const results: Outcome[] = []
   let next = 0
 
