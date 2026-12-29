@@ -29,6 +29,7 @@ export function addUserMessage(
     {
       kind: 'user',
       id: newId(),
+      at: Date.now(),
       text,
       ...(skills.length > 0 ? { skills } : {}),
       ...(attachments.length > 0 ? { attachments } : {})
@@ -53,6 +54,7 @@ export function addUnsent(
     {
       kind: 'user',
       id,
+      at: Date.now(),
       text: message.text,
       ...(from ? { from } : {}),
       ...(message.skills.length > 0 ? { skills: message.skills.map((s) => s.name) } : {}),
@@ -135,7 +137,7 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
       if (bubble?.kind === 'assistant') {
         return items.with(index, { ...bubble, text: bubble.text + event.text })
       }
-      return [...items, { kind: 'assistant', id: event.key, text: event.text }]
+      return [...items, { kind: 'assistant', id: event.key, at: Date.now(), text: event.text }]
     }
     case 'tool': {
       // O mesmo id de novo atualiza a linha (ex.: comando que terminou).
@@ -176,9 +178,9 @@ export function applyEvent(items: ChatItem[], event: AgentEvent): ChatItem[] {
     case 'permission-resolved':
       return setPermission(items, event.requestId, event.state)
     case 'note':
-      return [...items, { kind: 'note', id: newId(), text: event.message }]
+      return [...items, { kind: 'note', id: newId(), at: Date.now(), text: event.message }]
     case 'error':
-      return [...items, { kind: 'error', id: newId(), text: event.message }]
+      return [...items, { kind: 'error', id: newId(), at: Date.now(), text: event.message }]
     case 'status':
     case 'resume-id':
       return items

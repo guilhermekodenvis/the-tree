@@ -298,6 +298,7 @@ function noteOf(author: string, own: boolean, changes: AgentChange[]): ChatItem 
   return {
     kind: 'note',
     id: randomUUID(),
+    at: Date.now(),
     text,
     changes: changes.map(({ label, before, after }) => ({ label, before, after }))
   }

@@ -374,6 +374,7 @@ export class AgentManager {
     const note: ChatItem = {
       kind: 'note',
       id: randomUUID(),
+      at: Date.now(),
       text: `Criado por ${author.name} em ${formatDateTime(Date.now())}.${bypass ? ' Bypass ligado: age sem pedir autorização.' : ''}`
     }
     const record = await history.create(
@@ -550,7 +551,7 @@ export class AgentManager {
     text: string,
     changes: NoteChange[] = []
   ): Promise<void> {
-    const note: ChatItem = { kind: 'note', id: randomUUID(), text }
+    const note: ChatItem = { kind: 'note', id: randomUUID(), at: Date.now(), text }
     if (changes.length > 0) note.changes = changes
     await this.change(projectId, conversationId, {}, note)
   }

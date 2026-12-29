@@ -369,6 +369,8 @@ export type ChatItem =
   | {
       kind: 'user'
       id: string
+      /** Quando entrou na conversa. Ausente = de antes da 0.1.8. Ainda não aparece na tela. */
+      at?: number
       text: string
       /** Outro agente do projeto escreveu, não o dono. Só o processo principal marca. */
       from?: MessageAuthor
@@ -382,7 +384,8 @@ export type ChatItem =
        */
       unsent?: { state: 'sending' | 'failed'; skills: PickedSkill[] }
     }
-  | { kind: 'assistant'; id: string; text: string }
+  /** `at`, aqui e abaixo: quando começou a aparecer (ver a mensagem do dono). */
+  | { kind: 'assistant'; id: string; at?: number; text: string }
   | { kind: 'tool'; id: string; name: string; detail: string }
   | {
       kind: 'permission'
@@ -406,8 +409,8 @@ export type ChatItem =
       partial?: QuestionPartial
     }
   /** Aviso neutro. `changes`: o que um agente mudou na conversa ("Ver o que mudou"). */
-  | { kind: 'note'; id: string; text: string; changes?: NoteChange[] }
-  | { kind: 'error'; id: string; text: string }
+  | { kind: 'note'; id: string; at?: number; text: string; changes?: NoteChange[] }
+  | { kind: 'error'; id: string; at?: number; text: string }
 
 /**
  * Como a conversa está agora. Vem do processo principal: a resposta pode ter sido pedida pelo

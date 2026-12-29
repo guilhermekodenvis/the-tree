@@ -581,6 +581,8 @@ cadastrados".
   em MDX somem imports, exports e tags de componentes; links entre arquivos navegam
   no leitor com "voltar"; âncoras rolam até o título. O `urlTransform` do
   react-markdown precisa manter caminhos `C:\...`, senão o link fica vazio.
+- **Hora das mensagens** (v1.8): mensagem, resposta, nota e erro guardam `at`. As de antes não têm, e a
+  tela ainda não mostra.
 - **Texto não enviado não se perde** (v1.7, projetos e chats rápidos): texto da caixa,
   skills escolhidas e anexos já copiados ficam por conversa em `drafts/<projeto>.json`
   (`agents/drafts.ts`). Some ao enviar, ao apagar o texto, ao excluir a conversa e ao
