@@ -361,6 +361,34 @@ async function skillTexts(projectId: string, ids: string[]): Promise<string[]> {
 }
 
 /**
+ * Regra S25: a skill vira texto da mensagem, então adicionar um arquivo é ler o arquivo. De
+ * fora da pasta do projeto só com o sim do dono (também para o CEO), e o bypass não o dá.
+ */
+async function authorizeOutsideSkills(
+  caller: Caller,
+  outside: skills.FoundSkill[],
+  signal: AbortSignal
+): Promise<void> {
+  const { agents } = need()
+  const id = agents.conversationOfSession(caller.owner)
+  const self = (await agents.list(caller.projectId)).find((c) => c.id === id)
+  if (!self) {
+    throw new Error('Em automações só dá para adicionar skills de dentro da pasta do projeto.')
+  }
+  const files = outside.map((f) => f.file)
+  await askOwner(
+    caller,
+    `${self.name} quer usar ${files.length === 1 ? 'um arquivo' : `${files.length} arquivos`} de fora do projeto como skill`,
+    `Quem usar a skill recebe o texto inteiro do arquivo.\n\n${files.join('\n')}`,
+    signal
+  )
+  // O dono pode ter bloqueado as skills com o cartão aberto.
+  if (!(await projectSettings.allows(caller.projectId, 'skills'))) {
+    throw new Error('Esta ferramenta está bloqueada neste projeto.')
+  }
+}
+
+/**
  * O mesmo para o cartão de mudar um agente, que pode trazer várias: cada texto inteiro vai
  * recolhido, e o que o dono não pode deixar de ver (quem escreveu, arquivo ilegível) à vista.
  */
@@ -1365,18 +1393,22 @@ const SKILL_TOOLS: ToolDef[] = [
     connector: 'skills',
     name: 'skill_add',
     description:
-      'Adiciona à aba Skills do projeto uma skill que já existe no disco: uma pasta com SKILL.md, uma pasta com várias delas, ou um arquivo .md. Caminho absoluto ou relativo à pasta do projeto.',
+      'Adiciona à aba Skills do projeto uma skill que já existe no disco: uma pasta com SKILL.md, uma pasta com várias delas, ou um arquivo .md. Caminho absoluto ou relativo à pasta do projeto. Arquivo de fora da pasta do projeto pede autorização ao dono.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Caminho da pasta ou do arquivo.' } },
       required: ['path']
     },
-    async run(args, caller) {
+    async run(args, caller, signal) {
       const project = await projects.get(caller.projectId)
       if (!project) throw new Error('Este projeto não existe mais.')
       const raw = str(args.path)
       if (!raw) throw new Error('Informe o caminho em "path".')
-      const added = await skills.add(isAbsolute(raw) ? raw : resolve(project.path, raw), caller.projectId)
+      const path = isAbsolute(raw) || /^[\\/]{2}/.test(raw) ? raw : resolve(project.path, raw)
+      const found = await skills.inspect(path, project.path)
+      const outside = found.filter((f) => !f.inside)
+      if (outside.length > 0) await authorizeOutsideSkills(caller, outside, signal)
+      const added = await skills.addFound(found, caller.projectId)
       need().changed(caller.projectId, 'skills')
       return json({ adicionadas: added.map((s) => ({ id: s.id, nome: s.name })) })
     }

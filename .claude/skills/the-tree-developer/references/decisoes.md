@@ -95,9 +95,19 @@ mudar uma regra destas, confirme com ele antes.
   desconhecido é recusado (quebraria o quadro do fluxo). A resposta traz o que falta
   configurar (`stepProblems`).
 - **Skills**: `skills_list`, `skill_create` (grava `<projeto>/.claude/skills/<nome>/
-  SKILL.md` e adiciona ao projeto), `skill_add` (caminho existente), `skill_import`
+  SKILL.md` e adiciona ao projeto), `skill_add` (caminho existente; S25), `skill_import`
   (global → projeto), `skill_remove` (do projeto: sai do app, o arquivo fica; global:
   só sai do projeto, nunca do app).
+- **S25, skill só de dentro do projeto** (v1.8). A skill vira texto da mensagem: adicionar um arquivo é ler
+  o arquivo, e um agente sem bypass lia assim qualquer `.md` ou `.txt` do computador, sem cartão.
+  - `skill_add` aceita sem perguntar só arquivo cujo destino real (`realpath`) está na pasta do projeto. Fora
+    dela, cartão que o bypass não aprova, com o caminho; vale também para o CEO. Automação é recusada.
+  - A skill guarda o limite (`limit` em `skills.json`) e `readInstructions` confere de novo a cada leitura: o
+    atalho pode ter sido trocado. Vale também para nome e descrição na lista.
+  - Caminho de rede (`\\` ou `//`, direto ou por atalho) é recusado antes de o arquivo ser olhado, em
+    `skill_add` e no leitor de .md (`files/paths.ts`): só de olhar, o Windows se apresenta ao outro servidor.
+  - Pela tela o dono continua livre, e adicionar por lá tira o limite. Limite honesto: skill que um agente
+    adicionou antes da 0.1.8 não tem essa marca; o dono confere na aba Skills.
 - **Configurações**: `settings_get`, `settings_update` (nome, grupo existente,
   padrões das conversas novas, ferramentas a bloquear). Regra S5 (v1.7): o agente pode
   **bloquear** qualquer ferramenta, **nunca liberar** ("Só o dono libera ferramentas, na

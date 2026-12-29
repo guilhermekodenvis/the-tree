@@ -10,9 +10,11 @@
 // aparece nos outros.
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import type { ProjectSkills, Skill } from '../../shared/types'
+import { isInside, realLocalPath, refuseNetwork } from '../files/paths'
+import * as projects from '../projects/store'
 
 interface StoredSkill {
   id: string
@@ -20,6 +22,18 @@ interface StoredSkill {
   projectId: string | null
   /** Um agente escreveu o arquivo (skill_create): o cartão avisa o dono. */
   byAgent?: true
+  /**
+   * Um agente a pôs no projeto (S25): vale só enquanto o arquivo de verdade continuar dentro
+   * da pasta do projeto ('project') ou for exatamente este, que o dono permitiu num cartão.
+   */
+  limit?: 'project' | { file: string }
+}
+
+/** Skill achada num caminho pedido por um agente, com o arquivo de verdade por trás dela. */
+export interface FoundSkill {
+  path: string
+  file: string
+  inside: boolean
 }
 
 interface SkillsData {
@@ -83,6 +97,25 @@ function instructionsOf(path: string): string {
   return /\.(md|markdown|txt)$/i.test(path) ? path : join(path, SKILL_FILE)
 }
 
+/**
+ * Texto da skill. A que um agente adicionou é conferida de novo a cada leitura, porque o
+ * atalho pode ter sido trocado depois; e o que se lê é o arquivo conferido, não o atalho.
+ */
+async function readInstructions(stored: StoredSkill): Promise<string> {
+  const file = instructionsOf(stored.path)
+  if (!stored.limit) return readFile(file, 'utf8')
+  const home = stored.projectId ? (await projects.get(stored.projectId))?.path : undefined
+  const real = await realLocalPath(file, home)
+  const allowed =
+    stored.limit === 'project'
+      ? home !== undefined && isInside(await realLocalPath(home, home), real)
+      : samePath(stored.limit.file, real)
+  if (!allowed) throw new SkillMoved()
+  return readFile(real, 'utf8')
+}
+
+class SkillMoved extends Error {}
+
 /** Lê o cabeçalho `---` do Markdown (name, description). Aceita valores em várias linhas. */
 function parseFrontmatter(text: string): { meta: Record<string, string>; body: string } {
   const match = /^﻿?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)
@@ -118,7 +151,7 @@ async function describe(stored: StoredSkill): Promise<Skill> {
     ...(stored.byAgent ? { byAgent: true } : {})
   }
   try {
-    const { meta } = parseFrontmatter(await readFile(instructionsOf(stored.path), 'utf8'))
+    const { meta } = parseFrontmatter(await readInstructions(stored))
     return {
       ...base,
       name: meta.name || fallbackName(stored.path),
@@ -163,12 +196,18 @@ export async function available(projectId: string): Promise<Skill[]> {
 }
 
 /** Pastas com SKILL.md dentro da pasta escolhida (ela mesma, ou as subpastas diretas). */
-async function skillFolders(dir: string): Promise<string[]> {
+async function skillFolders(
+  dir: string,
+  check: (path: string) => Promise<void> = async () => undefined
+): Promise<string[]> {
+  await check(join(dir, SKILL_FILE))
   if (await isFile(join(dir, SKILL_FILE))) return [dir]
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
   const found: string[] = []
   for (const entry of entries) {
-    if (entry.isDirectory() && (await isFile(join(dir, entry.name, SKILL_FILE)))) {
+    if (!entry.isDirectory()) continue
+    await check(join(dir, entry.name, SKILL_FILE))
+    if (await isFile(join(dir, entry.name, SKILL_FILE))) {
       found.push(join(dir, entry.name))
     }
   }
@@ -193,12 +232,46 @@ export async function add(
   byAgent = false
 ): Promise<Skill[]> {
   const full = resolve(path)
+  const paths = await skillPaths(full)
+  const limits = byAgent
+    ? await Promise.all(paths.map(async (p) => ({ file: await realpath(instructionsOf(p)) })))
+    : []
+  return store(paths, projectId, byAgent, limits)
+}
+
+/** O que um agente quer adicionar, sem adicionar nada: o app decide se precisa do dono. */
+export async function inspect(path: string, projectPath: string): Promise<FoundSkill[]> {
+  await refuseNetwork(path, projectPath)
+  const paths = await skillPaths(resolve(path), (p) => refuseNetwork(p, projectPath))
+  const root = await realLocalPath(projectPath, projectPath)
+  return Promise.all(
+    paths.map(async (p) => {
+      const file = await realLocalPath(instructionsOf(p), projectPath)
+      return { path: p, file, inside: isInside(root, file) }
+    })
+  )
+}
+
+/** Adiciona o que `inspect` achou. As de fora do projeto valem só para o arquivo que o dono viu. */
+export function addFound(found: FoundSkill[], projectId: string): Promise<Skill[]> {
+  return store(
+    found.map((f) => f.path),
+    projectId,
+    false,
+    found.map((f) => (f.inside ? 'project' : { file: f.file }))
+  )
+}
+
+async function skillPaths(
+  full: string,
+  check?: (path: string) => Promise<void>
+): Promise<string[]> {
   const info = await stat(full).catch(() => null)
   if (!info) throw new Error(`Não encontrei: ${full}`)
 
   let paths: string[]
   if (info.isDirectory()) {
-    paths = await skillFolders(full)
+    paths = await skillFolders(full, check)
     if (paths.length === 0) {
       throw new Error(`A pasta não tem um ${SKILL_FILE} (nem subpastas com um): ${full}`)
     }
@@ -208,16 +281,28 @@ export async function add(
     }
     paths = [basename(full).toUpperCase() === SKILL_FILE.toUpperCase() ? dirname(full) : full]
   }
+  return paths
+}
 
+async function store(
+  paths: string[],
+  projectId: string | null,
+  byAgent: boolean,
+  limits: NonNullable<StoredSkill['limit']>[]
+): Promise<Skill[]> {
   const data = await load()
   const result: StoredSkill[] = []
   const added: StoredSkill[] = []
-  for (const p of paths) {
+  for (const [i, p] of paths.entries()) {
+    const limit = limits[i]
     const existing = [...data.skills, ...added].find(
       (s) => s.projectId === projectId && samePath(s.path, p)
     )
     if (existing) {
       if (byAgent) existing.byAgent = true
+      // Adicionada pelo dono, ela fica livre, e um agente não a prende de novo.
+      if (!limit) delete existing.limit
+      else if (existing.limit) existing.limit = limit
       result.push(existing)
       continue
     }
@@ -225,12 +310,13 @@ export async function add(
       id: randomUUID(),
       path: p,
       projectId,
-      ...(byAgent ? { byAgent } : {})
+      ...(byAgent ? { byAgent } : {}),
+      ...(limit ? { limit } : {})
     }
     added.push(stored)
     result.push(stored)
   }
-  if (added.length > 0 || byAgent) await save({ ...data, skills: [...data.skills, ...added] })
+  await save({ ...data, skills: [...data.skills, ...added] })
   return Promise.all(result.map(describe))
 }
 
@@ -284,8 +370,13 @@ export async function contents(projectId: string, ids: string[]): Promise<SkillC
     const file = instructionsOf(stored.path)
     let text: string
     try {
-      text = await readFile(file, 'utf8')
-    } catch {
+      text = await readInstructions(stored)
+    } catch (err) {
+      if (err instanceof SkillMoved) {
+        throw new Error(
+          `A skill em ${file} agora aponta para um arquivo que você não autorizou. Se quiser usá-la, adicione de novo na aba Skills.`
+        )
+      }
       throw new Error(`Não consegui ler a skill em ${file}. Ela foi movida ou apagada?`)
     }
     const { meta, body } = parseFrontmatter(text)
