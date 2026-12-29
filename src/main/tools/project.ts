@@ -987,7 +987,7 @@ async function describeForOwner(projectId: string, automation: Automation): Prom
         ]
       : []),
     ...(runsCode
-      ? ['Esta automação roda código no computador, sem perguntar. O código pode mexer em arquivos.']
+      ? ['Esta automação roda código isolado, que decide o que ela faz.']
       : []),
     ...(agents.length > 0
       ? ['Agentes de automação rodam com bypass: alteram arquivos e rodam comandos sem perguntar.']

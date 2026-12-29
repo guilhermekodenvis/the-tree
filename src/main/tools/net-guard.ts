@@ -93,7 +93,7 @@ export const network = {
   dial: (ip: string, port: number): Socket => connect({ host: ip, port })
 }
 
-const LOOPBACK = /^(localhost|127\.0\.0\.1|::1)$/i
+export const LOOPBACK = /^(localhost|127\.0\.0\.1|::1)$/i
 
 class Refused extends Error {}
 

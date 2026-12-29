@@ -69,8 +69,10 @@ async function takeSession(): Promise<Session> {
 }
 
 /**
- * O programa de um trecho. Cada um roda num quadro novo: o que um deixa em globais, ou troca
- * (JSON, Array...), não chega ao seguinte. As variáveis entram como parâmetros, e não como
+ * O programa de um trecho. Cada um roda num quadro novo, para o que um deixa em globais, ou troca
+ * (JSON, Array...), não chegar sem querer ao seguinte. **Não é barreira entre trechos da mesma
+ * execução**: um que queira alcança a página em volta (`parent`) e muda o que o próximo devolve.
+ * Para fora da execução, nada sai. Por isso o passo de e-mail começa com uma página nova. As variáveis entram como parâmetros, e não como
  * globais, porque uma página já tem os nomes dela: "name", "status", "location".
  *
  * As últimas linhas não chamam nada que o código possa ter trocado: `'' + x` é sempre texto.

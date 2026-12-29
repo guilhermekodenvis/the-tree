@@ -326,6 +326,8 @@ export interface AutomationRun {
   seen: boolean
   /** Cancelada por "Parar todos": as regras do quadro não levam o card adiante. */
   stopped?: boolean
+  /** Veio de um card com texto que não é do dono: não usa as contas dele. */
+  foreignCard?: true
   /** Orientação desta execução; ausente = rodou sem texto. */
   guidance?: Guidance
   error: string | null

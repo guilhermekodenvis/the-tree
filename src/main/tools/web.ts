@@ -28,7 +28,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { BrowserContext, CDPSession, Page } from 'playwright-core'
 import type { WebBrowserInfo } from '../../shared/types'
-import { openGuard, type NetGuard } from './net-guard'
+import { LOOPBACK, openGuard, type NetGuard } from './net-guard'
 
 /** Abas por conversa (ou passo de automação) ao mesmo tempo. */
 export const MAX_TABS = 3
@@ -583,6 +583,8 @@ interface Tab {
   /** O quadro principal, para o filtro saber de qual aba é cada navegação. */
   frameId: string
   lastUsed: number
+  /** Endereço sendo aberto; ausente = já abriu. */
+  opening?: string
   /** Último site que não era tela de login (para dizer onde o dono precisa entrar). */
   site: string
   /** Pop-ups fechados desde a última resposta. */
@@ -599,6 +601,8 @@ interface Tab {
 interface Room {
   owner: string
   access: Access | null
+  /** Aberta para um site em teste neste computador: só ela alcança as portas liberadas. */
+  local: boolean
   /** Abas sendo abertas agora: a sala não some no meio. */
   busy: number
   context: Promise<BrowserContext>
@@ -629,20 +633,36 @@ function refuseIfTaken(owner: string): void {
   }
 }
 
+/**
+ * A sala está num site em teste agora? Fora disso as portas liberadas fecham: uma página pública
+ * aberta pelo mesmo agente não manda pedidos ao site que o dono está desenvolvendo.
+ */
+const atHome = (room: Room): boolean =>
+  room.local &&
+  [...tabs.values()].some((tab) => tab.room === room && isLocal(tab.opening ?? tab.page.url()))
+
 /** A sala da conversa. */
-function enter(owner: string, access: Access | null, localPorts: () => Promise<number[]>): Room {
+function enter(
+  owner: string,
+  access: Access | null,
+  local: boolean,
+  localPorts: () => Promise<number[]>
+): Room {
   if (access) refuseIfTaken(owner)
-  const mine = [...rooms].find((r) => r.owner === owner && (r.access !== null) === (access !== null))
+  const mine = [...rooms].find(
+    (r) => r.owner === owner && (r.access !== null) === (access !== null) && r.local === local
+  )
   if (mine) return mine
   const chrome = ensure(access ? withAccounts : without)
   const guard = access
     ? chrome.then((c) => c.guard as NetGuard)
-    : chrome.then(() => openGuard(localPorts))
+    : chrome.then(() => openGuard(async () => (atHome(room) ? await localPorts() : [])))
   const context = Promise.all([chrome, guard]).then(([c, g]) => c.newContext(g))
   context.catch(() => undefined)
   const room: Room = {
     owner,
     access,
+    local,
     busy: 0,
     context,
     guard,
@@ -988,6 +1008,11 @@ async function portrait(tab: Tab) {
   }
 }
 
+const isLocal = (url: string): boolean => {
+  const at = URL.parse(url)
+  return at !== null && LOOPBACK.test(at.hostname.replace(/^\[|\]$/g, ''))
+}
+
 function normalizeUrl(raw: unknown): string {
   const text = typeof raw === 'string' ? raw.trim() : ''
   if (!text) throw new Error('Informe o endereço em "url".')
@@ -1094,7 +1119,7 @@ export async function openTab(owner: string, rawUrl: unknown, options: OpenOptio
   }
   const login = access ? await approve(access, url, signal) : null
 
-  const room = enter(owner, access, localPorts)
+  const room = enter(owner, access, !access && isLocal(url), localPorts)
   room.busy++
   let tab: Tab | null = null
   try {
@@ -1107,6 +1132,7 @@ export async function openTab(owner: string, rawUrl: unknown, options: OpenOptio
       page,
       frameId: '',
       lastUsed: Date.now(),
+      opening: url,
       site: hostOf(url),
       popups: [],
       stopped: login ? [{ url, why: 'login' }] : [],
@@ -1132,6 +1158,7 @@ export async function openTab(owner: string, rawUrl: unknown, options: OpenOptio
       created.lastUsed = Date.now()
       url = next.url
     }
+    created.opening = undefined
     return await portrait(created)
   } catch (err) {
     if (tab) closeTabsWhere((t) => t === tab, 'deu erro ao abrir')
@@ -1179,6 +1206,12 @@ async function mustExist(tab: Tab, ref: string): Promise<void> {
   }
 }
 
+/** O que o elemento é e diz: se mudou com o cartão aberto, o sim do dono foi para outra coisa. */
+const faceOf = (snap: Snapshot, ref: string): string => {
+  const it = snap.elements.find((e) => e.ref === ref)
+  return JSON.stringify([it?.tipo, it?.nome, it?.endereco])
+}
+
 /** O nome do elemento, para o dono saber no cartão o que vai ser feito. */
 const nameOf = (snap: Snapshot, ref: string): string =>
   String(snap.elements.find((e) => e.ref === ref)?.nome || ref)
@@ -1209,6 +1242,9 @@ async function act(
       throw new Error('A página mudou de endereço enquanto o dono respondia. Use web_read e tente de novo.')
     }
     await mustExist(tab, String(ref))
+    if (faceOf(after.snap, String(ref)) !== faceOf(before.snap, String(ref))) {
+      throw new Error('O elemento mudou enquanto o dono respondia, e nada foi feito. Use web_read e tente de novo.')
+    }
   }
   await run(tab)
   await settle(tab.page)

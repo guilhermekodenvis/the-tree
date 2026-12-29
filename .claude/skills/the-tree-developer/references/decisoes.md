@@ -961,7 +961,9 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
 - O que se confere é **o que está rodando** (`engine.sitesFor`): a automação gravada, os passos copiados
   para a execução e o texto da skill que o agente recebeu. Uma execução antiga, ou com passos que já
   foram desfeitos, não usa as contas. Orientação escrita por agente que o dono não leu num cartão (a do
-  CEO vai direto) também tira as contas daquela execução. Automação marcada antes disto começa suspensa.
+  CEO vai direto) também tira as contas daquela execução, e o mesmo vale para o card que a disparou, se o
+  título ou a descrição de agora não forem do dono (`foreignCard`; card antigo, sem autor guardado, não
+  se sabe, então não vale). Automação marcada antes disto começa suspensa.
 - **O que não foi aprovado não carrega**: `Fetch.enable` no Chrome inteiro, em documentos. Pega
   clique, redirecionamento, pop-up e quadro interno antes de o pedido sair. Um quadro interno (iframe)
   de endereço não aprovado também não abre, e a resposta diz qual. No `web_open`, um redirecionamento
@@ -976,6 +978,9 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   conecta naquele mesmo IP (conferir antes e deixar o Chrome resolver de novo abriria a troca de IP).
   WebRTC e QUIC ficam fechados. Exceção: `localhost` na porta que o dono liberou no projeto (aba
   Configurações, em Ferramentas, `localPorts`; as portas do próprio app, nunca), só sem as contas. `file://`, nunca.
+- A porta liberada de `localhost` só abre **numa aba aberta naquele site** (`atHome` em `web.ts`): uma
+  página pública do mesmo agente fica noutra sala e não alcança o site em teste.
+- Se o elemento **mudou de nome, tipo ou endereço com o cartão aberto**, o sim não vale.
 - **Bloqueios**: downloads e todas as permissões (`grantPermissions([])` = negue tudo). Se um não
   ligar, o navegador não abre. Antes a lista era por nome, e três nomes tinham mudado no Chrome sem
   ninguém notar (câmera, microfone e área de transferência).

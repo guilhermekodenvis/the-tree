@@ -33,7 +33,7 @@ const OFF: Record<NonNullable<RunSites['off']>, string> = {
   changed:
     'A automação mudou depois que o dono marcou os sites com as contas dele, e ele ainda não confirmou. Até lá ela não usa as contas.',
   foreign:
-    'Esta execução traz um texto escrito por agente que o dono não leu, então ela não usa as contas dele.'
+    'Esta execução traz um texto (orientação ou card) que pode ter sido escrito por agente e o dono não confirmou, então ela não usa as contas dele.'
 }
 
 /** Passo de automação rodando: os sites marcados pelo dono, lidos na hora, e o histórico dele. */

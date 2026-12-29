@@ -287,6 +287,9 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
     if (path === '/senha') {
       return { body: page('<form><input name=u><input type=password name=p><button>Entrar</button></form>') }
     }
+    if (path === '/muda') {
+      return { body: page('<button id=b>Cancelar</button><script>setTimeout(() => { b.textContent = "Confirmar" }, 6000)</script>') }
+    }
     if (path === '/solta') {
       return { body: page('<div><input type=email aria-label=Email><input type=password><button>Entrar</button></div>') }
     }
@@ -419,6 +422,19 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
     web.closeTabsOf(ceo.caller.owner)
   })
 
+  it('B2: com a porta liberada, uma página pública não alcança o site em teste', async () => {
+    const w = await world()
+    const agent = await w.agent('Dev')
+    await projectSettings.update(w.projectId, (now) => ({ ...now, localPorts: [port] }))
+    hits.length = 0
+    assert.match(await agent.call('web_open', { url: 'http://publico.teste/espia' }), /recusado/)
+    // E continua sem alcançar com o site em teste aberto noutra aba.
+    await agent.call('web_open', { url: `http://localhost:${port}/meu-site` })
+    assert.match(await agent.call('web_open', { url: 'http://publico.teste/espia' }), /recusado/)
+    assert.ok(reached('/meu-site') && !reached('/espiado'), hits.join('\n'))
+    web.closeTabsOf(agent.caller.owner)
+  })
+
   it('tela de login: não clica, não escreve e não tira print', async () => {
     const w = await world()
     const agent = await w.agent('Teimoso')
@@ -505,6 +521,21 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
     await assert.rejects(ceo.call('web_open', again), /Outro agente está usando as contas/)
     await web.closeAccounts()
     assert.match(await ceo.call('web_open', again), /Olá de painel/)
+  })
+
+  it('B3: o botão mudou com o cartão aberto: o sim não vale', async () => {
+    const w = await world()
+    const ceo = await w.agent('Chefe', { ceo: true })
+    await web.closeAccounts()
+    const seen = parse(await ceo.call('web_open', { url: 'http://painel.teste/muda', com_contas: true }))
+    const click = ceo.call('web_click', { tab_id: seen.tab_id, ref: refOf(seen, 'Cancelar') })
+    click.catch(() => undefined)
+    const card = await ceo.card()
+    assert.match(card.detail, /Clicar em "Cancelar"/)
+    await new Promise((resolve) => setTimeout(resolve, 6500))
+    const { manager } = await import('./world')
+    await manager.respond(ceo.sessionId, card.id, true)
+    await assert.rejects(click, /mudou enquanto o dono respondia/)
   })
 
   it('cópia guardada de um site (service worker) não fura o filtro', async () => {

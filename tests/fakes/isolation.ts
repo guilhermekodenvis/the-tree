@@ -2,10 +2,12 @@
 // ligam este, que só troca o nome pelo valor; os outros continuam com o de verdade (que falha).
 import * as real from '../../src/main/automations/isolation'
 
-export const cells = { fake: false }
+/** `opened`: quantas páginas de mentira já abriram. */
+export const cells = { fake: false, opened: 0 }
 
 export async function openCell(): Promise<real.Cell> {
   if (!cells.fake) return real.openCell()
+  cells.opened++
   return {
     evaluate: async (code, vars) =>
       new Function(...Object.keys(vars), `return (${code})`)(...Object.values(vars)) as unknown,

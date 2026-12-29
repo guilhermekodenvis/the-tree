@@ -304,8 +304,8 @@ export class AutomationEngine {
       seal.print === running.print &&
       [...used].every(([id, print]) => seal.skills.some((s) => s.id === id && s.print === print))
     if (!same) return { sites: [], off: 'changed' }
-    // Orientação que o dono não leu: um agente mandaria nas contas por ela.
-    if (run.guidance?.from.kind === 'agent' && !run.guidance.allowed) {
+    // Orientação ou card que o dono não escreveu: um agente mandaria nas contas por eles.
+    if (run.foreignCard || (run.guidance?.from.kind === 'agent' && !run.guidance.allowed)) {
       return { sites: [], off: 'foreign' }
     }
     return { sites: automation.webSites }
@@ -542,7 +542,12 @@ export class AutomationEngine {
         agora: new Date().toLocaleString('pt-BR'),
         execucao: { id: run.id, gatilho: run.trigger, automacao: run.automationName },
         // Como o card está agora (título e coluna podem ter mudado desde que entrou).
-        card: run.cardId ? await cardVar(run.projectId, run.cardId) : null
+        card: null
+      }
+      if (run.cardId) {
+        const { value, byOwner } = await cardVar(run.projectId, run.cardId)
+        run.vars.card = value
+        if (!byOwner) run.foreignCard = true
       }
     }
     // Existem sempre, vazias sem texto: um passo pode falar delas sem dar erro.
@@ -811,6 +816,8 @@ export class AutomationEngine {
           return
 
         case 'email': {
+          // Página nova: um trecho de antes não pode ter mexido no endereço nem no texto que saem.
+          this.closeCell(ctx)
           const to = (await this.render(ctx, step.to))
             .split(/[,;\n]/)
             .map((s) => s.trim())
@@ -1000,17 +1007,25 @@ const FORMAT_HINT: Record<string, string> = {
     '\n\nFormato da resposta: termine com um bloco ```json contendo só um objeto JSON. Esse bloco será lido por um programa.'
 }
 
-/** A variável `card` das execuções disparadas por um card; null se o card sumiu. */
-async function cardVar(projectId: string, cardId: string): Promise<Record<string, unknown> | null> {
+/**
+ * A variável `card` das execuções disparadas por um card; null se o card sumiu. `byOwner`: título e
+ * descrição, como estão, são do dono (card antigo, sem autor guardado, não se sabe: não conta).
+ */
+async function cardVar(
+  projectId: string,
+  cardId: string
+): Promise<{ value: Record<string, unknown> | null; byOwner: boolean }> {
   const board = await boards.get(projectId).catch(() => null)
   const card = board?.cards.find((c) => c.id === cardId)
-  if (!board || !card) return null
-  return {
+  if (!board || !card) return { value: null, byOwner: true }
+  const value = {
     id: card.id,
     titulo: card.title,
     descricao: card.description,
     coluna: board.columns.find((c) => c.id === card.columnId)?.name ?? ''
   }
+  const { title, description } = card.authors ?? {}
+  return { value, byOwner: title?.kind === 'user' && description?.kind === 'user' }
 }
 
 /** Lê a resposta do agente no tipo pedido (o último bloco ```json, se houver). */

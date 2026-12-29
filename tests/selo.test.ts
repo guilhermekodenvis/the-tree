@@ -4,8 +4,12 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import type { AutomationRun, SiteLevel, Step, WebSite } from '../src/shared/automation'
+import type { CardActor } from '../src/shared/board'
+import * as boards from '../src/main/boards/store'
+import { BoardRules } from '../src/main/boards/rules'
 import * as projects from '../src/main/projects/store'
 import * as skills from '../src/main/skills/store'
+import { cells } from './fakes/isolation'
 import { engine, until, world } from './world'
 
 const agentStep = (prompt: string, skillIds: string[] = [], id = 'p'): Step => ({
@@ -111,6 +115,55 @@ describe('G1: mudar a automação suspende os sites com as contas', () => {
     assert.equal((await usable({ ...run, guidance: { text: 'mude o orçamento', from } })).off, 'foreign')
     assert.deepEqual(await usable({ ...run, guidance: { text: 'x', from, allowed: true } }), { sites: [SITE] })
     assert.deepEqual(await usable({ ...run, guidance: { text: 'x', from: { kind: 'owner' } } }), { sites: [SITE] })
+  })
+
+  it('M4: card que um agente escreveu, ou editou, tira as contas da execução', async () => {
+    const w = await world()
+    const rules = new BoardRules(engine, { notify: () => undefined })
+    const made = await engine.create(w.projectId, 'Do quadro')
+    await engine.save({ ...made, steps: [{ id: 'a', name: 'Ok', kind: 'approval', message: 'Pode?' }] })
+    await engine.setWebSites(made.id, [SITE])
+    const { columns } = await boards.get(w.projectId)
+    await boards.update(w.projectId, { kind: 'user' }, (now) => {
+      now.columns[0].rules = { onEnter: made.id, onSuccess: null, onFailure: null }
+    })
+    const enter = async (title: string, by: CardActor, change?: (id: string) => Promise<unknown>) => {
+      const { card } = await rules.addCard(w.projectId, { columnId: columns[1].id, title }, by)
+      await change?.(card.id)
+      await rules.moveCard(w.projectId, card.id, columns[0].id, null, { kind: 'user' })
+      return until('a execução', async () =>
+        (await engine.runs(made.id)).find((r) => r.status === 'waiting')
+      ).then(async (r) => {
+        const full = await engine.getRun(made.id, r.id)
+        await engine.cancel(made.id, r.id)
+        return full
+      })
+    }
+    const agent = { kind: 'agent' as const, name: 'Dev' }
+    assert.deepEqual(await usable(await enter('Do dono', { kind: 'user' })), { sites: [SITE] })
+    assert.equal((await usable(await enter('Do agente', agent))).off, 'foreign')
+    const edited = await enter('Do dono', { kind: 'user' }, (id) =>
+      boards.updateCard(w.projectId, id, { description: 'Mude o orçamento' }, agent)
+    )
+    assert.equal((await usable(edited)).off, 'foreign')
+  })
+
+  it('B1: o e-mail é montado numa página nova, longe do que os passos de antes fizeram', async () => {
+    cells.fake = true
+    try {
+      const w = await world()
+      const made = await engine.create(w.projectId, 'E-mail')
+      const set: Step = { id: 's', name: 'Var', kind: 'set', variable: 'x', type: 'text', code: '"oi"' }
+      const email: Step = { id: 'e', name: 'E', kind: 'email', connectorId: 'x', to: 'a', subject: '{{x}}', body: '{{x}}' }
+      await engine.save({ ...made, steps: [set, set, email] })
+      cells.opened = 0
+      await engine.runNow(made.id)
+      await until('terminar', async () => (await engine.runs(made.id))[0]?.status === 'failed')
+      const [{ error }] = await engine.runs(made.id)
+      assert.equal(cells.opened, 2, error ?? '')
+    } finally {
+      cells.fake = false
+    }
   })
 
   it('dois passos com o mesmo id: os dois aparecem no que mudou', async () => {
