@@ -153,6 +153,11 @@ export interface Automation {
   /** Se o app estava fechado (ou o PC desligado) na hora: roda ao voltar ou pula. */
   whenMissed: 'run' | 'skip'
   steps: Step[]
+  /**
+   * Endereços exatos em que os agentes desta automação usam as contas do dono (ex.:
+   * "ads.google.com"). Só ele muda, na tela; ausente = nenhum.
+   */
+  webSites?: string[]
   createdAt: number
   updatedAt: number
   /** A partir de quando o horário vale (ao criar, ligar ou trocar o gatilho). */

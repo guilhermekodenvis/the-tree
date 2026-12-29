@@ -1,42 +1,59 @@
-// "Navegador com login": o Chrome do Windows com um perfil só do The Tree, onde o dono
-// entra nas contas dele (Search Console, Google Ads...) e os agentes usam essas contas
-// já logadas.
+// O navegador dos agentes (regra S18): o Chrome do Windows, sem janela, de dois jeitos.
+//
+// - Sem as contas (o padrão): um Chrome à parte, com uma pasta temporária e um contexto
+//   por conversa, como uma janela anônima. Some tudo quando a última aba fecha.
+// - Com as contas: o perfil do The Tree, onde o dono entrou nas contas dele (Search
+//   Console, Google Ads...). Quem decide se pode é web-access.ts (cartões do dono); aqui se
+//   garante que só abre o que ele aprovou.
 //
 // Por que o Chrome de verdade e não o navegador do Electron: o Google recusa login em
-// navegador embutido ("Este navegador ou app pode não ser seguro"). No teste de
-// viabilidade (30/11/2026) o login com verificação em duas etapas passou no Chrome e
-// falhou no Electron; e a sessão continuou valendo ao fechar e reabrir.
+// navegador embutido ("Este navegador ou app pode não ser seguro").
 //
 // Regras que não mudam:
-// - A senha nunca passa pela IA: quem entra nas contas é o dono, na janela do Chrome.
-//   Os agentes não digitam em campos de senha, o retrato da página nunca traz o valor
-//   deles, e numa tela de login a resposta é "precisa_login" (com aviso do Windows).
+// - A senha nunca passa pela IA: quem entra nas contas é o dono, numa janela comum do Chrome,
+//   que o app abre e não controla. Com controle ligado, o Chrome se declara automatizado
+//   (navigator.webdriver) e o Google recusa o login. O controle só liga depois, sem janela.
+// - Tela de login: com as contas, nem carrega. Em nenhum dos dois jeitos o agente clica,
+//   escreve ou tira print nela (watch(), chamada por todas as ferramentas).
 // - O perfil fica em <dados do app>/browser-profile, nunca no Chrome normal do dono.
-// - O Chrome é controlado pelo protocolo de depuração, com porta escolhida pelo
-//   sistema e só em 127.0.0.1 (o padrão do Chrome).
-// - Para os agentes o Chrome roda sem janela (headless). Um perfil só pode estar
-//   aberto num Chrome por vez: com a janela do dono aberta, as abas dos agentes
-//   abrem nela.
-// - Downloads, pop-ups, diálogos e permissões (câmera, localização...) bloqueados.
+// - O controle é por canal interno do processo (--remote-debugging-pipe), sem porta: uma porta
+//   entregaria as contas a qualquer programa do computador.
+// - Toda a rede passa por net-guard.ts: endereço deste computador ou da rede interna, não.
+// - Downloads, pop-ups, diálogos e permissões (câmera, localização...) bloqueados. Se um
+//   bloqueio não ligar, o navegador não abre.
 import { app } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Browser, BrowserContext, Page } from 'playwright-core'
+import type { BrowserContext, CDPSession, Page } from 'playwright-core'
 import type { WebBrowserInfo } from '../../shared/types'
+import { openGuard, type NetGuard } from './net-guard'
 
 /** Abas por conversa (ou passo de automação) ao mesmo tempo. */
 export const MAX_TABS = 3
-/** Aba sem uso por este tempo fecha sozinha. */
+/** Aba sem uso por este tempo fecha sozinha (e, com as contas, dá a vez a outro agente). */
 const TAB_IDLE_MS = 10 * 60_000
-/** Chrome sem janela e sem abas dos agentes fecha depois deste tempo (libera memória). */
+/** Chrome sem abas dos agentes fecha depois deste tempo (libera memória). */
 const BROWSER_IDLE_MS = 2 * 60_000
 const LOAD_TIMEOUT_MS = 45_000
 const ACTION_TIMEOUT_MS = 15_000
 const MAX_TEXT = 8_000
 const MAX_ELEMENTS = 150
+/** Quantos endereços novos um só web_open pode ir pedindo ao dono, por redirecionamento. */
+const MAX_HOPS = 4
 const WINDOW = { width: 1366, height: 900 }
+
+/** 'read' = abrir, ler, rolar e tirar print; 'act' = clicar, escrever e escolher. */
+export type Level = 'read' | 'act'
+
+/** Quem decide o uso das contas (web-access.ts). Endereço exato: "ads.google.com". */
+export interface Access {
+  /** Este agente pode carregar e ver este endereço agora? */
+  mayRead(host: string): Promise<boolean>
+  /** Garante a autorização, pedindo ao dono se faltar; erro se ele negar. */
+  require(host: string, level: Level, what: string, signal: AbortSignal): Promise<void>
+}
 
 // ---------------------------------------------------------------------------
 // Preferências (web-browser.json): sites permitidos e as contas vistas por último.
@@ -102,6 +119,13 @@ export function cleanSite(raw: string): string | null {
   }
 }
 
+/** "https://Ads.Google.com/x" vira "ads.google.com", o endereço exato; inválido vira null. */
+export function cleanHost(raw: string): string | null {
+  const text = raw.trim().toLowerCase()
+  const host = exactHost(/^https?:\/\//.test(text) ? text : `https://${text}`)
+  return /^[a-z0-9.-]+\.[a-z0-9-]{2,}(:\d+)?$/.test(host) ? host : null
+}
+
 export async function setAllowedSites(sites: string[]): Promise<void> {
   const clean = [...new Set(sites.map(cleanSite).filter((s): s is string => !!s))].slice(0, 50)
   await update((current) => ({ ...current, allowedSites: clean }))
@@ -134,22 +158,16 @@ function browserPath(): { path: string; name: string } | null {
   return null
 }
 
-interface Instance {
-  mode: 'visible' | 'hidden'
-  /** null = Chrome que já estava aberto com o perfil (o app reiniciou ou caiu antes). */
-  proc: ChildProcess | null
-  browser: Browser
-  context: BrowserContext
-  closing: boolean
-}
+export const NO_BROWSER =
+  'O navegador usa o Google Chrome, que não foi encontrado neste computador. Instale o Chrome e tente de novo.'
+const WINDOW_OPEN =
+  'O dono está com a janela das contas aberta. As contas só ficam disponíveis quando ele fechar essa janela. Sem as contas (sem com_contas), dá para navegar.'
 
-let instance: Instance | null = null
-let launching: Promise<Instance> | null = null
-let idleSince = Date.now()
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Avisos para a tela (janela abriu/fechou, contas mudaram) e para o Windows. */
 interface Hooks {
-  changed(info: WebBrowserInfo): void
+  changed(): void
   notify(title: string, body: string): void
 }
 
@@ -159,205 +177,253 @@ export function setHooks(next: Hooks): void {
   hooks = next
 }
 
-async function changed(): Promise<void> {
-  hooks.changed(await info())
-}
+const changed = (): void => hooks.changed()
 
-export async function info(): Promise<WebBrowserInfo> {
+/** A situação do Chrome (o que está ligado no app fica em state.ts). */
+export async function info(): Promise<Omit<WebBrowserInfo, 'modes'>> {
   const saved = await load()
+  if (ownerWindowOpen()) watchWindow()
   return {
     browser: browserPath()?.name ?? null,
-    running: instance && !instance.closing ? instance.mode : null,
+    running: ownerWindowOpen() ? 'visible' : withAccounts.chrome || without.chrome ? 'hidden' : null,
     accounts: saved.accounts,
     allowedSites: saved.allowedSites
   }
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+// ---------------------------------------------------------------------------
+// Os dois Chromes dos agentes, sem janela.
 
-/** Liga o app ao Chrome pela porta de depuração e aplica os bloqueios. */
-async function connect(
-  port: string,
-  mode: 'visible' | 'hidden',
-  proc: ChildProcess | null
-): Promise<Instance> {
-  const { chromium } = await import('playwright-core')
-  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15_000 })
-  const context = browser.contexts()[0]
-  try {
-    const cdp = await browser.newBrowserCDPSession()
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' })
-    for (const name of [
-      'geolocation',
-      'notifications',
-      'videoCapture',
-      'audioCapture',
-      'midi',
-      'clipboardReadWrite'
-    ]) {
-      await cdp
-        .send('Browser.setPermission', { permission: { name }, setting: 'denied' })
-        .catch(() => undefined)
-    }
-  } catch {
-    // Sem esses bloqueios o navegador ainda funciona; o Chrome pergunta antes de cada um.
-  }
+interface Chrome {
+  /** O contexto do perfil (com as contas); null = um contexto novo por conversa. */
+  context: BrowserContext | null
+  newContext(guard: NetGuard): Promise<BrowserContext>
+  guard: NetGuard | null
+  close(): Promise<void>
+}
 
-  const created: Instance = { mode, proc, browser, context, closing: false }
-  // "Desconectou" = o Chrome fechou (o dono fechou a janela, ou o processo saiu).
-  browser.once('disconnected', () => {
-    if (instance === created) instance = null
-    closeTabsWhere(() => true, 'o navegador fechou')
-    void changed()
-    // O dono fechou a janela em que entrou nas contas: confere em quais sites ficou logado.
-    if (mode === 'visible' && !created.closing) void refreshAccounts()
-  })
-  return created
+/** Um dos dois Chromes: aberto, abrindo ou fechado. */
+interface Slot {
+  chrome: Chrome | null
+  opening: Promise<Chrome> | null
+  closing: Promise<void> | null
+  idleSince: number
+}
+
+const slot = (): Slot => ({ chrome: null, opening: null, closing: null, idleSince: 0 })
+const withAccounts = slot()
+const without = slot()
+
+/** O que os dois têm em comum: sem porta, sem rede própria, sem extras do Chrome. */
+const agentArgs = (dir: string, proxy: string): string[] => [
+  `--user-data-dir=${dir}`,
+  '--remote-debugging-pipe',
+  '--headless=new',
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--disable-background-networking',
+  '--disable-component-update',
+  '--disable-sync',
+  '--disable-extensions',
+  '--disable-quic',
+  `--proxy-server=${proxy}`,
+  // Sem isto o Chrome falaria direto com localhost, sem passar pela trava.
+  '--proxy-bypass-list=<-loopback>',
+  '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+  '--force-webrtc-ip-handling-policy',
+  // O Chrome não resolve nome nenhum: quem resolve e confere é a trava.
+  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+  `--window-size=${WINDOW.width},${WINDOW.height}`,
+  'about:blank'
+]
+
+const contextOptions = { acceptDownloads: false, viewport: WINDOW } as const
+
+/** Nega tudo o que uma página pode pedir (câmera, microfone, área de transferência...). */
+async function lock(context: BrowserContext): Promise<void> {
+  // "Só estas permissões, negue as outras", com a lista vazia: não depende de saber o nome de
+  // cada uma. A lista por nome falhava calada quando o Chrome trocava um nome.
+  await context.grantPermissions([])
+}
+
+/** O número do processo, para encerrar à força um Chrome que não feche. */
+async function pidOf(cdp: CDPSession): Promise<number | null> {
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo')
+  return processInfo.find((p) => p.type === 'browser')?.id ?? null
 }
 
 /**
- * Chrome que ficou aberto com o perfil de uma vez anterior do app (o app reiniciou ou
- * caiu sem fechá-lo): em vez de falhar com "perfil em uso", o app volta a usá-lo.
+ * Fecha do jeito certo, para o Chrome gravar os cookies no disco (encerrar cedo pode derrubar
+ * uma conta do dono). Às vezes ele leva uns 10 segundos para sair; passou de 15, encerra.
  */
-async function adopt(): Promise<Instance | null> {
-  let port = ''
+async function closeOrKill(close: () => Promise<unknown>, pid: number | null): Promise<void> {
+  const closed = close().then(
+    () => true,
+    () => true
+  )
+  if (await Promise.race([closed, sleep(15_000).then(() => false)])) return
   try {
-    port = (await readFile(join(profileDir(), 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim()
+    if (pid) process.kill(pid)
   } catch {
-    return null
+    // Fechou nesse meio tempo.
   }
-  if (!/^\d+$/.test(port)) return null
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}/json/version`, {
-      signal: AbortSignal.timeout(1500)
-    })
-    // No modo sem janela atual, o "HeadlessChrome" aparece só no User-Agent.
-    const version = (await response.json()) as { Browser?: string; 'User-Agent'?: string }
-    const headless = /Headless/i.test(`${version.Browser ?? ''} ${version['User-Agent'] ?? ''}`)
-    return await connect(port, headless ? 'hidden' : 'visible', null)
-  } catch {
-    return null
-  }
+  await Promise.race([closed, sleep(2000)])
 }
 
-async function launch(mode: 'visible' | 'hidden'): Promise<Instance> {
+const locksFailed = (err: unknown): Error =>
+  new Error(
+    `O navegador não abriu porque os bloqueios de segurança dele não ligaram. Avise o dono. (${(err as Error).message?.split('\n')[0]})`
+  )
+
+async function openWithAccounts(): Promise<Chrome> {
   const found = browserPath()
-  if (!found) {
-    throw new Error(
-      'O navegador com login usa o Google Chrome, que não foi encontrado neste computador. Instale o Chrome e tente de novo.'
-    )
-  }
-  const adopted = await adopt()
-  if (adopted) {
-    // Com janela serve para tudo; sem janela não serve para o dono entrar nas contas.
-    if (adopted.mode === 'visible' || mode === 'hidden') return adopted
-    instance = adopted
-    await shutdown(adopted)
-  }
+  if (!found) throw new Error(NO_BROWSER)
+  if (profileBusy()) throw new Error(WINDOW_OPEN)
   const dir = profileDir()
   await mkdir(dir, { recursive: true })
-  // O Chrome escreve aqui a porta que o sistema escolheu; um arquivo velho enganaria.
-  const portFile = join(dir, 'DevToolsActivePort')
-  await unlink(portFile).catch(() => undefined)
-
-  const args = [
-    `--user-data-dir=${dir}`,
-    '--remote-debugging-port=0',
-    '--remote-debugging-address=127.0.0.1',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-networking',
-    `--window-size=${WINDOW.width},${WINDOW.height}`
-  ]
-  if (mode === 'hidden') args.push('--headless=new', 'about:blank')
-  else args.push('https://accounts.google.com/')
-
-  const proc = spawn(found.path, args, { stdio: 'ignore', windowsHide: mode === 'hidden' })
-  let exited = false
-  proc.once('exit', () => {
-    exited = true
-  })
-
-  let port: string | null = null
-  for (let i = 0; i < 100 && !port && !exited; i++) {
-    try {
-      port = (await readFile(portFile, 'utf8')).split('\n')[0].trim() || null
-    } catch {
-      await sleep(200)
+  // Um site pode ter deixado uma cópia guardada que abre sem passar pela rede (service
+  // worker), e aí o filtro de endereços não vê. Sem a cópia, tudo passa por ele.
+  await rm(join(dir, 'Default', 'Service Worker'), { recursive: true, force: true })
+  const guard = await openGuard(async () => [])
+  const { chromium } = await import('playwright-core')
+  let context: BrowserContext
+  try {
+    context = await chromium.launchPersistentContext(dir, {
+      executablePath: found.path,
+      ignoreDefaultArgs: true,
+      args: agentArgs(dir, guard.server),
+      timeout: 30_000,
+      ...contextOptions
+    })
+  } catch (err) {
+    guard.close()
+    if (profileBusy()) throw new Error(WINDOW_OPEN)
+    throw new Error(`O Chrome não respondeu ao abrir. Tente de novo em instantes. (${(err as Error).message.split('\n')[0]})`)
+  }
+  let pid: number | null = null
+  try {
+    await lock(context)
+    const browser = context.browser()
+    if (!browser) throw new Error('Sem ligação com o Chrome.')
+    const cdp = await browser.newBrowserCDPSession()
+    pid = await pidOf(cdp)
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' })
+    // No Chrome inteiro, e não por aba: pega redirecionamento, pop-up e quadro interno antes
+    // de o pedido sair.
+    cdp.on('Fetch.requestPaused', (event) => void filter(cdp, event))
+    await cdp.send('Fetch.enable', {
+      patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }]
+    })
+  } catch (err) {
+    await context.close().catch(() => undefined)
+    guard.close()
+    throw locksFailed(err)
+  }
+  return {
+    context,
+    newContext: async () => context,
+    guard,
+    async close() {
+      await Promise.race([saveAccounts(context).catch(() => undefined), sleep(3000)])
+      await closeOrKill(() => context.close(), pid)
+      guard.close()
+      // Dá tempo de o processo soltar o perfil: a próxima abertura (ou a janela do dono) o usa.
+      for (let tries = 0; tries < 20 && profileBusy(); tries++) await sleep(150)
     }
   }
-  if (!port) {
-    proc.kill()
-    // O Chrome sai logo quando outro Chrome já está com este perfil aberto.
-    throw new Error(
-      exited
-        ? 'O navegador com login já está aberto em outra janela. Feche essa janela e tente de novo.'
-        : 'O Chrome não respondeu ao abrir. Tente de novo em instantes.'
-    )
-  }
-  try {
-    return await connect(port, mode, proc)
-  } catch (err) {
-    proc.kill()
-    throw err
+}
+
+const tempDir = (): string => join(app.getPath('userData'), 'browser-temp')
+
+async function openWithout(): Promise<Chrome> {
+  const found = browserPath()
+  if (!found) throw new Error(NO_BROWSER)
+  // Sobra de uma vez em que o app caiu com o navegador aberto.
+  await rm(tempDir(), { recursive: true, force: true }).catch(() => undefined)
+  const dir = join(tempDir(), String(Date.now()))
+  await mkdir(dir, { recursive: true })
+  const { chromium } = await import('playwright-core')
+  // Porta 9: ninguém responde. Cada contexto tem o intermediário dele; fora deles, sem rede.
+  const browser = await chromium
+    .launch({
+      executablePath: found.path,
+      ignoreDefaultArgs: true,
+      args: agentArgs(dir, 'http://127.0.0.1:9'),
+      timeout: 30_000
+    })
+    .catch((err: Error) => {
+      throw new Error(`O Chrome não respondeu ao abrir. Tente de novo em instantes. (${err.message.split('\n')[0]})`)
+    })
+  const pid = await browser
+    .newBrowserCDPSession()
+    .then(pidOf)
+    .catch(() => null)
+  browser.once('disconnected', () => {
+    void rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => undefined)
+  })
+  return {
+    context: null,
+    guard: null,
+    async newContext(guard) {
+      const context = await browser.newContext({
+        ...contextOptions,
+        proxy: { server: guard.server, bypass: '<-loopback>' }
+      })
+      try {
+        await lock(context)
+      } catch (err) {
+        await context.close().catch(() => undefined)
+        throw locksFailed(err)
+      }
+      return context
+    },
+    close: () => closeOrKill(() => browser.close(), pid)
   }
 }
 
-/** O Chrome para os agentes: o que estiver aberto, ou um novo sem janela. */
-async function ensure(): Promise<Instance> {
-  if (instance && !instance.closing) return instance
-  if (launching) return launching
-  launching = launch('hidden')
-    .then((created) => {
-      instance = created
-      idleSince = Date.now()
+/** O Chrome pedido, aberto agora se preciso. Dois pedidos juntos abrem um só. */
+async function ensure(which: Slot): Promise<Chrome> {
+  if (which.closing) await which.closing
+  if (which.chrome) return which.chrome
+  which.opening ??= (which === withAccounts ? openWithAccounts() : openWithout())
+    .then((chrome) => {
+      which.chrome = chrome
+      which.idleSince = Date.now()
       startIdleTimer()
-      void changed()
-      return created
+      changed()
+      return chrome
     })
     .finally(() => {
-      launching = null
+      which.opening = null
     })
-  return launching
+  return which.opening
 }
 
-/**
- * Fecha o Chrome do jeito certo (Browser.close), para ele gravar os cookies no disco;
- * se não fechar em 5 segundos, encerra o processo.
- */
-async function shutdown(target: Instance | null = instance): Promise<void> {
-  if (!target || target.closing) return
-  target.closing = true
-  closeTabsWhere(() => true, 'o navegador fechou')
-  // Fechou de vez quando a ligação cai (vale também para o Chrome reaproveitado, sem processo).
-  const gone = new Promise<void>((resolve) => {
-    if (!target.browser.isConnected()) resolve()
-    else target.browser.once('disconnected', () => resolve())
+/** Fecha as abas e o Chrome. Quem chegar no meio espera terminar. */
+async function shutdown(which: Slot): Promise<void> {
+  if (which.opening) await which.opening.catch(() => undefined)
+  if (which.closing) return which.closing
+  const { chrome } = which
+  if (!chrome) return
+  which.chrome = null
+  which.closing = (async () => {
+    closeTabsWhere((tab) => (tab.access !== null) === (which === withAccounts), 'o navegador fechou')
+    await chrome.close()
+  })().finally(() => {
+    which.closing = null
+    changed()
   })
-  try {
-    if (target.mode === 'hidden') await saveAccounts(target.context)
-    const cdp = await target.browser.newBrowserCDPSession()
-    await cdp.send('Browser.close')
-  } catch {
-    // Já fechado, ou sem resposta: o kill abaixo resolve.
-  }
-  await Promise.race([gone, sleep(5000)])
-  if (target.proc && target.proc.exitCode === null) target.proc.kill()
-  await Promise.race([gone, sleep(2000)])
-  // Dá tempo de o processo sair e soltar o perfil.
-  if (target.proc && target.proc.exitCode === null) {
-    await new Promise<void>((resolve) => {
-      target.proc?.once('exit', () => resolve())
-      setTimeout(resolve, 3000)
-    })
-  }
-  if (instance === target) instance = null
-  void changed()
+  return which.closing
 }
 
-/** Ao sair do app: fecha o Chrome (as abas dos agentes e a janela do dono). */
-export function shutdownAll(): Promise<void> {
-  return shutdown()
+/** O dono desligou o uso das contas: fecha as abas que as usam e o Chrome delas. */
+export function closeAccounts(): Promise<void> {
+  return shutdown(withAccounts)
+}
+
+/** Ao sair do app (ou desligar o conector): fecha os dois e a janela do dono. */
+export async function shutdownAll(): Promise<void> {
+  await Promise.all([shutdown(withAccounts), shutdown(without), closeWindow()])
 }
 
 /** Cookies que só existem com uma conta Google logada. */
@@ -392,98 +458,217 @@ async function saveAccounts(context: BrowserContext): Promise<void> {
   await update((current) => ({ ...current, accounts }))
 }
 
-/** Abre o perfil sem janela só para ver as contas, se ninguém estiver usando. */
+// ---------------------------------------------------------------------------
+// A janela do dono, para ele entrar nas contas: o Chrome comum, com o perfil do The Tree e
+// sem controle nenhum. O app só sabe se ela está aberta.
+
+let ownerWindow: ChildProcess | null = null
+let windowTimer: NodeJS.Timeout | null = null
+
+/** O Chrome mantém este arquivo enquanto usa o perfil; o Windows o apaga até se ele cair. */
+const profileBusy = (): boolean => existsSync(join(profileDir(), 'lockfile'))
+
+const ownerWindowOpen = (): boolean =>
+  profileBusy() && !withAccounts.chrome && !withAccounts.opening && !withAccounts.closing
+
+/** Espera a janela fechar e confere em quais sites o dono ficou logado. */
+function watchWindow(): void {
+  if (windowTimer) return
+  windowTimer = setInterval(() => {
+    if (ownerWindowOpen()) return
+    if (windowTimer) clearInterval(windowTimer)
+    windowTimer = null
+    ownerWindow = null
+    changed()
+    void refreshAccounts()
+  }, 1500)
+  windowTimer.unref()
+}
+
+/** Abre o perfil sem janela só para ver as contas. */
 async function refreshAccounts(): Promise<void> {
-  // O Chrome demora um pouco para soltar o perfil depois de fechar a janela.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await sleep(1500)
-    if (instance || launching) return
-    try {
-      const created = await launch('hidden')
-      instance = created
-      await shutdown(created)
-      return
-    } catch {
-      // Tenta de novo logo depois.
+  try {
+    if (withAccounts.chrome?.context) await saveAccounts(withAccounts.chrome.context)
+    else {
+      await ensure(withAccounts)
+      if (!accountsRoom()) await shutdown(withAccounts)
     }
+  } catch {
+    // O dono abriu a janela de novo: confere quando ela fechar.
   }
+  changed()
 }
 
 /** Abre a janela do Chrome para o dono entrar nas contas. */
 export async function openLogin(): Promise<void> {
-  if (instance?.mode === 'visible' && !instance.closing) {
-    const page = instance.context.pages()[0] ?? (await instance.context.newPage())
-    await page.bringToFront().catch(() => undefined)
-    return
-  }
-  if (launching) await launching.catch(() => undefined)
-  // Sem janela, com os agentes: fecha (as abas deles fecham) e abre de novo com janela.
-  await shutdown()
-  const created = await launch('visible')
-  instance = created
-  void changed()
+  const found = browserPath()
+  if (!found) throw new Error(NO_BROWSER)
+  await shutdown(withAccounts)
+  await mkdir(profileDir(), { recursive: true })
+  // Com a janela já aberta, o Chrome abre uma aba nela e a traz para a frente.
+  const again = ownerWindowOpen()
+  const proc = spawn(
+    found.path,
+    [
+      `--user-data-dir=${profileDir()}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      // Sem isto o Chrome pode continuar sem janela depois de fechado, segurando o perfil.
+      '--disable-background-mode',
+      'https://accounts.google.com/'
+    ],
+    { stdio: 'ignore' }
+  )
+  proc.on('error', () => undefined)
+  if (!again) ownerWindow = proc
+  for (let tries = 0; tries < 50 && !profileBusy(); tries++) await sleep(200)
+  if (!profileBusy()) throw new Error('O Chrome não abriu. Tente de novo em instantes.')
+  watchWindow()
+  changed()
+}
+
+/** Fecha a janela do dono como o X faria, para as contas ficarem salvas. */
+async function closeWindow(): Promise<void> {
+  const proc = ownerWindow
+  if (!proc?.pid || proc.exitCode !== null) return
+  spawn('taskkill', ['/pid', String(proc.pid)], { stdio: 'ignore', windowsHide: true }).on(
+    'error',
+    () => undefined
+  )
+  for (let tries = 0; tries < 25 && proc.exitCode === null; tries++) await sleep(200)
+  if (proc.exitCode === null) proc.kill()
 }
 
 /** Sai de todas as contas: fecha o Chrome e apaga o perfil inteiro. */
 export async function signOutAll(): Promise<void> {
-  if (launching) await launching.catch(() => undefined)
-  await shutdown()
-  // Logo depois de fechar, o Chrome às vezes ainda segura algum arquivo do perfil.
-  let lastError: unknown = null
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      await rm(profileDir(), { recursive: true, force: true })
-      lastError = null
-      break
-    } catch (err) {
-      lastError = err
-      await sleep(1000)
-    }
-  }
-  if (lastError) {
+  await Promise.all([shutdown(withAccounts), closeWindow()])
+  try {
+    // Logo depois de fechar, o Chrome às vezes ainda segura algum arquivo do perfil.
+    await rm(profileDir(), { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
+  } catch {
     throw new Error(
       'Não foi possível apagar as contas: o Chrome do The Tree ainda está aberto. Feche a janela dele e tente de novo.'
     )
   }
   await update((current) => ({ ...current, accounts: [] }))
-  void changed()
+  changed()
 }
 
 // ---------------------------------------------------------------------------
 // Abas dos agentes.
 
+/** Um endereço que o filtro não deixou carregar na aba. */
+interface Stopped {
+  url: string
+  /** 'login' = tela de login; 'site' = fora dos sites permitidos; 'ask' = falta o dono aprovar. */
+  why: 'login' | 'site' | 'ask'
+}
+
 interface Tab {
   id: string
   /** Conversa (ou passo de automação) que abriu a aba: só ela pode usar. */
   owner: string
+  /** Com as contas: quem decide o que pode. null = sem as contas. */
+  access: Access | null
+  room: Room
   page: Page
+  /** O quadro principal, para o filtro saber de qual aba é cada navegação. */
+  frameId: string
   lastUsed: number
   /** Último site que não era tela de login (para dizer onde o dono precisa entrar). */
   site: string
-  /** Pop-ups bloqueados desde a última resposta. */
+  /** Pop-ups fechados desde a última resposta. */
   popups: string[]
-  /** Navegações recusadas por estarem fora dos sites permitidos. */
-  blocked: string[]
+  /** Navegações da aba que não carregaram. */
+  stopped: Stopped[]
+  /** Quadros internos e pop-ups que não carregaram. */
+  inner: string[]
+  /** Pedidos da página que a trava de rede recusou. */
+  refused: string[]
+}
+
+/** Onde as abas de uma conversa vivem: o contexto dela, ou a vez dela nas contas. */
+interface Room {
+  owner: string
+  access: Access | null
+  /** Abas sendo abertas agora: a sala não some no meio. */
+  busy: number
+  context: Promise<BrowserContext>
+  guard: Promise<NetGuard>
+  dispose(): void
 }
 
 const tabs = new Map<string, Tab>()
+const rooms = new Set<Room>()
 let tabCounter = 0
 let idleTimer: NodeJS.Timeout | null = null
+
+const accountsRoom = (): Room | undefined => [...rooms].find((room) => room.access)
+
+/** Nas contas só cabe um agente por vez. */
+function refuseIfTaken(owner: string): void {
+  const taken = accountsRoom()
+  if (taken && taken.owner !== owner) {
+    throw new Error(
+      'Outro agente está usando as contas do dono agora, e só um pode por vez. Espere alguns minutos e tente de novo (parado por 10 minutos, ele perde a vez).'
+    )
+  }
+}
+
+/** A sala da conversa. */
+function enter(owner: string, access: Access | null, localPorts: () => Promise<number[]>): Room {
+  if (access) refuseIfTaken(owner)
+  const mine = [...rooms].find((r) => r.owner === owner && (r.access !== null) === (access !== null))
+  if (mine) return mine
+  const chrome = ensure(access ? withAccounts : without)
+  const guard = access
+    ? chrome.then((c) => c.guard as NetGuard)
+    : chrome.then(() => openGuard(localPorts))
+  const context = Promise.all([chrome, guard]).then(([c, g]) => c.newContext(g))
+  context.catch(() => undefined)
+  const room: Room = {
+    owner,
+    access,
+    busy: 0,
+    context,
+    guard,
+    dispose() {
+      // Sem as contas, some tudo o que a conversa deixou no navegador.
+      if (access) return
+      void context.then((c) => c.close()).catch(() => undefined)
+      void guard.then((g) => g.close()).catch(() => undefined)
+    }
+  }
+  rooms.add(room)
+  return room
+}
+
+/** Sala sem abas acabou: libera as contas ou apaga o contexto. */
+function sweep(): void {
+  for (const room of rooms) {
+    if (room.busy > 0 || [...tabs.values()].some((tab) => tab.room === room)) continue
+    rooms.delete(room)
+    ;(room.access ? withAccounts : without).idleSince = Date.now()
+    room.dispose()
+  }
+}
 
 function startIdleTimer(): void {
   if (idleTimer) return
   idleTimer = setInterval(() => {
     const now = Date.now()
     closeTabsWhere((tab) => now - tab.lastUsed > TAB_IDLE_MS, 'ficou 10 minutos parada')
-    if (tabs.size > 0) idleSince = now
-    if (instance?.mode === 'hidden' && tabs.size === 0 && now - idleSince > BROWSER_IDLE_MS) {
-      void shutdown()
+    for (const which of [withAccounts, without]) {
+      const used = [...rooms].some((r) => (r.access !== null) === (which === withAccounts))
+      if (used) which.idleSince = now
+      else if (which.chrome && now - which.idleSince > BROWSER_IDLE_MS) void shutdown(which)
     }
-    if (!instance && tabs.size === 0 && idleTimer) {
+    if (!withAccounts.chrome && !without.chrome && idleTimer) {
       clearInterval(idleTimer)
       idleTimer = null
     }
   }, 30_000)
+  idleTimer.unref()
 }
 
 /** Por que cada aba fechou, para a resposta ao agente que tentar usá-la depois. */
@@ -496,7 +681,7 @@ function closeTabsWhere(match: (tab: Tab) => boolean, reason: string): void {
     closedReason.set(tab.id, reason)
     void tab.page.close().catch(() => undefined)
   }
-  if (tabs.size === 0) idleSince = Date.now()
+  sweep()
 }
 
 /** A conversa (ou o passo da automação) terminou: as abas dela fecham. */
@@ -516,6 +701,11 @@ function tabOf(owner: string, id: unknown): Tab {
   }
   tab.lastUsed = Date.now()
   return tab
+}
+
+/** A aba usa as contas do dono? (Quem chama confere se o projeto ainda deixa.) */
+export function usesAccounts(owner: string, id: unknown): boolean {
+  return tabOf(owner, id).access !== null
 }
 
 /** Páginas de login conhecidas e caminhos típicos de "entrar". */
@@ -541,21 +731,76 @@ function hostOf(raw: string): string {
   }
 }
 
+/** Endereço exato, com a porta se não for a comum: "ads.google.com". Vazio = sem endereço. */
+export function exactHost(raw: string): string {
+  try {
+    const url = new URL(raw)
+    return (url.host || (url.origin === 'null' ? '' : new URL(url.origin).host)).toLowerCase()
+  } catch {
+    return ''
+  }
+}
+
+type PausedEvent = {
+  requestId: string
+  frameId: string
+  request: { url: string }
+}
+
+/** Pode carregar com as contas? null = pode. Um ponto só para clique, redirecionamento e pop-up. */
+async function whyNot(access: Access | undefined | null, url: string): Promise<Stopped['why'] | null> {
+  const host = exactHost(url)
+  if (!access || !host) return 'ask'
+  // Antes da lista do dono: um endereço "com cara de login" não é saída para fora dela.
+  if (isLoginUrl(url)) return 'login'
+  if (!siteAllowed(new URL(url).hostname, (await load()).allowedSites)) return 'site'
+  return (await access.mayRead(host)) ? null : 'ask'
+}
+
+/** Decide cada página que o Chrome das contas vai carregar, antes de o pedido sair. */
+async function filter(cdp: CDPSession, event: PausedEvent): Promise<void> {
+  const { requestId, frameId, request } = event
+  const why = await whyNot(accountsRoom()?.access, request.url).catch(() => 'ask' as const)
+  if (why === null) {
+    await cdp.send('Fetch.continueRequest', { requestId }).catch(() => undefined)
+    return
+  }
+  const mine = [...tabs.values()].filter((tab) => tab.access)
+  const tab = mine.find((t) => t.frameId === frameId)
+  if (tab) tab.stopped.push({ url: request.url, why })
+  else {
+    // Quadro interno ou pop-up: conta na aba usada por último.
+    const last = mine.sort((a, b) => b.lastUsed - a.lastUsed)[0]
+    if (last && last.inner.length < 10) last.inner.push(exactHost(request.url))
+  }
+  // 'Aborted' cancela a navegação e a página de antes continua na aba.
+  await cdp.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => undefined)
+}
+
 const loginNoticeAt = new Map<string, number>()
 
-/** Monta a resposta "precisa_login" e avisa o dono no Windows (no máximo 1 vez por minuto por site). */
+/** Resposta de quem caiu numa tela de login. Só o nome do site: nada da tela. */
 function needsLogin(tab: Tab, url: string) {
   const site = tab.site || hostOf(url)
-  const message = `precisa_login: peça ao dono para entrar em ${site} em Conectores → Navegador com login. Não tente entrar na conta.`
+  if (!tab.access) {
+    return {
+      tab_id: tab.id,
+      precisa_login: `precisa_login: ${site} pede uma conta, e esta aba está sem as contas do dono. Se o pedido dele precisa da conta, abra com web_open e com_contas: true. Não tente entrar.`
+    }
+  }
   const last = loginNoticeAt.get(site) ?? 0
+  // No máximo um aviso do Windows por minuto por site.
   if (Date.now() - last > 60_000) {
     loginNoticeAt.set(site, Date.now())
     hooks.notify(
       'Um agente precisa que você entre numa conta',
-      `Entre em ${site} no navegador com login: Conectores → Navegador com login → Abrir para entrar nas contas.`
+      `Entre em ${site} no navegador: Conectores → Navegador → Abrir para entrar nas contas.`
     )
   }
-  return { tab_id: tab.id, precisa_login: message, url, title: '' }
+  return {
+    tab_id: tab.id,
+    precisa_login: `precisa_login: peça ao dono para entrar em ${site} em Conectores → Navegador, e pare. Não tente entrar na conta.`
+  }
 }
 
 /**
@@ -656,28 +901,66 @@ async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(1200)
 }
 
-/** Retrato da aba para o agente (ou "precisa_login", se caiu numa tela de login). */
-async function portrait(tab: Tab) {
-  const { page } = tab
-  let snap: Snapshot
+async function snapshot(tab: Tab): Promise<Snapshot> {
   try {
-    snap = (await page.evaluate(SNAPSHOT)) as Snapshot
+    return (await tab.page.evaluate(SNAPSHOT)) as Snapshot
   } catch {
     // A página trocou no meio da leitura: espera e tenta de novo.
-    await settle(page)
-    snap = (await page.evaluate(SNAPSHOT)) as Snapshot
+    await settle(tab.page)
+    return (await tab.page.evaluate(SNAPSHOT)) as Snapshot
   }
-  if (isLoginUrl(snap.url) || snap.login_form) return needsLogin(tab, snap.url)
+}
+
+/**
+ * A conferência de todas as ferramentas, antes de agir e antes de responder: o endereço em
+ * que a aba está ainda pode, e não é tela de login. Devolve o retrato, ou a resposta pronta.
+ */
+async function watch(
+  tab: Tab
+): Promise<{ snap: Snapshot; stop?: undefined } | { stop: ReturnType<typeof needsLogin> }> {
+  const snap = await snapshot(tab)
+  const host = exactHost(snap.url)
+  if (tab.access && host && !(await tab.access.mayRead(host))) {
+    // O filtro já impede; é a segunda tranca, e vale para o que o dono desligou no meio.
+    await tab.page.goto('about:blank').catch(() => undefined)
+    throw new Error(`O endereço ${host} não está liberado para usar as contas do dono. A aba foi esvaziada.`)
+  }
+  if (isLoginUrl(snap.url) || snap.login_form) return { stop: needsLogin(tab, snap.url) }
+  return { snap }
+}
+
+const LOCAL_NETWORK =
+  'é um endereço deste computador ou da rede interna, e o navegador não vai lá. A exceção é localhost numa porta que o dono libera em Configurações do projeto → Navegador, e só sem as contas.'
+
+/** Retrato da aba para o agente (ou "precisa_login", se caiu numa tela de login). */
+async function portrait(tab: Tab) {
+  const stopped = tab.stopped.splice(0)
+  const login = stopped.find((s) => s.why === 'login')
+  if (login) return needsLogin(tab, login.url)
+  const seen = await watch(tab)
+  if (seen.stop) return seen.stop
+  const { snap } = seen
   tab.site = hostOf(snap.url) || tab.site
   const extras: Record<string, unknown> = {}
   if (tab.popups.length) extras.popups_bloqueados = tab.popups.splice(0)
-  if (tab.blocked.length) {
-    extras.fora_dos_sites_permitidos = tab.blocked.splice(0)
+  const toAsk = stopped.filter((s) => s.why === 'ask').map((s) => s.url)
+  const outside = stopped.filter((s) => s.why === 'site').map((s) => s.url)
+  if (toAsk.length) {
+    extras.nao_abriu = toAsk
     extras.aviso =
-      'Estes endereços estão fora dos sites permitidos e não abriram. Para liberar, o dono adiciona o site em Conectores → Navegador com login.'
+      'O dono ainda não aprovou estes endereços com as contas, e a página não saiu do lugar. Se precisar deles, use web_open com com_contas: true, que pede a ele.'
   }
+  if (outside.length) {
+    extras.fora_dos_sites_permitidos = outside
+    extras.aviso_sites =
+      'Estes endereços estão fora dos sites permitidos com as contas e não abriram. Para liberar, o dono adiciona o site em Conectores → Navegador.'
+  }
+  if (tab.inner.length) extras.quadros_que_nao_abriram = [...new Set(tab.inner.splice(0))]
+  const refused = [...new Set([...tab.refused.splice(0), ...(await tab.room.guard).takeRefused()])]
+  if (refused.length) extras.recusado = `${refused.join(', ')}: ${LOCAL_NETWORK}`
   return {
     tab_id: tab.id,
+    com_contas: tab.access !== null,
     title: snap.title,
     url: snap.url,
     text: snap.text.slice(0, MAX_TEXT),
@@ -698,124 +981,164 @@ function normalizeUrl(raw: unknown): string {
   return url.toString()
 }
 
-async function blockedMessage(url: string): Promise<string | null> {
-  const { allowedSites } = await load()
-  if (siteAllowed(new URL(url).hostname, allowedSites)) return null
-  return `O site ${hostOf(url)} não está entre os sites permitidos do navegador com login (${allowedSites.join(', ')}). Para liberar, o dono adiciona o site em Conectores → Navegador com login.`
-}
-
-/** Prepara uma aba nova: agente sem "Headless", bloqueios e sites permitidos. */
-async function preparePage(tab: Tab, mode: 'visible' | 'hidden'): Promise<void> {
+/** Prepara uma aba nova: agente sem "Headless" e bloqueios. */
+async function preparePage(tab: Tab): Promise<void> {
   const { page } = tab
   page.setDefaultTimeout(ACTION_TIMEOUT_MS)
-  if (mode === 'hidden') {
-    // Sem janela o Chrome se apresenta como "HeadlessChrome"; alguns sites bloqueiam.
-    try {
-      const cdp = await page.context().newCDPSession(page)
-      const ua = (await page.evaluate('navigator.userAgent')) as string
-      const brands = (await page.evaluate(
-        'navigator.userAgentData ? navigator.userAgentData.getHighEntropyValues(["fullVersionList","platformVersion"]) : null'
-      )) as {
-        brands?: { brand: string; version: string }[]
-        fullVersionList?: { brand: string; version: string }[]
-        platformVersion?: string
-      } | null
-      const fix = (list?: { brand: string; version: string }[]) =>
-        (list ?? []).map((b) => ({
-          ...b,
-          brand: b.brand.replace('HeadlessChrome', 'Google Chrome')
-        }))
-      await cdp.send('Emulation.setUserAgentOverride', {
-        userAgent: ua.replace('HeadlessChrome', 'Chrome'),
-        ...(brands
-          ? {
-              userAgentMetadata: {
-                brands: fix(brands.brands),
-                fullVersionList: fix(brands.fullVersionList),
-                platform: 'Windows',
-                platformVersion: brands.platformVersion ?? '',
-                architecture: 'x86',
-                model: '',
-                mobile: false,
-                bitness: '64'
-              }
+  const cdp = await page.context().newCDPSession(page)
+  tab.frameId = (await cdp.send('Page.getFrameTree')).frameTree.frame.id
+  // Cópia guardada de site (service worker) abre página sem passar pelo filtro: não usa.
+  await cdp.send('Network.enable')
+  await cdp.send('Network.setBypassServiceWorker', { bypass: true })
+  // Sem janela o Chrome se apresenta como "HeadlessChrome"; alguns sites bloqueiam.
+  try {
+    const ua = (await page.evaluate('navigator.userAgent')) as string
+    const brands = (await page.evaluate(
+      'navigator.userAgentData ? navigator.userAgentData.getHighEntropyValues(["fullVersionList","platformVersion"]) : null'
+    )) as {
+      brands?: { brand: string; version: string }[]
+      fullVersionList?: { brand: string; version: string }[]
+      platformVersion?: string
+    } | null
+    const fix = (list?: { brand: string; version: string }[]) =>
+      (list ?? []).map((b) => ({
+        ...b,
+        brand: b.brand.replace('HeadlessChrome', 'Google Chrome')
+      }))
+    await cdp.send('Emulation.setUserAgentOverride', {
+      userAgent: ua.replace('HeadlessChrome', 'Chrome'),
+      ...(brands
+        ? {
+            userAgentMetadata: {
+              brands: fix(brands.brands),
+              fullVersionList: fix(brands.fullVersionList),
+              platform: 'Windows',
+              platformVersion: brands.platformVersion ?? '',
+              architecture: 'x86',
+              model: '',
+              mobile: false,
+              bitness: '64'
             }
-          : {})
-      })
-    } catch {
-      // Sem o ajuste a aba ainda funciona.
-    }
+          }
+        : {})
+    })
+  } catch {
+    // Sem o ajuste a aba ainda funciona.
   }
   // Pop-ups: fecha e conta ao agente o endereço (ele pode abrir com web_open).
   page.on('popup', (popup) => {
-    tab.popups.push(popup.url())
+    if (popup.url().startsWith('http')) tab.popups.push(popup.url())
     void popup.close().catch(() => undefined)
   })
   // Alertas e confirmações travariam a página esperando um clique.
   page.on('dialog', (dialog) => void dialog.dismiss().catch(() => undefined))
-  const { allowedSites } = await load()
-  if (allowedSites.length > 0) {
-    await page.route('**/*', (route) => {
-      const request = route.request()
-      if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) {
-        return void route.continue().catch(() => undefined)
-      }
-      const url = request.url()
-      // Tela de login passa: assim o agente recebe "precisa_login" em vez de um erro.
-      if (siteAllowed(new URL(url).hostname, allowedSites) || isLoginUrl(url)) {
-        return void route.continue().catch(() => undefined)
-      }
-      tab.blocked.push(url)
-      return void route.abort('blockedbyclient').catch(() => undefined)
-    })
-  }
 }
 
-export async function openTab(owner: string, rawUrl: unknown) {
-  const url = normalizeUrl(rawUrl)
-  const refused = await blockedMessage(url)
-  if (refused) throw new Error(refused)
+export interface OpenOptions {
+  /** Com as contas do dono: quem decide. null = sem as contas. */
+  access: Access | null
+  /** Portas de localhost liberadas no projeto (só vale sem as contas). */
+  localPorts: () => Promise<number[]>
+  signal: AbortSignal
+}
+
+/** Confere (e pede ao dono) antes de abrir um endereço com as contas. */
+async function approve(access: Access, url: string, signal: AbortSignal): Promise<'login' | null> {
+  if (isLoginUrl(url)) return 'login'
+  const { allowedSites } = await load()
+  if (!siteAllowed(new URL(url).hostname, allowedSites)) {
+    throw new Error(
+      `O site ${hostOf(url)} não está entre os sites permitidos com as contas (${allowedSites.join(', ')}). Para liberar, o dono adiciona o site em Conectores → Navegador.`
+    )
+  }
+  await access.require(exactHost(url), 'read', `Abrir ${url}`, signal)
+  return null
+}
+
+export async function openTab(owner: string, rawUrl: unknown, options: OpenOptions) {
+  const { access, localPorts, signal } = options
+  let url = normalizeUrl(rawUrl)
   const mine = [...tabs.values()].filter((t) => t.owner === owner)
   if (mine.length >= MAX_TABS) {
     throw new Error(
       `Já há ${MAX_TABS} abas abertas nesta conversa (${mine.map((t) => t.id).join(', ')}). Feche uma com web_close ou use uma delas.`
     )
   }
-  const browser = await ensure()
-  const page = await browser.context.newPage()
-  const tab: Tab = {
-    id: `aba-${++tabCounter}`,
-    owner,
-    page,
-    lastUsed: Date.now(),
-    site: hostOf(url),
-    popups: [],
-    blocked: []
+  // Antes do cartão: não adianta o dono aprovar o que não vai abrir.
+  if (access) {
+    if (ownerWindowOpen()) throw new Error(WINDOW_OPEN)
+    refuseIfTaken(owner)
   }
-  tabs.set(tab.id, tab)
-  page.once('close', () => {
-    if (tabs.get(tab.id) === tab) {
-      tabs.delete(tab.id)
-      closedReason.set(tab.id, 'a aba foi fechada no navegador')
-    }
-  })
+  const login = access ? await approve(access, url, signal) : null
+
+  const room = enter(owner, access, localPorts)
+  room.busy++
+  let tab: Tab | null = null
   try {
-    await preparePage(tab, browser.mode)
-    try {
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: LOAD_TIMEOUT_MS })
-    } catch (err) {
-      const message = (err as Error).message ?? String(err)
-      if (tab.blocked.length === 0 && !/ERR_ABORTED|Timeout/i.test(message)) {
-        const code = message.match(/ERR_[A-Z_]+/)?.[0]
-        throw new Error(code ? `O site não abriu (${code}).` : `O site não abriu: ${message}`)
-      }
+    const page = await (await room.context).newPage()
+    const created: Tab = {
+      id: `aba-${++tabCounter}`,
+      owner,
+      access,
+      room,
+      page,
+      frameId: '',
+      lastUsed: Date.now(),
+      site: hostOf(url),
+      popups: [],
+      stopped: login ? [{ url, why: 'login' }] : [],
+      inner: [],
+      refused: []
     }
-    await settle(page)
-    return await portrait(tab)
+    tab = created
+    tabs.set(created.id, created)
+    page.once('close', () => {
+      if (tabs.get(created.id) !== created) return
+      tabs.delete(created.id)
+      closedReason.set(created.id, 'o navegador fechou a aba')
+      sweep()
+    })
+    await preparePage(created)
+    for (let hop = 0; !login && hop <= MAX_HOPS; hop++) {
+      await visit(created, url)
+      // O site mandou para outro endereço, que ainda não foi aprovado: pergunta e segue de lá.
+      const next = access && created.stopped.at(-1)
+      if (!access || !next || next.why !== 'ask' || hop === MAX_HOPS) break
+      created.stopped = []
+      await approve(access, next.url, signal)
+      created.lastUsed = Date.now()
+      url = next.url
+    }
+    return await portrait(created)
   } catch (err) {
-    closeTabsWhere((t) => t === tab, 'deu erro ao abrir')
+    if (tab) closeTabsWhere((t) => t === tab, 'deu erro ao abrir')
     throw err
+  } finally {
+    room.busy--
+    sweep()
   }
+}
+
+async function visit(tab: Tab, url: string): Promise<void> {
+  try {
+    await tab.page.goto(url, { waitUntil: 'domcontentloaded', timeout: LOAD_TIMEOUT_MS })
+  } catch (err) {
+    const message = (err as Error).message ?? String(err)
+    if (tab.stopped.length === 0 && !/ERR_ABORTED|Timeout/i.test(message)) {
+      const refused = (await tab.room.guard).takeRefused()
+      if (refused.length) throw new Error(`O site não abriu: ${refused.join(', ')} ${LOCAL_NETWORK}`)
+      const code = message.match(/ERR_[A-Z_]+/)?.[0]
+      throw new Error(code ? `O site não abriu (${code}).` : `O site não abriu: ${message}`)
+    }
+  }
+  await settle(tab.page)
+  const refused = (await tab.room.guard).takeRefused()
+  const here = new URL(tab.page.url().startsWith('http') ? tab.page.url() : url)
+  const port = here.port || (here.protocol === 'https:' ? '443' : '80')
+  if (refused.includes(`${here.hostname.replace(/^\[|\]$/g, '')}:${port}`)) {
+    throw new Error(`O site não abriu: ${here.host} ${LOCAL_NETWORK}`)
+  }
+  tab.refused.push(...refused)
 }
 
 function locate(tab: Tab, ref: unknown) {
@@ -833,12 +1156,46 @@ async function mustExist(tab: Tab, ref: string): Promise<void> {
   }
 }
 
-export async function click(owner: string, id: unknown, ref: unknown) {
+/** O nome do elemento, para o dono saber no cartão o que vai ser feito. */
+const nameOf = (snap: Snapshot, ref: string): string =>
+  String(snap.elements.find((e) => e.ref === ref)?.nome || ref)
+
+/**
+ * O caminho de tudo que mexe na página: confere a tela, pede ao dono se for com as contas e
+ * confere de novo, porque ele pode ter demorado e a página pode ser outra.
+ */
+async function act(
+  owner: string,
+  id: unknown,
+  ref: unknown,
+  what: (name: string) => string,
+  signal: AbortSignal,
+  run: (tab: Tab) => Promise<void>
+) {
   const tab = tabOf(owner, id)
+  const before = await watch(tab)
+  if (before.stop) return before.stop
   await mustExist(tab, String(ref))
-  await locate(tab, ref).click({ timeout: ACTION_TIMEOUT_MS })
+  if (tab.access) {
+    const host = exactHost(before.snap.url)
+    await tab.access.require(host, 'act', what(nameOf(before.snap, String(ref))), signal)
+    tabOf(owner, id)
+    const after = await watch(tab)
+    if (after.stop) return after.stop
+    if (exactHost(after.snap.url) !== host) {
+      throw new Error('A página mudou de endereço enquanto o dono respondia. Use web_read e tente de novo.')
+    }
+    await mustExist(tab, String(ref))
+  }
+  await run(tab)
   await settle(tab.page)
   return portrait(tab)
+}
+
+export function click(owner: string, id: unknown, ref: unknown, signal: AbortSignal) {
+  return act(owner, id, ref, (name) => `Clicar em "${name}"`, signal, (tab) =>
+    locate(tab, ref).click({ timeout: ACTION_TIMEOUT_MS })
+  )
 }
 
 export async function type(
@@ -846,46 +1203,51 @@ export async function type(
   id: unknown,
   ref: unknown,
   text: unknown,
-  submit: boolean
+  submit: boolean,
+  signal: AbortSignal
 ) {
-  const tab = tabOf(owner, id)
   if (typeof text !== 'string') throw new Error('Informe o texto em "text".')
-  // Tela de login: quem entra nas contas é o dono, nunca o agente.
-  const now = (await tab.page.evaluate(SNAPSHOT)) as Snapshot
-  if (isLoginUrl(now.url) || now.login_form) return needsLogin(tab, now.url)
-  await mustExist(tab, String(ref))
-  const target = locate(tab, ref)
-  const kind = (await target.getAttribute('type'))?.toLowerCase() ?? ''
-  const autocomplete = (await target.getAttribute('autocomplete')) ?? ''
-  if (kind === 'password' || /password/i.test(autocomplete)) {
-    throw new Error(
-      'Recusado: este é um campo de senha. Os agentes nunca digitam senhas; peça ao dono para entrar na conta em Conectores → Navegador com login.'
-    )
-  }
-  await target.fill(text, { timeout: ACTION_TIMEOUT_MS })
-  if (submit) await target.press('Enter')
-  await settle(tab.page)
-  return portrait(tab)
+  const what = (name: string): string =>
+    `Escrever em "${name}"${submit ? ' e apertar Enter' : ''}:\n${text}`
+  return act(owner, id, ref, what, signal, async (tab) => {
+    const target = locate(tab, ref)
+    const kind = (await target.getAttribute('type'))?.toLowerCase() ?? ''
+    const autocomplete = (await target.getAttribute('autocomplete')) ?? ''
+    if (kind === 'password' || /password/i.test(autocomplete)) {
+      throw new Error(
+        'Recusado: este é um campo de senha. Os agentes nunca digitam senhas; quem entra na conta é o dono, em Conectores → Navegador.'
+      )
+    }
+    await target.fill(text, { timeout: ACTION_TIMEOUT_MS })
+    if (submit) await target.press('Enter')
+  })
 }
 
-export async function select(owner: string, id: unknown, ref: unknown, option: unknown) {
-  const tab = tabOf(owner, id)
+export async function select(
+  owner: string,
+  id: unknown,
+  ref: unknown,
+  option: unknown,
+  signal: AbortSignal
+) {
   if (typeof option !== 'string' || !option.trim()) {
     throw new Error('Informe em "option" o texto da opção a escolher.')
   }
-  await mustExist(tab, String(ref))
-  const target = locate(tab, ref)
-  try {
-    await target.selectOption({ label: option.trim() }, { timeout: ACTION_TIMEOUT_MS })
-  } catch {
-    await target.selectOption(option.trim(), { timeout: ACTION_TIMEOUT_MS })
-  }
-  await settle(tab.page)
-  return portrait(tab)
+  const wanted = option.trim()
+  return act(owner, id, ref, (name) => `Escolher "${wanted}" em "${name}"`, signal, async (tab) => {
+    const target = locate(tab, ref)
+    try {
+      await target.selectOption({ label: wanted }, { timeout: ACTION_TIMEOUT_MS })
+    } catch {
+      await target.selectOption(wanted, { timeout: ACTION_TIMEOUT_MS })
+    }
+  })
 }
 
 export async function scroll(owner: string, id: unknown, direction: unknown, ref: unknown) {
   const tab = tabOf(owner, id)
+  const seen = await watch(tab)
+  if (seen.stop) return seen.stop
   if (typeof ref === 'string' && ref) {
     await mustExist(tab, ref)
     await locate(tab, ref).scrollIntoViewIfNeeded()
@@ -914,13 +1276,18 @@ export async function read(owner: string, id: unknown) {
 
 export async function screenshot(owner: string, id: unknown, fullPage: boolean) {
   const tab = tabOf(owner, id)
+  const before = await watch(tab)
+  if (before.stop) return before.stop
   const image = await tab.page.screenshot({
     type: 'jpeg',
     quality: 70,
     fullPage,
     timeout: 30_000
   })
-  return { image: image.toString('base64'), title: await tab.page.title(), url: tab.page.url() }
+  // A página pode ter virado uma tela de login no meio: aí o print não sai daqui.
+  const after = await watch(tab)
+  if (after.stop) return after.stop
+  return { image: image.toString('base64'), title: after.snap.title, url: after.snap.url }
 }
 
 export function close(owner: string, id: unknown): string {
@@ -929,12 +1296,17 @@ export function close(owner: string, id: unknown): string {
   return `Aba ${tab.id} fechada.`
 }
 
-/** Teste do conector: abre uma página simples sem janela e lê o título. */
+/** Teste do conector: abre uma página simples, sem as contas, e lê o título. */
 export async function test(): Promise<string> {
   const owner = `teste-${Date.now()}`
   try {
-    const page = await openTab(owner, 'https://example.com')
-    return `O navegador com login funciona: abriu example.com no ${browserPath()?.name ?? 'Chrome'} e leu o título "${page.title}".`
+    const page = await openTab(owner, 'https://example.com', {
+      access: null,
+      localPorts: async () => [],
+      signal: new AbortController().signal
+    })
+    const title = 'title' in page ? page.title : ''
+    return `O navegador funciona: abriu example.com no ${browserPath()?.name ?? 'Chrome'} e leu o título "${title}".`
   } finally {
     closeTabsOf(owner)
   }

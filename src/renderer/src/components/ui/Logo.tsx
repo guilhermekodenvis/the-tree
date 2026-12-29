@@ -1,6 +1,6 @@
 // Logos dos serviços que aparecem em Conectores, desenhadas aqui (sem imagens de
 // fora). As cores vêm dos tokens --color-brand-* do design system.
-export type LogoName = 'claude' | 'codex' | 'gmail' | 'smtp' | 'maps' | 'browser' | 'web' | 'mcp'
+export type LogoName = 'claude' | 'codex' | 'gmail' | 'smtp' | 'maps' | 'web' | 'mcp'
 
 export function Logo({ name, size = 32 }: { name: LogoName; size?: number }) {
   const common = { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true }
@@ -80,18 +80,8 @@ export function Logo({ name, size = 32 }: { name: LogoName; size?: number }) {
           <circle cx="12" cy="9" r="2.7" fill="var(--color-brand-google-red)" />
         </svg>
       )
-    case 'browser':
-      // Globo: o navegador do próprio The Tree.
-      return (
-        <svg {...common}>
-          <g fill="none" stroke="var(--color-accent)" strokeWidth="1.6">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M3 12h18M12 3c2.5 2.5 3.6 5.5 3.6 9s-1.1 6.5-3.6 9c-2.5-2.5-3.6-5.5-3.6-9S9.5 5.5 12 3Z" />
-          </g>
-        </svg>
-      )
     case 'web':
-      // Globo com um cadeado: o navegador com as contas do dono.
+      // Globo com um cadeado: o navegador dos agentes.
       return (
         <svg {...common}>
           <g fill="none" stroke="var(--color-accent)" strokeWidth="1.6" strokeLinejoin="round">

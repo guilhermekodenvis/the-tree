@@ -17,7 +17,7 @@ export type McpTransport = 'http' | 'sse'
 
 /**
  * Nomes internos reservados: os servidores de ferramentas do próprio The Tree (o do app
- * e o do Navegador com login).
+ * e o do navegador até a 0.1.7).
  */
 export const RESERVED_MCP_NAMES = ['the-tree', 'the-tree-web']
 

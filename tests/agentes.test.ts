@@ -8,7 +8,7 @@ import { TURNS } from '../src/main/agents/exchange'
 import * as history from '../src/main/agents/history'
 import { summaryDiff } from '../src/main/agents/summary-diff'
 import { attachmentsDir } from '../src/main/attachments/store'
-import { toolServerUrls } from '../src/main/tools/server'
+import { toolServerUrl } from '../src/main/tools/server'
 import { fakeSessions } from './fakes/adapters'
 import { manager, runTool, until, world, type Agent } from './world'
 
@@ -229,7 +229,7 @@ describe('S5: agente bloqueia ferramenta, nunca libera', () => {
   it('ferramenta bloqueada some da lista e é recusada pelo servidor', async () => {
     const w = await world()
     await w.agent('Um')
-    const { tree } = await toolServerUrls(w.projectId, 'Um', 'sessao-de-teste')
+    const tree = await toolServerUrl(w.projectId, 'Um', 'sessao-de-teste')
     const rpc = async (method: string, params = {}): Promise<{ result: Record<string, unknown> }> =>
       (
         await fetch(tree ?? '', {
@@ -249,7 +249,7 @@ describe('S5: agente bloqueia ferramenta, nunca libera', () => {
 
   it('o servidor recusa página da web e código desconhecido', async () => {
     const w = await world()
-    const { tree } = await toolServerUrls(w.projectId, 'Um', 'outra-sessao')
+    const tree = await toolServerUrl(w.projectId, 'Um', 'outra-sessao')
     const post = (url: string, headers = {}): Promise<Response> =>
       fetch(url, { method: 'POST', headers, body: '{}' })
     assert.equal((await post(tree ?? '', { origin: 'https://exemplo.com' })).status, 404)

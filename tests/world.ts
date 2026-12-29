@@ -11,6 +11,7 @@ import { BOARD_TOOLS } from '../src/main/tools/board'
 import { PROJECT_TOOLS, setProjectActions } from '../src/main/tools/project'
 import type { Caller } from '../src/main/tools/server'
 import { TALK_TOOLS } from '../src/main/tools/talk'
+import { WEB_TOOLS } from '../src/main/tools/web-tools'
 import type { ChatItem, Conversation, ProjectToolKey } from '../src/shared/types'
 import { fakeSessions, type FakeSession } from './fakes/adapters'
 
@@ -25,7 +26,7 @@ export const manager = new AgentManager(
 export const engine = new AutomationEngine({ changed: () => undefined, notify: () => undefined })
 setProjectActions({ agents: manager, engine, changed: () => undefined })
 
-const TOOLS = [...PROJECT_TOOLS, ...TALK_TOOLS, ...BOARD_TOOLS]
+const TOOLS = [...PROJECT_TOOLS, ...TALK_TOOLS, ...BOARD_TOOLS, ...WEB_TOOLS]
 
 export const toolNames = TOOLS.map((t) => t.name)
 

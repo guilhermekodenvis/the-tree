@@ -5,7 +5,8 @@ import type {
   AccountId,
   AgentId,
   AgentSettings,
-  ToolConnectorId
+  ToolConnectorId,
+  WebBrowserInfo
 } from '../shared/types'
 import * as projects from './projects/store'
 import * as projectSettings from './projects/settings'
@@ -31,7 +32,6 @@ import * as attachments from './attachments/store'
 import * as toolState from './tools/state'
 import { TOOL_CONNECTORS } from './tools/state'
 import * as mapsTools from './tools/maps'
-import * as browserTools from './tools/browser'
 import * as web from './tools/web'
 import { refreshUsage, startUsage } from './usage/service'
 import { currentUsage } from './usage/state'
@@ -271,27 +271,36 @@ export function registerIpc(hooks: {
   })
   ipcMain.handle('connectors:testTool', (_e, id: unknown) => {
     const which = toolId(id)
-    return which === 'maps' ? mapsTools.test() : which === 'web' ? web.test() : browserTools.test()
+    return which === 'maps' ? mapsTools.test() : web.test()
   })
 
-  // Navegador com login. A tela só recebe a situação (contas = nomes de sites).
+  // Navegador. A tela só recebe a situação (contas = nomes de sites).
+  const webInfo = async (): Promise<WebBrowserInfo> => ({
+    ...(await web.info()),
+    modes: await toolState.modes()
+  })
   web.setHooks({
-    changed: (info) => broadcast('webBrowser:changed', info),
+    changed: () => void webInfo().then((info) => broadcast('webBrowser:changed', info)),
     notify: hooks.notifyPlain
   })
-  ipcMain.handle('webBrowser:info', () => web.info())
+  ipcMain.handle('webBrowser:info', () => webInfo())
   ipcMain.handle('webBrowser:openLogin', async () => {
     await web.openLogin()
-    return web.info()
+    return webInfo()
   })
   ipcMain.handle('webBrowser:signOutAll', async () => {
     await web.signOutAll()
-    return web.info()
+    return webInfo()
+  })
+  ipcMain.handle('webBrowser:setModes', async (_e, modes: unknown) => {
+    const raw = (modes ?? {}) as Record<string, unknown>
+    await toolState.setModes({ public: raw.public === true, accounts: raw.accounts === true })
+    return webInfo()
   })
   ipcMain.handle('webBrowser:setAllowedSites', async (_e, sites: unknown) => {
     if (!Array.isArray(sites)) throw new Error('Lista de sites inválida.')
     await web.setAllowedSites(sites.filter((s): s is string => typeof s === 'string'))
-    return web.info()
+    return webInfo()
   })
 
   // Quadro de atividades. Só projetos que existem; o resto é conferido no serviço
@@ -358,6 +367,15 @@ export function registerIpc(hooks: {
     engine.create(projectId, name)
   )
   ipcMain.handle('automations:save', (_e, automation: Automation) => engine.save(automation))
+  ipcMain.handle('automations:setWebSites', (_e, id: string, sites: unknown) => {
+    if (!Array.isArray(sites)) throw new Error('Lista de sites inválida.')
+    const hosts = sites.map((site) => {
+      const host = typeof site === 'string' ? web.cleanHost(site) : null
+      if (!host) throw new Error(`"${String(site)}" não é um endereço de site. Ex.: ads.google.com`)
+      return host
+    })
+    return engine.setWebSites(id, [...new Set(hosts)].slice(0, 30))
+  })
   ipcMain.handle('automations:remove', (_e, id: string) => engine.remove(id))
   ipcMain.handle('automations:run', (_e, id: string) => engine.runNow(id))
   ipcMain.handle('automations:runs', (_e, id: string) => engine.runs(id))

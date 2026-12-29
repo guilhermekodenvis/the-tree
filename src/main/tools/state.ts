@@ -1,4 +1,4 @@
-// Quais conectores de ferramenta estão ligados (Google Maps, Navegador, Navegador com login).
+// Quais conectores de ferramenta estão ligados (Google Maps e Navegador).
 // O estado fica em tool-connectors.json; a chave do Google Maps fica criptografada
 // no cofre (secrets.ts) e nunca volta para a interface.
 import { app } from 'electron'
@@ -6,14 +6,27 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ToolConnectorId, ToolConnectorStatus } from '../../shared/types'
 import { getSecret, hasSecret, removeSecret, setSecret } from '../secrets'
-import { info as webInfo, shutdownAll as shutdownWeb } from './web'
+import { closeAccounts, info as webInfo, shutdownAll as shutdownWeb } from './web'
 
-type Stored = Partial<Record<ToolConnectorId, boolean>>
+/** `webPublic` e `webAccounts`: os dois jeitos do Navegador, sem e com as contas do dono. */
+type Stored = Partial<Record<ToolConnectorId | 'webPublic' | 'webAccounts', boolean>>
 
-export const TOOL_CONNECTORS: ToolConnectorId[] = ['maps', 'browser', 'web']
+export const TOOL_CONNECTORS: ToolConnectorId[] = ['maps', 'web']
 const MAPS_KEY = 'connector:google-maps' as const
 
 let cache: Stored | null = null
+
+/**
+ * Até a 0.1.7 eram dois conectores: 'browser' (sem login) e 'web' (com login). Cada um vira um
+ * jeito do navegador único, ligado só se já estava: atualizar o app não liga nada.
+ */
+function migrate(raw: Stored & { browser?: boolean }): Stored {
+  const { browser, ...rest } = raw
+  if (rest.webPublic !== undefined || rest.webAccounts !== undefined) return rest
+  const webPublic = browser === true
+  const webAccounts = rest.web === true
+  return { ...rest, web: webPublic || webAccounts, webPublic, webAccounts }
+}
 
 function storeFile(): string {
   return join(app.getPath('userData'), 'tool-connectors.json')
@@ -23,7 +36,7 @@ async function load(): Promise<Stored> {
   if (cache) return cache
   try {
     const parsed = JSON.parse(await readFile(storeFile(), 'utf8')) as unknown
-    cache = parsed && typeof parsed === 'object' ? (parsed as Stored) : {}
+    cache = migrate(parsed && typeof parsed === 'object' ? (parsed as Stored) : {})
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     cache = {}
@@ -54,6 +67,21 @@ export async function isConnected(id: ToolConnectorId): Promise<boolean> {
   return (await load())[id] === true
 }
 
+/** Os jeitos de navegar ligados no app. */
+export async function modes(): Promise<{ public: boolean; accounts: boolean }> {
+  const now = await load()
+  return {
+    public: now.web === true && now.webPublic === true,
+    accounts: now.web === true && now.webAccounts === true
+  }
+}
+
+/** Liga ou desliga um jeito. Sem as contas ligadas, as abas que as usam fecham. */
+export async function setModes(next: { public: boolean; accounts: boolean }): Promise<void> {
+  await update((current) => ({ ...current, webPublic: next.public, webAccounts: next.accounts }))
+  if (!next.accounts) await closeAccounts()
+}
+
 export async function status(id: ToolConnectorId): Promise<ToolConnectorStatus> {
   const connected = await isConnected(id)
   if (id === 'maps') {
@@ -73,7 +101,7 @@ export async function status(id: ToolConnectorId): Promise<ToolConnectorStatus> 
         : 'Nenhuma conta aberta ainda'
     }
   }
-  return { id, connected, detail: connected ? 'Navegador do The Tree' : null }
+  return { id, connected, detail: null }
 }
 
 export async function statusAll(): Promise<ToolConnectorStatus[]> {
@@ -87,7 +115,12 @@ export async function connect(id: ToolConnectorId, key?: string): Promise<void> 
     if (clean) await setSecret(MAPS_KEY, clean)
     else if (!(await hasSecret(MAPS_KEY))) throw new Error('Cole a chave de API do Google Maps.')
   }
-  await update((current) => ({ ...current, [id]: true }))
+  await update((current) => ({
+    ...current,
+    [id]: true,
+    // Conectar o navegador liga os dois jeitos; as contas ainda pedem o dono a cada endereço.
+    ...(id === 'web' && !current.web ? { webPublic: true, webAccounts: true } : {})
+  }))
 }
 
 export async function disconnect(id: ToolConnectorId): Promise<void> {

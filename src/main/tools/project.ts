@@ -59,7 +59,7 @@ import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
 import * as skills from '../skills/store'
 import * as mcpStore from '../mcp/store'
-import { isConnected, TOOL_CONNECTORS } from './state'
+import { isConnected, modes } from './state'
 import type { Caller, Content, ToolDef } from './server'
 
 /** Parte do projeto que mudou, para a tela recarregar só ela. */
@@ -881,6 +881,9 @@ async function automationOf(projectId: string, value: unknown): Promise<Automati
 
 /** Monta a automação nova a partir dos campos que vieram (o resto continua igual). */
 function withChanges(current: Automation, args: Record<string, unknown>): Automation {
+  if ('webSites' in args || 'sites_com_as_contas_do_dono' in args) {
+    throw new Error('Os sites em que a automação usa as contas só o dono marca, na tela.')
+  }
   const name = typeof args.name === 'string' ? clip(oneLine(clean(args.name)), 79) : ''
   return {
     ...current,
@@ -1126,6 +1129,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
         gatilho: describeTrigger(a.trigger),
         when_missed: a.whenMissed,
         steps: a.steps,
+        sites_com_as_contas_do_dono: a.webSites ?? [],
         falta_configurar: problemsOf(a.steps)
       })
     }
@@ -1466,8 +1470,8 @@ const SKILL_TOOLS: ToolDef[] = [
 /** Nomes das ferramentas na aba Configurações (chave → nome na tela). */
 const TOOL_NAMES: Record<string, string> = {
   maps: 'Google Maps',
-  browser: 'Navegador',
-  web: 'Navegador com login',
+  'web-public': 'Navegador sem as contas',
+  web: 'Navegador com as contas do dono',
   board: 'Atividades',
   agents: 'Agentes',
   'agents-talk': 'Conversa entre agentes',
@@ -1479,9 +1483,12 @@ const TOOL_NAMES: Record<string, string> = {
 
 async function toolKeys(): Promise<{ key: ProjectToolKey; name: string; connected: boolean }[]> {
   const list: { key: ProjectToolKey; name: string; connected: boolean }[] = []
-  for (const id of TOOL_CONNECTORS) {
-    list.push({ key: id, name: TOOL_NAMES[id], connected: await isConnected(id) })
-  }
+  const browser = await modes()
+  list.push(
+    { key: 'maps', name: TOOL_NAMES.maps, connected: await isConnected('maps') },
+    { key: 'web-public', name: TOOL_NAMES['web-public'], connected: browser.public },
+    { key: 'web', name: TOOL_NAMES.web, connected: browser.accounts }
+  )
   const own = [
     'board',
     'agents',
@@ -1523,7 +1530,8 @@ async function viewSettings(projectId: string) {
       nome: t.name,
       liberada: t.connected && settings.tools[t.key] !== false,
       ...(t.connected ? {} : { desligada_no_app: true })
-    }))
+    })),
+    portas_locais_no_navegador: settings.localPorts
   }
 }
 
@@ -1565,6 +1573,9 @@ const SETTINGS_TOOLS: ToolDef[] = [
       const project = await projects.get(projectId)
       if (!project) throw new Error('Este projeto não existe mais.')
       refuseCeo(args)
+      if ('localPorts' in args || 'portas_locais_no_navegador' in args) {
+        throw new Error('As portas locais do navegador só o dono libera, na aba Configurações.')
+      }
       // Confere tudo antes de gravar qualquer coisa.
       let groupId: string | null | undefined
       if (typeof args.group === 'string') {
@@ -1621,6 +1632,7 @@ const SETTINGS_TOOLS: ToolDef[] = [
       // Só acrescenta bloqueios ao que vale agora: o que o dono bloqueou enquanto isto
       // rodava continua bloqueado.
       await projectSettings.update(projectId, (now) => ({
+        ...now,
         defaults: args.new_conversations ? defaults : now.defaults,
         tools: { ...now.tools, ...Object.fromEntries(blocked.map((key) => [key, false])) }
       }))

@@ -156,12 +156,12 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   2 min do horário e abra de novo; a execução deve aparecer como "missed".
 - O typecheck às vezes leva minutos; rode em segundo plano se precisar.
 - **Com `--sem-watch` o app não recompila `src/main`**: depois de editar, encerre e abra de novo.
-- **Navegador com login**: teste com um site local de login inventado (cookie
-  `HttpOnly; Secure` em `http://localhost` funciona no Chrome), nunca com a conta do
-  dono. Para "entrar" como o dono, ligue o `playwright-core` na porta de
-  `<dados>/browser-profile/DevToolsActivePort` e preencha o formulário do site falso. A
-  janela de login aparece na tela do dono: se ele entrar no Google nela, o perfil de
-  teste fica com a sessão dele; apague o perfil no fim ("Sair de todas as contas").
+- **Navegador**: `tests/navegador.test.ts` abre o Chrome de verdade, sem janela, com sites de mentira
+  (`network.lookup` e `network.dial` do `net-guard.ts` são trocados só ali); leva uns 2 minutos. Nunca
+  use a conta do dono. A janela "Abrir para entrar nas contas" aparece na tela dele: se ele entrar no
+  Google nela, o perfil de teste fica com a sessão; apague o perfil no fim ("Sair de todas as contas").
+- **O Claude Code carrega as ferramentas sob demanda**: num servidor de mentira, chame pelo nome
+  inteiro (`mcp__the-tree__web_open`); elas podem não vir em `tools`.
 
 ## Depois de testar
 

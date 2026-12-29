@@ -772,11 +772,9 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   dos campos (`place_id`, `rating`, `rating_count`, `phone_number` sem espaços,
   `reviews`) seguem o que a skill de prospecção dele espera. "Testar" faz uma pesquisa
   sem avaliações (a mais barata).
-- **Navegador**: janela invisível do Electron (`offscreen`), sessão só na memória, sem
-  downloads, pop-ups nem permissões, no máximo 3 ao mesmo tempo. `browser_open` devolve
-  texto, links, links de WhatsApp e sinais de chat (fornecedores conhecidos, variáveis
-  globais, elementos, scripts) e aceita um `script`; `browser_screenshot` devolve JPEG.
-  Escolhido em vez do Claude in Chrome, que só existe nos apps da Anthropic.
+- **Navegador**: um só desde a 0.1.8, no Chrome do computador (ver "Navegador (S18)"). O navegador
+  comum do Electron (`browser_open`, `browser_screenshot`, `tools/browser.ts`) saiu por decisão do
+  dono; quem ainda chama recebe uma frase mandando usar `web_open` (`GONE` em `tools/server.ts`).
 - Na conversa, as ferramentas aparecem como "Google Maps" e "Navegador"
   (`treeToolLabel` em `agents/describe.ts`).
 - **Gmail**: e-mail SMTP (smtp.gmail.com:587 STARTTLS + **senha de app**, que exige
@@ -839,55 +837,51 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   com aviso.
 - Na conversa, a ferramenta aparece com o nome do MCP (`mcpToolLabel`).
 
-### Navegador com login (v1.3)
+### Navegador (S18, v1.8)
 
-- **Para quê**: o dono entra nas contas dele (Search Console, Google Ads...) e os agentes
-  usam essas contas já logadas. O "Navegador" anônimo continua igual, para prospecção.
-- **Princípio que não muda**: a senha nunca passa pela IA nem pelo app. Quem entra é o
-  dono, na janela do Chrome. Sem cofre de senhas. `web_type` recusa campo de senha
-  (`type=password` ou `autocomplete` com "password"); o retrato nunca traz o valor
-  dele; numa tela de login a resposta é `precisa_login: peça ao dono para entrar em
-  <site> em Conectores → Navegador com login` + aviso do Windows (1 por minuto por site).
-- **Caminho A (Chrome do Windows), escolhido no teste de viabilidade de 30/11/2026**: o
-  login no Google com verificação em duas etapas passou no Chrome e falhou no Electron
-  (`BrowserWindow` com sessão em disco e agente sem "Electron"); ao fechar e reabrir, o
-  Search Console abriu logado. Edge entra se não houver Chrome.
-- `tools/web.ts`: perfil próprio em `<dados>/browser-profile` (nunca o do dono),
-  controlado por `playwright-core` `connectOverCDP`. Porta escolhida pelo sistema
-  (`--remote-debugging-port=0`, lida de `DevToolsActivePort`), só em 127.0.0.1.
-  Para os agentes o Chrome roda sem janela (`--headless=new`, com o "HeadlessChrome"
-  trocado no agente e nas client hints); fecha depois de 2 min sem abas. Um perfil só
-  abre num Chrome por vez: com a janela do dono aberta, as abas dos agentes abrem nela;
-  "Abrir para entrar nas contas" fecha o Chrome sem janela (e as abas dos agentes) e
-  abre com janela. Chrome já aberto com o perfil (app caiu) é reaproveitado (`adopt`).
-  Fecha com `Browser.close` (grava os cookies); o Windows encerra o Chrome junto com o
-  app (job do libuv), e o `before-quit` fecha do jeito certo.
-- **Contas abertas**: nomes de sites com cookie seguro, httpOnly e de mais de um dia;
-  no Google, só os cookies da sessão (`SID`, `__Secure-1PSID`...), porque ele grava
-  cookies seguros até para visitante. Lidas ao fechar o Chrome sem janela e logo depois
-  que o dono fecha a janela de login. A tela nunca vê cookie nem valor.
-- **Ferramentas** (`web_open`, `web_click`, `web_type`, `web_select`, `web_scroll`,
-  `web_back`, `web_read`, `web_screenshot`, `web_close`): abas que continuam abertas
-  entre chamadas, donas da sessão que as abriu (`owner` no `Caller`; `releaseCaller`
-  ao encerrar a conversa ou o passo da automação). No máximo 3 por conversa (decisão
-  minha: por conversa, não no app todo); 10 min parada fecha. Retrato = texto visível
-  (até 8 mil caracteres) + até 150 clicáveis/campos com `ref` (`data-tree-ref` na
-  página). Pop-ups fecham e o endereço volta em `popups_bloqueados`; alertas são
-  dispensados; downloads e permissões negados.
-- **Tela de login** = endereço típico (accounts.google.com, login.*, /login...) ou
-  formulário com uma única senha e um campo de usuário (ou senha atual). "Trocar senha"
-  num painel logado não conta (senha fora de formulário ou várias senhas).
-- **Sites permitidos** (opcional, `web-browser.json`): vazio = qualquer site. Fora da
-  lista, `web_open` recusa e navegações da aba são barradas (telas de login passam,
-  para virar `precisa_login`).
-- **Autorização a cada uso**: o servidor do app responde num segundo endereço
-  (`.../<código>/web`), entregue aos agentes como um MCP `the-tree-web` com aprovação
-  "pedir" (`agent-tools.ts`). Assim o Claude passa pelo `canUseTool` e o ChatGPT
-  pergunta por elicitation; o bypass da conversa e os agentes das automações aprovam
-  sozinhos. `the-tree-web` também é nome reservado de MCP.
-- Liberado ou bloqueado por projeto na aba Configurações (chave `web`); padrão:
-  liberado quando o conector está ligado. Desligar o conector fecha o Chrome mas guarda
-  as contas; "Sair de todas as contas" apaga o perfil inteiro.
+- **Um navegador só, de dois jeitos** (decisão do dono; muda a da v1.3, que tinha dois). **Sem as
+  contas** é o padrão: um Chrome à parte, com pasta temporária (`browser-temp`) e um contexto por
+  conversa, apagado quando a última aba fecha. **Com as contas** (`web_open` com `com_contas: true`):
+  o perfil `<dados>/browser-profile`, onde o dono entrou nas contas dele.
+- **A senha nunca passa pela IA nem pelo app.** Quem entra é o dono. A janela "Abrir para entrar nas
+  contas" é o **Chrome comum, sem controle nenhum**: com controle ligado (como era até a 0.1.7) o
+  Chrome diz ao site que é automatizado (`navigator.webdriver`) e o Google recusa o login. O app só
+  sabe se a janela está aberta pelo `lockfile` do perfil; com ela aberta, ninguém usa as contas.
+- **Sem porta de controle**: os Chromes dos agentes são controlados por canal interno do processo
+  (`--remote-debugging-pipe`). Uma porta entregaria as contas a qualquer programa do computador. Não
+  escondemos do site que o Chrome dos agentes é automatizado: não é para driblar ninguém.
+- **Quem pode usar as contas** (`tools/web-access.ts`): cartão que o bypass não aprova, por endereço
+  exato (`ads.google.com` não vale para `google.com`) e por conversa, um para ler e outro para mexer
+  (clicar, escrever, escolher). O CEO não pede para ler e pede para mexer. Fica só na memória: acaba
+  quando a conversa ou o app fecha. Automação: só os sites que o dono marcou nela, no painel do
+  gatilho (`webSites`, gravado por `automations:setWebSites`; `engine.save` e as ferramentas não mexem).
+- **O que não foi aprovado não carrega**: `Fetch.enable` no Chrome inteiro, em documentos. Pega
+  clique, redirecionamento, pop-up e quadro interno antes de o pedido sair. Um quadro interno (iframe)
+  de endereço não aprovado também não abre, e a resposta diz qual. No `web_open`, um redirecionamento
+  pede o cartão do endereço novo e segue. **Service worker furava isso** (a página abre da cópia
+  guardada, sem rede): a pasta `Default/Service Worker` é apagada a cada abertura e as abas o ignoram.
+- **Tela de login** (endereço típico, ou formulário com uma senha e um usuário): com as contas nem
+  carrega, e a resposta é `precisa_login` só com o nome do site, mais aviso do Windows (1 por minuto).
+  Em nenhum dos dois jeitos o agente clica, escreve, rola ou tira print nela: `watch()` em `web.ts`,
+  um ponto só para todas as ferramentas.
+- **Trava de rede** (`tools/net-guard.ts`): todo pedido dos Chromes dos agentes sai por um
+  intermediário do app, que resolve o nome, recusa endereço deste computador ou da rede interna e
+  conecta naquele mesmo IP (conferir antes e deixar o Chrome resolver de novo abriria a troca de IP).
+  WebRTC e QUIC ficam fechados. Exceção: `localhost` na porta que o dono liberou no projeto (aba
+  Configurações → Navegador, `localPorts`), só sem as contas. `file://`, nunca.
+- **Bloqueios**: downloads e todas as permissões (`grantPermissions([])` = negue tudo). Se um não
+  ligar, o navegador não abre. Antes a lista era por nome, e três nomes tinham mudado no Chrome sem
+  ninguém notar (câmera, microfone e área de transferência).
+- **Um agente por vez nas contas**; parado por 10 minutos, as abas fecham e ele perde a vez.
+- **Ligar e bloquear**: no app, o conector `web` tem dois interruptores (`webPublic`, `webAccounts`);
+  no projeto, as chaves `web-public` (sem as contas) e `web` (com). Quem vem da 0.1.7 não ganha nada
+  ligado: `browser` antigo vira o sem contas, do jeito que estava, no app e em cada projeto.
+- **Retrato** = texto visível (até 8 mil caracteres) + até 150 clicáveis/campos com `ref`. Até 3 abas
+  por conversa. "Sites permitidos" (`web-browser.json`) continua como teto para o uso das contas.
+- **Contas abertas**: nomes de sites com cookie seguro, httpOnly e de mais de um dia; no Google, só os
+  cookies da sessão. A tela nunca vê cookie nem valor. "Sair de todas as contas" apaga o perfil.
+- O Chrome às vezes leva uns 10 segundos para fechar (até com a configuração de fábrica): o app espera
+  15 antes de encerrar, para não perder os cookies.
 
 ## Atualização automática
 

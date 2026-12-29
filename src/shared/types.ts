@@ -92,7 +92,7 @@ export interface AccountStatus {
  * Conectores que viram ferramentas dos agentes (Claude e ChatGPT): ligados, aparecem
  * para o agente em qualquer conversa, chat rápido ou automação.
  */
-export type ToolConnectorId = 'maps' | 'browser' | 'web'
+export type ToolConnectorId = 'maps' | 'web'
 
 export interface ToolConnectorStatus {
   id: ToolConnectorId
@@ -102,8 +102,9 @@ export interface ToolConnectorStatus {
 }
 
 /**
- * Situação do "Navegador com login" (conector 'web'): o Chrome do Windows com um perfil
- * só do The Tree, onde o dono entra nas contas dele e os agentes usam as contas logadas.
+ * Situação do Navegador (conector 'web'): o Chrome do Windows. Por padrão os agentes abrem
+ * sites sem conta nenhuma; com a autorização do dono, usam as contas em que ele entrou, num
+ * perfil só do The Tree.
  */
 export interface WebBrowserInfo {
   /** Navegador encontrado no computador ("Google Chrome" ou "Microsoft Edge"); null = nenhum. */
@@ -112,8 +113,10 @@ export interface WebBrowserInfo {
   running: 'visible' | 'hidden' | null
   /** Sites com sessão aberta (ex.: "google.com"), vistos da última vez que o navegador fechou. */
   accounts: string[]
-  /** Sites que os agentes podem abrir com login; vazio = qualquer site. */
+  /** Sites que os agentes podem abrir com as contas; vazio = qualquer site. */
   allowedSites: string[]
+  /** O que está ligado: navegar sem as contas e com as contas. */
+  modes: { public: boolean; accounts: boolean }
 }
 
 export interface Project {
@@ -134,6 +137,8 @@ export interface Project {
 export type ProjectToolKey =
   | ToolConnectorId
   | ProjectToolGroup
+  /** Navegar sem as contas do dono; a chave 'web' é o uso das contas. */
+  | 'web-public'
   /** Um agente pode criar outro já com o bypass ligado (não é um grupo de ferramentas). */
   | 'agents-bypass'
   | `mcp:${string}`
@@ -173,6 +178,11 @@ export interface ProjectSettings {
    * tudo que está ligado no app vale no projeto.
    */
   tools: Partial<Record<ProjectToolKey, boolean>>
+  /**
+   * Portas de localhost que o navegador sem as contas pode abrir, para os agentes verem o
+   * site que estão construindo. Só o dono muda.
+   */
+  localPorts: number[]
 }
 
 /** Grupo de projetos, só para organizar a tela de projetos. */
@@ -670,15 +680,17 @@ export interface TreeApi {
     testTool(id: ToolConnectorId): Promise<string>
   }
   webBrowser: {
-    // "Navegador com login". A senha nunca passa pelo app: o dono entra nas contas
+    // Navegador. A senha nunca passa pelo app: o dono entra nas contas
     // na janela do próprio Chrome, e a tela só fica sabendo em quais sites há sessão.
     info(): Promise<WebBrowserInfo>
     /** Abre a janela do Chrome (perfil do The Tree) para o dono entrar nas contas. */
     openLogin(): Promise<WebBrowserInfo>
     /** Apaga o perfil inteiro: sai de todas as contas e fecha as abas dos agentes. */
     signOutAll(): Promise<WebBrowserInfo>
-    /** Sites que os agentes podem abrir (ex.: "google.com"); vazio = qualquer site. */
+    /** Sites que os agentes podem abrir com as contas (ex.: "google.com"); vazio = qualquer. */
     setAllowedSites(sites: string[]): Promise<WebBrowserInfo>
+    /** Liga ou desliga navegar sem as contas e com as contas. */
+    setModes(modes: { public: boolean; accounts: boolean }): Promise<WebBrowserInfo>
     /** A janela abriu ou fechou, ou as contas mudaram. */
     onChanged(listener: (info: WebBrowserInfo) => void): () => void
   }
@@ -729,6 +741,8 @@ export interface TreeApi {
     unseen(projectId: string): Promise<number>
     create(projectId: string, name?: string): Promise<Automation>
     save(automation: Automation): Promise<AutomationSummary>
+    /** Sites em que os agentes da automação usam as contas do dono; `save` não mexe nisso. */
+    setWebSites(id: string, sites: string[]): Promise<AutomationSummary>
     remove(id: string): Promise<void>
     /** "Rodar agora": devolve o id da execução (pode ficar na fila). */
     run(id: string): Promise<string>

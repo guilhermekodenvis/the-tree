@@ -10,8 +10,8 @@ import type {
   ProjectGroup,
   ProjectSettings,
   ProjectToolKey,
-  ToolConnectorId,
-  ToolConnectorStatus
+  ToolConnectorStatus,
+  WebBrowserInfo
 } from '../../../shared/types'
 import { useProjectSettings } from '../hooks/useProjectSettings'
 import { messageOf } from '../lib/errors'
@@ -19,15 +19,6 @@ import { Button } from './ui/Button'
 
 /** Agentes com modelo e esforço para escolher. */
 const CONFIGURABLE = AGENTS.filter((agent) => agent.models.length > 0)
-
-const TOOL_NAMES: Record<ToolConnectorId, { name: string; description: string }> = {
-  maps: { name: 'Google Maps', description: 'Pesquisar negócios e lugares.' },
-  browser: { name: 'Navegador', description: 'Abrir sites e tirar prints.' },
-  web: {
-    name: 'Navegador com login',
-    description: 'Usar as suas contas já logadas. Pede autorização a cada uso.'
-  }
-}
 
 /** Uma ferramenta na lista do bloco "Ferramentas". */
 export interface ToolOption {
@@ -151,6 +142,20 @@ export function ProjectSettingsTab({ project, groups, onRename, onMove, onRemove
         )}
       </Section>
 
+      <Section
+        title="Navegador"
+        caption="Por segurança, o navegador dos agentes não abre endereços deste computador nem da sua rede. Se eles estão construindo um site aqui, libere a porta dele."
+      >
+        {settings === null ? (
+          <p className="text-caption">Carregando…</p>
+        ) : (
+          <LocalPorts
+            ports={settings.localPorts}
+            onChange={(localPorts) => update((current) => ({ ...current, localPorts }))}
+          />
+        )}
+      </Section>
+
       <Section title="Remover projeto">
         <RemoveBlock project={project} onRemove={onRemove} />
       </Section>
@@ -160,16 +165,34 @@ export function ProjectSettingsTab({ project, groups, onRename, onMove, onRemove
 
 /** Conectores de ferramenta do app e os MCPs cadastrados (um MCP cadastrado está ligado). */
 async function loadToolOptions(): Promise<ToolOption[]> {
-  const [statuses, mcps]: [ToolConnectorStatus[], McpServerInfo[]] = await Promise.all([
+  const [statuses, browser, mcps]: [
+    ToolConnectorStatus[],
+    WebBrowserInfo,
+    McpServerInfo[]
+  ] = await Promise.all([
     window.api.connectors.tools(),
+    window.api.webBrowser.info(),
     window.api.mcp.list()
   ])
   return [
-    ...statuses.map((status) => ({
-      key: status.id,
-      ...TOOL_NAMES[status.id],
-      connected: status.connected
-    })),
+    {
+      key: 'maps',
+      name: 'Google Maps',
+      description: 'Pesquisar negócios e lugares.',
+      connected: statuses.some((status) => status.id === 'maps' && status.connected)
+    },
+    {
+      key: 'web-public',
+      name: 'Navegador sem as contas',
+      description: 'Abrir sites públicos e tirar prints.',
+      connected: browser.modes.public
+    },
+    {
+      key: 'web',
+      name: 'Navegador com as suas contas',
+      description: 'Só nos endereços que você autorizar em cada conversa, mesmo com o bypass.',
+      connected: browser.modes.accounts
+    },
     // As abas do próprio projeto: não há o que ligar em Conectores.
     {
       key: 'board',
@@ -385,6 +408,55 @@ function AgentDefaults({
         </label>
       </div>
     </div>
+  )
+}
+
+/** Portas de localhost liberadas para o navegador sem as contas. Só o dono muda. */
+function LocalPorts({ ports, onChange }: { ports: number[]; onChange(ports: number[]): void }) {
+  const [text, setText] = useState(ports.join(', '))
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => setText(ports.join(', ')), [ports])
+
+  const save = (): void => {
+    const parts = text.split(/[\s,;]+/).filter(Boolean)
+    const next = [...new Set(parts.map(Number))]
+    if (next.some((port) => !Number.isInteger(port) || port < 1 || port > 65535)) {
+      setError('Escreva só os números das portas, separados por vírgula. Ex.: 3000, 5173')
+      return
+    }
+    if (next.length > 10) {
+      setError('No máximo 10 portas.')
+      return
+    }
+    setError(null)
+    if (next.join() !== ports.join()) onChange(next)
+    else setText(ports.join(', '))
+  }
+
+  return (
+    <label className="form-field">
+      <span className="form-field__label">Portas liberadas em localhost</span>
+      <input
+        className="field"
+        value={text}
+        placeholder="Nenhuma"
+        spellCheck={false}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={save}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+      />
+      <span className="form-field__hint">
+        Ex.: 3000, 5173. Vale só sem as suas contas, e os agentes não mudam esta lista.
+      </span>
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+    </label>
   )
 }
 

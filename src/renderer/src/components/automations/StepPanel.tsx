@@ -10,6 +10,7 @@ import {
   formatDateTime,
   stepProblems,
   todayISO,
+  walk,
   type Automation,
   type Connector,
   type Step,
@@ -19,6 +20,7 @@ import {
 } from '../../../../shared/automation'
 import type { AgentId, Skill } from '../../../../shared/types'
 import { useReadyAgents } from '../../hooks/useReadyAgents'
+import { messageOf } from '../../lib/errors'
 import { IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { CodeField } from './CodeField'
@@ -186,6 +188,14 @@ export function TriggerPanel({
         </>
       )}
 
+      {hasAgent(automation.steps) && (
+        <WebSites
+          automationId={automation.id}
+          saved={automation.webSites ?? []}
+          onSaved={(webSites) => onChange({ webSites })}
+        />
+      )}
+
       <p className="step-panel__note">
         {describeTrigger(trigger)}.{' '}
         {trigger.kind === 'manual'
@@ -197,6 +207,71 @@ export function TriggerPanel({
               : 'Não há próxima execução.'}
       </p>
     </Panel>
+  )
+}
+
+/** Algum passo chama um agente? (Também dentro de "se" e de loops.) */
+function hasAgent(steps: Step[]): boolean {
+  let found = false
+  walk(steps, (step) => {
+    if (step.kind === 'agent') found = true
+  })
+  return found
+}
+
+/**
+ * Sites em que os agentes desta automação usam as contas do dono. Ela roda sem ninguém
+ * olhando, então não há cartão: vale só o que ele marcou aqui. Grava à parte dos passos,
+ * por um caminho que nenhuma ferramenta de agente tem.
+ */
+function WebSites({
+  automationId,
+  saved,
+  onSaved
+}: {
+  automationId: string
+  saved: string[]
+  onSaved(sites: string[]): void
+}) {
+  const [current, setCurrent] = useState(saved)
+  const [text, setText] = useState(saved.join('\n'))
+  const [error, setError] = useState<string | null>(null)
+
+  const save = async (): Promise<void> => {
+    const sites = text.split(/[\s,;]+/).filter(Boolean)
+    if (sites.join() === current.join()) return
+    setError(null)
+    try {
+      const { automation } = await window.api.automations.setWebSites(automationId, sites)
+      const next = automation.webSites ?? []
+      setCurrent(next)
+      setText(next.join('\n'))
+      onSaved(next)
+    } catch (err) {
+      setError(messageOf(err))
+    }
+  }
+
+  return (
+    <Field
+      label="Sites com as contas"
+      hint="Endereços exatos em que os agentes desta automação entram com as suas contas, para ler e mexer sem perguntar. Um por linha, ex.: ads.google.com. Vazio = nenhum."
+    >
+      <textarea
+        className="field web-login__sites"
+        rows={3}
+        spellCheck={false}
+        placeholder="Nenhum"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => void save()}
+      />
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+    </Field>
   )
 }
 

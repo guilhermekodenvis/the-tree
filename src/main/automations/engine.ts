@@ -189,7 +189,21 @@ export class AutomationEngine {
     return automation
   }
 
-  /** Grava as mudanças feitas na tela (nome, gatilho, passos...). */
+  /**
+   * Sites em que os agentes desta automação podem usar as contas do dono (regra S18). Só a
+   * tela chama: `save`, que as ferramentas dos agentes também usam, não mexe nesta lista.
+   */
+  async setWebSites(id: string, sites: string[]): Promise<AutomationSummary> {
+    const all = await store.loadAutomations()
+    const current = all.find((a) => a.id === id)
+    if (!current) throw new Error('Esta automação não existe mais.')
+    const next: Automation = { ...current, webSites: sites }
+    await store.saveAutomations(all.map((a) => (a.id === id ? next : a)))
+    this.hooks.changed(next.projectId)
+    return this.summarize(next)
+  }
+
+  /** Grava as mudanças feitas na tela (nome, gatilho, passos...), menos os sites com as contas. */
   async save(input: Automation): Promise<AutomationSummary> {
     const all = await store.loadAutomations()
     const current = all.find((a) => a.id === input.id)
@@ -669,6 +683,8 @@ export class AutomationEngine {
         agent: step.agent,
         projectId: ctx.run.projectId,
         actor: `automação ${ctx.run.automationName}`,
+        webSites: async () =>
+          (await store.loadAutomations()).find((a) => a.id === ctx.run.automationId)?.webSites ?? [],
         cwd: ctx.cwd,
         settings: resolveSettings(step.agent, { model: step.model, effort: step.effort }),
         prompt,

@@ -16,7 +16,7 @@ import {
   type ProjectToolKey
 } from '../../shared/types'
 
-const EMPTY: ProjectSettings = { defaults: {}, tools: {} }
+const EMPTY: ProjectSettings = { defaults: {}, tools: {}, localPorts: [] }
 
 const cache = new Map<string, ProjectSettings>()
 
@@ -26,7 +26,7 @@ function fileOf(projectId: string): string {
   return join(app.getPath('userData'), 'project-settings', `${projectId}.json`)
 }
 
-const TOOL_KEY = /^(maps|browser|web|board|agents|agents-talk|agents-bypass|automations|skills|settings|mcp:[\w-]+)$/
+const TOOL_KEY = /^(maps|web|web-public|board|agents|agents-talk|agents-bypass|automations|skills|settings|mcp:[\w-]+)$/
 
 /**
  * Limpa o que veio do disco ou da tela: só modelos e esforços que o agente oferece
@@ -44,10 +44,18 @@ function clean(raw: unknown): ProjectSettings {
     if (pick.model || pick.effort) defaults[agent.id] = pick
   }
   const tools: ProjectSettings['tools'] = {}
+  // Até a 0.1.7 o navegador sem login era outra ferramenta ('browser'): quem o tinha bloqueado
+  // no projeto continua com ele bloqueado.
+  const old = (input.tools as Record<string, unknown> | undefined)?.browser
+  if (typeof old === 'boolean') tools['web-public'] = old
   for (const [key, value] of Object.entries(input.tools ?? {})) {
     if (TOOL_KEY.test(key) && typeof value === 'boolean') tools[key as ProjectToolKey] = value
   }
-  return { defaults, tools }
+  const ports = Array.isArray(input.localPorts) ? input.localPorts : []
+  const localPorts = [...new Set(ports)]
+    .filter((port) => Number.isInteger(port) && port > 0 && port < 65536)
+    .slice(0, 10)
+  return { defaults, tools, localPorts }
 }
 
 export async function get(projectId: string): Promise<ProjectSettings> {

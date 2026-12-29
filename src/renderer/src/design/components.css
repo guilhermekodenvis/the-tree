@@ -1998,7 +1998,7 @@ button.group__title:hover {
   font-size: var(--text-caption);
 }
 
-/* Navegador com login (Conectores): contas abertas e o botão para entrar. */
+/* Navegador (Conectores): contas abertas e o botão para entrar. */
 .web-login {
   display: flex;
   flex-direction: column;

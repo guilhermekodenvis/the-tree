@@ -17,8 +17,6 @@ export function clip(text: string, max: number): string {
 const TREE_TOOLS: Record<string, string> = {
   places_search: 'Google Maps',
   place_details: 'Google Maps',
-  browser_open: 'Navegador',
-  browser_screenshot: 'Navegador',
   board_list: 'Atividades',
   card_create: 'Atividades',
   card_update: 'Atividades',
@@ -45,15 +43,15 @@ const TREE_TOOLS: Record<string, string> = {
   skill_remove: 'Skills',
   settings_get: 'Configurações',
   settings_update: 'Configurações',
-  web_open: 'Navegador com login',
-  web_click: 'Navegador com login',
-  web_type: 'Navegador com login',
-  web_select: 'Navegador com login',
-  web_scroll: 'Navegador com login',
-  web_back: 'Navegador com login',
-  web_read: 'Navegador com login',
-  web_screenshot: 'Navegador com login',
-  web_close: 'Navegador com login'
+  web_open: 'Navegador',
+  web_click: 'Navegador',
+  web_type: 'Navegador',
+  web_select: 'Navegador',
+  web_scroll: 'Navegador',
+  web_back: 'Navegador',
+  web_read: 'Navegador',
+  web_screenshot: 'Navegador',
+  web_close: 'Navegador'
 }
 
 /** "mcp__the-tree__places_search" (Claude) ou "places_search" (Codex) vira "Google Maps". */

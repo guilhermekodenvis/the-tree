@@ -114,6 +114,7 @@ const api: TreeApi = {
     openLogin: () => ipcRenderer.invoke('webBrowser:openLogin'),
     signOutAll: () => ipcRenderer.invoke('webBrowser:signOutAll'),
     setAllowedSites: (sites) => ipcRenderer.invoke('webBrowser:setAllowedSites', sites),
+    setModes: (modes) => ipcRenderer.invoke('webBrowser:setModes', modes),
     onChanged: (listener) => listen<WebBrowserInfo>('webBrowser:changed', listener)
   },
   boards: {
@@ -149,6 +150,7 @@ const api: TreeApi = {
     unseen: (projectId) => ipcRenderer.invoke('automations:unseen', projectId),
     create: (projectId, name) => ipcRenderer.invoke('automations:create', projectId, name),
     save: (automation) => ipcRenderer.invoke('automations:save', automation),
+    setWebSites: (id, sites) => ipcRenderer.invoke('automations:setWebSites', id, sites),
     remove: (id) => ipcRenderer.invoke('automations:remove', id),
     run: (id) => ipcRenderer.invoke('automations:run', id),
     runs: (id) => ipcRenderer.invoke('automations:runs', id),
