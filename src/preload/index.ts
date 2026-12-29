@@ -152,12 +152,13 @@ const api: TreeApi = {
     save: (automation) => ipcRenderer.invoke('automations:save', automation),
     setWebSites: (id, sites) => ipcRenderer.invoke('automations:setWebSites', id, sites),
     remove: (id) => ipcRenderer.invoke('automations:remove', id),
-    run: (id) => ipcRenderer.invoke('automations:run', id),
+    run: (id, guidance) => ipcRenderer.invoke('automations:run', id, guidance),
     runs: (id) => ipcRenderer.invoke('automations:runs', id),
     getRun: (id, runId) => ipcRenderer.invoke('automations:getRun', id, runId),
     markSeen: (id, runId) => ipcRenderer.invoke('automations:markSeen', id, runId),
     cancel: (id, runId) => ipcRenderer.invoke('automations:cancel', id, runId),
-    decide: (id, runId, approve) => ipcRenderer.invoke('automations:decide', id, runId, approve),
+    decide: (id, runId, approve, reason) =>
+      ipcRenderer.invoke('automations:decide', id, runId, approve, reason),
     onChanged: (listener) => listen<string>('automations:changed', listener),
     onOpen: (listener) =>
       listen<{ projectId: string; automationId: string; runId: string }>('automations:open', listener)

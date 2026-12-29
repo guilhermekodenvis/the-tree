@@ -6,6 +6,7 @@ import {
   RUN_STATUS_LABELS,
   RUN_TRIGGER_LABELS,
   ATTENTION,
+  GUIDANCE_LIMIT,
   formatDateTime,
   locate,
   type AutomationRun,
@@ -20,6 +21,7 @@ import { ChatItemView } from '../ChatView'
 import { Button, IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { FlowCanvas, STEP_ICONS, TRIGGER_ID } from './FlowCanvas'
+import { TextCount } from './RunNow'
 
 function duration(run: { startedAt: number | null; endedAt: number | null }): string {
   if (!run.startedAt) return ''
@@ -136,30 +138,26 @@ function RunDetail({ run }: { run: AutomationRun }) {
         </p>
       )}
 
-      {run.status === 'waiting' && run.approval && (
-        <div className="approval">
-          <div className="approval__title">
-            <Icon name="approve" />
-            Aprovação pendente
-          </div>
-          <p className="approval__message">{run.approval.message}</p>
-          <p className="text-caption">Expira em {formatDateTime(run.approval.expiresAt)}.</p>
-          <div className="permission__actions">
-            <Button
-              variant="accent"
-              icon="check"
-              onClick={() => void act(() => window.api.automations.decide(run.automationId, run.id, true))}
-            >
-              Aprovar e continuar
-            </Button>
-            <Button onClick={() => void act(() => window.api.automations.decide(run.automationId, run.id, false))}>
-              Recusar
-            </Button>
-          </div>
-        </div>
+      {run.guidance && (
+        <details className="guidance">
+          <summary>Orientação{run.guidance.from.kind === 'agent' ? ` de ${run.guidance.from.name}` : ''}</summary>
+          <p className="approval__message">{run.guidance.text}</p>
+        </details>
       )}
 
-      {run.error && (
+      {run.status === 'waiting' && run.approval && <ApprovalCard key={run.approval.stepId} run={run} />}
+
+      {run.nodes
+        .filter((n) => n.decision)
+        .map((n, i) => (
+          <p key={i} className="text-caption approval__result">
+            {n.decision?.approved ? 'Você aprovou.' : 'Você rejeitou.'}
+            {n.decision?.reason ? ` Motivo: ${n.decision.reason}` : ''}
+          </p>
+        ))}
+      {run.status === 'expired' && <p className="text-caption">A aprovação venceu. Nada mais rodou.</p>}
+
+      {run.error && run.status !== 'expired' && (
         <p className="notice" role="alert">
           {run.error}
         </p>
@@ -179,6 +177,65 @@ function RunDetail({ run }: { run: AutomationRun }) {
         />
         {node && <NodeRecords run={run} stepId={node} onClose={() => setNode(null)} />}
       </div>
+    </div>
+  )
+}
+
+/** Aprovação que espera: a mensagem do passo, a orientação da execução à parte, e o motivo. */
+function ApprovalCard({ run }: { run: AutomationRun }) {
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const length = reason.trim().length
+  const blocked = busy !== null || length > GUIDANCE_LIMIT
+
+  const decide = async (approve: boolean): Promise<void> => {
+    setBusy(approve ? 'approve' : 'reject')
+    setError(null)
+    try {
+      await window.api.automations.decide(run.automationId, run.id, approve, reason.trim())
+    } catch (err) {
+      setError(messageOf(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  if (!run.approval) return null
+  return (
+    <div className="approval">
+      <div className="approval__title">
+        <Icon name="approve" />
+        Aprovação pendente
+      </div>
+      <p className="approval__message">{run.approval.message}</p>
+      {run.guidance && (
+        <div className="approval__guidance">
+          <span className="text-caption">
+            Orientação recebida de {run.guidance.from.kind === 'owner' ? 'você' : run.guidance.from.name}
+          </span>
+          <p className="approval__message">{run.guidance.text}</p>
+        </div>
+      )}
+      <label className="form-field">
+        <span className="form-field__label">Motivo (opcional)</span>
+        <textarea className="field" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="permission__actions">
+        <Button variant="accent" icon="check" disabled={blocked} onClick={() => void decide(true)}>
+          {busy === 'approve' ? 'Aprovando…' : 'Aprovar'}
+        </Button>
+        <Button disabled={blocked} onClick={() => void decide(false)}>
+          {busy === 'reject' ? 'Rejeitando…' : 'Rejeitar'}
+        </Button>
+        <TextCount length={length} />
+      </div>
+      <p className="text-caption">Expira em {formatDateTime(run.approval.expiresAt)}.</p>
     </div>
   )
 }

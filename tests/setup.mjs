@@ -19,6 +19,7 @@ const REPLACED = {
   './claude': fake('adapters'),
   './codex': fake('adapters'),
   './codex-rpc': fake('codex-rpc'),
+  './isolation': fake('isolation'),
   // Leria o uso da conta de verdade do dono a cada resposta.
   '../usage/service': fake('usage')
 }
@@ -27,7 +28,13 @@ registerHooks({
   resolve(specifier, context, next) {
     // Só o manager recebe os agentes de mentira: quem testa claude.ts ou codex.ts lê o de verdade.
     const by = context.parentURL?.split('/').at(-1)
-    const forced = specifier === './codex-rpc' ? by === 'codex.ts' : by === 'manager.ts'
+    // O uso e o isolamento também entram nas automações.
+    const forced =
+      specifier === './codex-rpc'
+        ? by === 'codex.ts'
+        : specifier === './isolation'
+          ? by === 'engine.ts'
+          : by === 'manager.ts' || (specifier === '../usage/service' && by === 'agent-run.ts')
     if (specifier === 'electron' || (forced && REPLACED[specifier])) {
       return { url: REPLACED[specifier], shortCircuit: true }
     }

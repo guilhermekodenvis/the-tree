@@ -377,15 +377,17 @@ export function registerIpc(hooks: {
     return engine.setWebSites(id, [...new Set(hosts)].slice(0, 30))
   })
   ipcMain.handle('automations:remove', (_e, id: string) => engine.remove(id))
-  ipcMain.handle('automations:run', (_e, id: string) => engine.runNow(id))
+  ipcMain.handle('automations:run', (_e, id: string, guidance?: unknown) =>
+    engine.runNow(id, { text: guidance, from: { kind: 'owner' } })
+  )
   ipcMain.handle('automations:runs', (_e, id: string) => engine.runs(id))
   ipcMain.handle('automations:getRun', (_e, id: string, runId: string) => engine.getRun(id, runId))
   ipcMain.handle('automations:markSeen', (_e, id: string, runId: string) =>
     engine.markSeen(id, runId)
   )
   ipcMain.handle('automations:cancel', (_e, id: string, runId: string) => engine.cancel(id, runId))
-  ipcMain.handle('automations:decide', (_e, id: string, runId: string, approve: boolean) =>
-    engine.decide(id, runId, approve === true)
+  ipcMain.handle('automations:decide', (_e, id: string, runId: string, approve: boolean, reason?: unknown) =>
+    engine.decide(id, runId, approve === true, reason)
   )
 
   ipcMain.handle('conversations:list', (_e, projectId: string) => agents.list(projectId))

@@ -747,14 +747,14 @@ export interface TreeApi {
     /** Sites em que os agentes da automação usam as contas do dono; `save` não mexe nisso. */
     setWebSites(id: string, sites: string[]): Promise<AutomationSummary>
     remove(id: string): Promise<void>
-    /** "Rodar agora": devolve o id da execução (pode ficar na fila). */
-    run(id: string): Promise<string>
+    /** "Rodar agora", com orientação opcional: devolve o id da execução (pode ficar na fila). */
+    run(id: string, guidance?: string): Promise<string>
     runs(id: string): Promise<RunSummary[]>
     getRun(id: string, runId: string): Promise<AutomationRun>
     markSeen(id: string, runId: string): Promise<void>
     cancel(id: string, runId: string): Promise<void>
-    /** Aprova (continua) ou recusa (encerra) uma execução esperando aprovação. */
-    decide(id: string, runId: string, approve: boolean): Promise<void>
+    /** Aprova (continua) ou rejeita (roda o ramo "Rejeitado" ou encerra), com motivo opcional. */
+    decide(id: string, runId: string, approve: boolean, reason?: string): Promise<void>
     /** Algo mudou nas automações do projeto (devolve a função para parar de ouvir). */
     onChanged(listener: (projectId: string) => void): () => void
     /** Clique num aviso do Windows: abrir esta execução. */

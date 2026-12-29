@@ -16,7 +16,12 @@ import {
   APPROVAL_TTL,
   ATTENTION,
   EMAIL_LIMIT,
+  expressionsIn,
   flowProblems,
+  givenNames,
+  givenTexts,
+  locate,
+  mentions,
   nextOccurrence,
   RUN_STATUS_LABELS,
   type AgentStep,
@@ -24,6 +29,7 @@ import {
   type AutomationRun,
   type AutomationSummary,
   type Frame,
+  type Guidance,
   type NodeRecord,
   type RunSummary,
   type Step,
@@ -35,7 +41,9 @@ import * as connectors from '../connectors/store'
 import * as projects from '../projects/store'
 import { withSkills } from '../skills/prompt'
 import * as skills from '../skills/store'
+import { quoted } from '../agents/text'
 import { runAgentOnce } from './agent-run'
+import { authorOf, cited, cleanText, senderOf } from './guidance'
 import { openCell, type Cell } from './isolation'
 import { coerce, render, show } from './js'
 import * as store from './store'
@@ -62,6 +70,9 @@ export interface EngineHooks {
 class Pause {
   constructor(readonly position: Frame[]) {}
 }
+
+/** Rejeitado, e o ramo "Rejeitado" já rodou: a execução termina ali. */
+class Rejected {}
 
 interface Ctx {
   run: AutomationRun
@@ -280,9 +291,15 @@ export class AutomationEngine {
     await this.persist(run)
   }
 
-  /** "Rodar agora". Devolve o id da execução (que pode ficar na fila). */
-  async runNow(automationId: string): Promise<string> {
-    return this.enqueue(automationId, 'manual')
+  /** "Rodar agora", com ou sem orientação. Devolve o id da execução (que pode ficar na fila). */
+  async runNow(automationId: string, guidance?: { text: unknown; from: Guidance['from'] }): Promise<string> {
+    const text = cleanText(guidance?.text, 'A orientação')
+    return this.enqueue(
+      automationId,
+      'manual',
+      undefined,
+      guidance && text ? { text, from: guidance.from } : undefined
+    )
   }
 
   /**
@@ -334,25 +351,35 @@ export class AutomationEngine {
     for (const run of still) await this.persist(run)
   }
 
-  /** Resposta à aprovação humana: aprova (continua) ou recusa (encerra). */
-  async decide(automationId: string, runId: string, approve: boolean): Promise<void> {
+  /**
+   * Resposta à aprovação humana. Aprovou: continua. Rejeitou: roda o ramo "Rejeitado" e
+   * termina; sem passos nele, encerra na hora. Só a tela chama.
+   */
+  async decide(automationId: string, runId: string, approve: boolean, why?: unknown): Promise<void> {
+    const reason = cleanText(why, 'O motivo')
     const run = await this.getRun(automationId, runId)
     if (run.status !== 'waiting' || !run.approval || !run.resume) {
       throw new Error('Esta execução não está mais esperando aprovação.')
     }
     const record = [...run.nodes].reverse().find((n) => n.stepId === run.approval?.stepId && n.status === 'waiting')
+    const step = locate(run.steps, run.approval.stepId)?.step
+    const branch = step?.kind === 'approval' ? (step.rejected ?? []) : []
+    const said = `${approve ? 'Você aprovou.' : 'Você rejeitou.'}${reason ? ` Motivo: ${reason}` : ''}`
+    if (record) record.decision = { approved: approve, reason }
+    if (givenTexts(run.steps).includes('motivo')) run.vars.motivo = reason
     run.seen = true
-    if (!approve) {
-      if (record) Object.assign(record, { status: 'failed', endedAt: Date.now(), error: 'Você recusou.' })
+    if (!approve && branch.length === 0) {
+      if (record) Object.assign(record, { status: 'failed', endedAt: Date.now(), error: said })
       // Loops em volta da aprovação também param aqui.
-      this.finishNodes(run, 'Você recusou.')
+      this.finishNodes(run, 'Você rejeitou.')
       Object.assign(run, { status: 'rejected', endedAt: Date.now(), approval: null, resume: null })
       await this.persist(run)
       void this.processQueue(automationId)
       return
     }
-    if (record) Object.assign(record, { status: 'succeeded', endedAt: Date.now(), output: 'Aprovado' })
+    if (record) Object.assign(record, { status: 'succeeded', endedAt: Date.now(), output: said })
     const resume = run.resume
+    if (!approve) resume.position[resume.position.length - 1].branch = 'rejected'
     run.approval = null
     void this.execute(run, resume.position, resume.emails)
   }
@@ -360,7 +387,8 @@ export class AutomationEngine {
   private async enqueue(
     automationId: string,
     trigger: AutomationRun['trigger'],
-    card?: { cardId: string; runId: string }
+    card?: { cardId: string; runId: string },
+    guidance?: Guidance
   ): Promise<string> {
     const automation = (await store.loadAutomations()).find((a) => a.id === automationId)
     if (!automation) throw new Error('Esta automação não existe mais.')
@@ -371,6 +399,7 @@ export class AutomationEngine {
       automationName: automation.name,
       trigger,
       cardId: card?.cardId ?? null,
+      ...(guidance ? { guidance } : {}),
       status: 'queued',
       createdAt: Date.now(),
       startedAt: null,
@@ -420,6 +449,10 @@ export class AutomationEngine {
         card: run.cardId ? await cardVar(run.projectId, run.cardId) : null
       }
     }
+    // Existem sempre, vazias sem texto: um passo pode falar delas sem dar erro.
+    for (const name of givenTexts(run.steps)) {
+      run.vars[name] ??= name === 'orientacao' ? (run.guidance?.text ?? '') : ''
+    }
     await this.persist(run)
 
     const ctx: Ctx = {
@@ -451,6 +484,10 @@ export class AutomationEngine {
         run.status = 'waiting'
         run.resume = { position: err.position, emails: ctx.emails }
         run.seen = false
+      } else if (err instanceof Rejected && !controller.signal.aborted) {
+        // Loops em volta da aprovação também param aqui.
+        this.finishNodes(run, 'Você rejeitou.')
+        run.status = 'rejected'
       } else if (controller.signal.aborted) {
         const shutdown = controller.signal.reason === 'shutdown'
         const message = shutdown ? 'O app foi fechado durante a execução.' : 'Execução cancelada.'
@@ -525,6 +562,25 @@ export class AutomationEngine {
     return render(template, (code) => this.evaluate(ctx, code))
   }
 
+  /**
+   * Como `render`, mas o que vem da orientação, do motivo ou de variáveis feitas com eles entra
+   * citado. A citação é do app: quem escreveu o passo não tem como pedir o texto solto.
+   */
+  private renderCited(
+    ctx: Ctx,
+    template: string,
+    cite: (text: string, about: 'orientacao' | 'motivo' | null) => string
+  ): Promise<string> {
+    const given = givenNames(ctx.run.steps)
+    const own = givenTexts(ctx.run.steps)
+    return render(template, async (code) => {
+      const value = await this.evaluate(ctx, code)
+      if (!given.some((name) => mentions(code, name))) return value
+      const text = show(value).trim()
+      return text && cite(text, own.find((name) => mentions(code, name)) ?? null)
+    })
+  }
+
   private closeCell(ctx: Ctx): void {
     ctx.cell?.then((cell) => cell.close()).catch(() => undefined)
     ctx.cell = null
@@ -573,14 +629,24 @@ export class AutomationEngine {
     if (ctx.signal.aborted) throw new Error('Execução cancelada.')
     const frame = ctx.position[ctx.position.length - 1]
 
-    // Continuando depois da aprovação: o passo de aprovação já foi resolvido.
-    if (step.kind === 'approval' && resume && resume.length === 1) return
+    // Continuando depois da aprovação: o passo já foi resolvido. Rejeitado, roda o ramo dele
+    // (ou continua nele, se a pausa foi lá dentro) e a execução termina.
+    if (step.kind === 'approval' && resume) {
+      if (resume[0].branch !== 'rejected') return
+      frame.branch = 'rejected'
+      await this.runSteps(ctx, step.rejected ?? [], resume.length > 1 ? resume.slice(1) : null)
+      throw new Rejected()
+    }
 
     let node = resume ? this.existing(ctx, step) : undefined
     try {
       switch (step.kind) {
         case 'approval': {
-          const message = await this.render(ctx, step.message)
+          const message = await this.renderCited(ctx, step.message, (text, about) =>
+            about === 'motivo'
+              ? `\nMotivo da aprovação anterior:\n${quoted(text)}\n`
+              : `\nOrientação recebida de ${ctx.run.guidance ? senderOf(ctx.run.guidance) : 'você'}:\n${quoted(text)}\n`
+          )
           node = this.record(ctx, step, message)
           node.status = 'waiting'
           ctx.run.approval = { stepId: step.id, message, expiresAt: Date.now() + APPROVAL_TTL }
@@ -588,7 +654,7 @@ export class AutomationEngine {
         }
 
         case 'if': {
-          let branch = resume?.[0].branch
+          let branch = resume?.[0].branch === 'rejected' ? undefined : resume?.[0].branch
           if (!branch) {
             const value = await this.evaluate(ctx, step.condition)
             branch = value ? 'then' : 'else'
@@ -659,6 +725,7 @@ export class AutomationEngine {
           if (to.length === 0) throw new Error('Nenhum destinatário.')
           const invalid = to.find((addr) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr))
           if (invalid) throw new Error(`Endereço inválido: ${invalid}`)
+          this.refuseGivenAddress(ctx, step.to, to)
           if (ctx.emails + to.length > EMAIL_LIMIT) {
             throw new Error(`Limite de ${EMAIL_LIMIT} e-mails por execução atingido (já enviados: ${ctx.emails}).`)
           }
@@ -697,7 +764,7 @@ export class AutomationEngine {
         }
       }
     } catch (err) {
-      if (err instanceof Pause) throw err
+      if (err instanceof Pause || err instanceof Rejected) throw err
       if (node && node.status !== 'failed') {
         Object.assign(node, {
           status: 'failed',
@@ -709,8 +776,40 @@ export class AutomationEngine {
     }
   }
 
+  /**
+   * Regra S16: a orientação e o motivo nunca dizem para quem o e-mail vai. `flowProblems` já barra
+   * o uso direto; aqui para o endereço que chegou por outro caminho, como a resposta de um agente.
+   */
+  private refuseGivenAddress(ctx: Ctx, written: string, to: string[]): void {
+    const texts = givenTexts(ctx.run.steps).map((name) =>
+      name === 'orientacao' ? (ctx.run.guidance?.text ?? '') : ctx.run.nodes.map((n) => n.decision?.reason ?? '').join('\n')
+    )
+    const has = (text: string, address: string): boolean => text.toLowerCase().includes(address.toLowerCase())
+    const refused = to.find((address) => !has(written, address) && texts.some((text) => has(text, address)))
+    if (refused) {
+      throw new Error(
+        `O endereço ${refused} está na orientação ou no motivo, que não podem dizer para quem o e-mail vai. Escreva o endereço no passo.`
+      )
+    }
+  }
+
   private async runAgent(ctx: Ctx, step: AgentStep): Promise<void> {
-    const display = await this.render(ctx, step.prompt)
+    const { guidance } = ctx.run
+    const title = `Orientação para esta execução, ${authorOf(guidance)}`
+    const asked = await this.renderCited(ctx, step.prompt, (text, about) => {
+      const what =
+        about === 'motivo'
+          ? 'Motivo que o dono escreveu ao aprovar ou rejeitar'
+          : about === 'orientacao'
+            ? title
+            : 'Texto feito a partir da orientação ou do motivo desta execução'
+      return `\n\n${cited(what, text)}\n\n`
+    })
+    // O passo que já põe a orientação no pedido não a recebe duas vezes.
+    const placed =
+      givenTexts(ctx.run.steps).includes('orientacao') &&
+      expressionsIn(step.prompt).some((code) => mentions(code, 'orientacao'))
+    const display = guidance && !placed ? `${asked}\n\n${cited(title, guidance.text)}` : asked
     const node = this.record(ctx, step, display)
     // O agente pode levar uma hora: não segura uma página aberta. Abre outra se precisar.
     this.closeCell(ctx)

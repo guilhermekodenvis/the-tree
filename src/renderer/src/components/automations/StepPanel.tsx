@@ -298,7 +298,7 @@ export function StepPanel(props: StepPanelProps) {
   const footer = confirming ? (
     <div className="step-panel__confirm">
       <span className="text-caption">
-        Apagar "{step.name}"{step.kind === 'if' || step.kind === 'loop' ? ' e os passos dentro dele' : ''}?
+        Apagar "{step.name}"{step.kind === 'if' || step.kind === 'loop' || (step.kind === 'approval' && step.rejected?.length) ? ' e os passos dentro dele' : ''}?
       </span>
       <button type="button" className="btn btn--accent" onClick={props.onRemove}>
         Apagar
@@ -503,7 +503,7 @@ function StepFields({
       return (
         <Field
           label="O que você vai aprovar"
-          hint="A execução para aqui até você aprovar ou recusar (expira em 2 dias)."
+          hint={'A execução para aqui até você aprovar ou rejeitar (expira em 2 dias). O motivo que você escrever fica em {{motivo}}.'}
         >
           <CodeField
             key={step.id}

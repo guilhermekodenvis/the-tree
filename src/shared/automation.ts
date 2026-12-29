@@ -92,6 +92,11 @@ export interface ApprovalStep extends StepBase {
   kind: 'approval'
   /** O que você vê ao aprovar; aceita {{expressão}}. */
   message: string
+  /**
+   * Passos que rodam se você rejeitar; a execução termina depois deles. Vazio ou ausente
+   * (automações antigas) = rejeitar encerra na hora.
+   */
+  rejected?: Step[]
 }
 
 /**
@@ -228,9 +233,20 @@ export interface NodeRecord {
   error: string | null
   /** Caminho escolhido (passo "se"). */
   branch?: 'then' | 'else'
+  /** O que você decidiu (passo "aprovação"). */
+  decision?: { approved: boolean; reason: string }
   /** Conversa do agente (passo "agente"). */
   transcript?: ChatItem[]
 }
+
+/** Texto que veio junto do "Rodar agora", e de quem. É sempre dado, nunca código (regra S16). */
+export interface Guidance {
+  text: string
+  from: { kind: 'owner' } | { kind: 'agent'; name: string }
+}
+
+/** Tamanho máximo da orientação e do motivo da aprovação. */
+export const GUIDANCE_LIMIT = 4000
 
 export interface RunResult {
   type: ResultType
@@ -241,7 +257,7 @@ export interface RunResult {
 export interface Frame {
   index: number
   iteration?: number
-  branch?: 'then' | 'else'
+  branch?: 'then' | 'else' | 'rejected'
 }
 
 export interface AutomationRun {
@@ -264,6 +280,8 @@ export interface AutomationRun {
   seen: boolean
   /** Cancelada por "Parar todos": as regras do quadro não levam o card adiante. */
   stopped?: boolean
+  /** Orientação desta execução; ausente = rodou sem texto. */
+  guidance?: Guidance
   error: string | null
   /** Cópia do fluxo no momento da execução (o histórico não muda se você editar). */
   steps: Step[]
@@ -429,6 +447,16 @@ export function todayISO(): string {
 /** Variáveis que todo fluxo já tem. */
 export const BUILTIN_VARS: VarInfo[] = [
   { name: 'agora', type: 'text', detail: 'Data e hora do início da execução' },
+  {
+    name: 'orientacao',
+    type: 'text',
+    detail: 'Orientação escrita ao rodar. Vazia quando não há texto.'
+  },
+  {
+    name: 'motivo',
+    type: 'text',
+    detail: 'Motivo da última aprovação ou rejeição. Vazio quando não há texto.'
+  },
   { name: 'execucao', type: 'object', detail: 'Dados da execução (id, gatilho)' },
   {
     name: 'card',
@@ -463,17 +491,99 @@ function definedBy(step: Step): VarInfo | null {
   return null
 }
 
+export type Branch = 'then' | 'else' | 'body' | 'rejected'
+
+/**
+ * Listas de passos dentro de um passo. Tudo o que percorre o fluxo passa por aqui: um passo
+ * num ramo esquecido escaparia das regras S12 a S14.
+ */
+export function childrenOf(step: Step): { branch: Branch; steps: Step[] }[] {
+  switch (step.kind) {
+    case 'if':
+      return [
+        { branch: 'then', steps: step.then },
+        { branch: 'else', steps: step.else }
+      ]
+    case 'loop':
+      return [{ branch: 'body', steps: step.body }]
+    case 'approval':
+      return [{ branch: 'rejected', steps: step.rejected ?? [] }]
+    default:
+      return []
+  }
+}
+
+/** O mesmo passo com outros passos dentro (cada lista passa por `change`). */
+export function withChildren(step: Step, change: (steps: Step[]) => Step[]): Step {
+  if (step.kind === 'if') return { ...step, then: change(step.then), else: change(step.else) }
+  if (step.kind === 'loop') return { ...step, body: change(step.body) }
+  if (step.kind === 'approval' && step.rejected) return { ...step, rejected: change(step.rejected) }
+  return step
+}
+
 /** Visita todos os passos, em profundidade. */
 export function walk(steps: Step[], visit: (step: Step) => void): void {
   for (const step of steps) {
     visit(step)
-    if (step.kind === 'if') {
-      walk(step.then, visit)
-      walk(step.else, visit)
-    } else if (step.kind === 'loop') {
-      walk(step.body, visit)
-    }
+    for (const child of childrenOf(step)) walk(child.steps, visit)
   }
+}
+
+// ---- Orientação e motivo (regra S16) -------------------------------------------
+
+/** Variáveis com texto que chega na hora de rodar ou de aprovar. */
+export type GivenText = 'orientacao' | 'motivo'
+const GIVEN_TEXTS: GivenText[] = ['orientacao', 'motivo']
+
+/**
+ * As que o app preenche neste fluxo. Automação antiga que já criava uma variável com um desses
+ * nomes continua dona dela: o app não mexe.
+ */
+export function givenTexts(steps: Step[]): GivenText[] {
+  const own = new Set<string>()
+  walk(steps, (step) => {
+    const made = definedBy(step)
+    if (made) own.add(made.name)
+    if (step.kind === 'loop') own.add(step.index).add(step.mode === 'each' ? step.item : '')
+  })
+  return GIVEN_TEXTS.filter((name) => !own.has(name))
+}
+
+/** O código fala desta variável. Na dúvida, diz que sim. */
+export function mentions(code: string, name: string): boolean {
+  const word = name.replace(/[$]/g, '\\$&')
+  return new RegExp(`(?<![\\w$À-ɏ])${word}(?![\\w$À-ɏ])`).test(code)
+}
+
+/** Trechos de código de um texto com {{expressões}}. */
+export const expressionsIn = (text: string): string[] =>
+  [...text.matchAll(/\{\{([\s\S]+?)\}\}/g)].map((match) => match[1])
+
+/** A orientação, o motivo e as variáveis feitas a partir deles. */
+export function givenNames(steps: Step[]): string[] {
+  const names = new Set<string>(givenTexts(steps))
+  for (let before = -1; before !== names.size; ) {
+    before = names.size
+    walk(steps, (step) => {
+      const from = (code: string): boolean => [...names].some((name) => mentions(code, name))
+      if (step.kind === 'set' && step.variable && from(step.code)) names.add(step.variable)
+      if (step.kind === 'loop' && step.mode === 'each' && step.item && from(step.list)) {
+        names.add(step.item)
+      }
+    })
+  }
+  return [...names]
+}
+
+/** A orientação chega a alguém nesta automação: há passo de agente, ou um passo usa a variável. */
+export function usesGuidance(steps: Step[]): boolean {
+  let used = false
+  walk(steps, (step) => {
+    if (step.kind === 'agent' || codeOf(step).some(({ code }) => mentions(code, 'orientacao'))) {
+      used = true
+    }
+  })
+  return used
 }
 
 /** Um campo de um passo que roda código ao executar. */
@@ -547,6 +657,11 @@ export function scopeAt(steps: Step[], stepId: string | null): VarInfo[] {
         if (visit(step.body)) return true
         restore(before)
         collect(step.body)
+      } else if (step.kind === 'approval') {
+        // O ramo "Rejeitado" termina a execução: o que ele cria não chega aos passos de baixo.
+        const before = new Map(found)
+        if (visit(step.rejected ?? [])) return true
+        restore(before)
       }
       add(definedBy(step))
     }
@@ -579,7 +694,8 @@ export function variableError(name: string): string | null {
   if (!name) return 'Dê um nome à variável.'
   if (!IDENTIFIER.test(name)) return 'Use só letras, números e _ (sem espaço; não comece com número).'
   if (RESERVED.has(name)) return `"${name}" é uma palavra reservada do JavaScript.`
-  if (BUILTIN_VARS.some((v) => v.name === name)) return `"${name}" já existe em todo fluxo.`
+  // "orientacao" e "motivo" vieram depois: quem já tinha uma variável assim continua com ela.
+  if (BUILTIN_VARS.some((v) => v.name === name && !GIVEN_TEXTS.includes(name as GivenText))) return `"${name}" já existe em todo fluxo.`
   return null
 }
 
@@ -643,8 +759,12 @@ export function stepProblems(step: Step): string[] {
 /** Problemas do fluxo inteiro, com o passo de cada um. */
 export function flowProblems(steps: Step[]): { step: Step; problems: string[] }[] {
   const out: { step: Step; problems: string[] }[] = []
+  const given = givenNames(steps)
   walk(steps, (step) => {
     const problems = stepProblems(step)
+    if (step.kind === 'email' && expressionsIn(step.to).some((code) => given.some((n) => mentions(code, n)))) {
+      problems.push('A orientação e o motivo não podem dizer para quem o e-mail vai.')
+    }
     if (problems.length > 0) out.push({ step, problems })
   })
   return out
@@ -658,10 +778,8 @@ export function locate(
   for (let index = 0; index < steps.length; index++) {
     const step = steps[index]
     if (step.id === stepId) return { list: steps, index, step }
-    const children =
-      step.kind === 'if' ? [step.then, step.else] : step.kind === 'loop' ? [step.body] : []
-    for (const child of children) {
-      const found = locate(child, stepId)
+    for (const child of childrenOf(step)) {
+      const found = locate(child.steps, stepId)
       if (found) return found
     }
   }

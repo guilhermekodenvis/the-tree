@@ -7,8 +7,10 @@ import {
   describeTrigger,
   flowProblems,
   formatDateTime,
+  locate,
   RUN_STATUS_LABELS,
   scopeAt,
+  usesGuidance,
   type Automation,
   type AutomationSummary
 } from '../../../../shared/automation'
@@ -21,6 +23,7 @@ import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
 import { FlowCanvas, TRIGGER_ID } from './FlowCanvas'
 import { insertStep, moveStep, newStep, positionOf, removeStep, replaceStep } from './flow'
+import { RunNow } from './RunNow'
 import { RunsView } from './RunsView'
 import { StepPanel, TriggerPanel } from './StepPanel'
 
@@ -214,17 +217,13 @@ function AutomationView({
     })
   }
 
-  const runNow = async (): Promise<void> => {
+  const runNow = async (guidance: string): Promise<void> => {
     setError(null)
     if (saveTimer.current) window.clearTimeout(saveTimer.current)
     await flush()
-    try {
-      const runId = await window.api.automations.run(draft.id)
-      onRunChange(runId)
-      onViewChange('runs')
-    } catch (err) {
-      setError(messageOf(err))
-    }
+    const runId = await window.api.automations.run(draft.id, guidance)
+    onRunChange(runId)
+    onViewChange('runs')
   }
 
   const remove = async (): Promise<void> => {
@@ -240,7 +239,7 @@ function AutomationView({
 
   const problems = useMemo(() => flowProblems(draft.steps), [draft.steps])
   const unseen = (runs ?? []).some((r) => !r.seen && ATTENTION.includes(r.status))
-  const step = selected && selected !== TRIGGER_ID ? findStep(draft, selected) : null
+  const step = selected && selected !== TRIGGER_ID ? (locate(draft.steps, selected)?.step ?? null) : null
   const position = step ? positionOf(draft.steps, step.id) : null
 
   return (
@@ -280,15 +279,12 @@ function AutomationView({
             </span>
           </button>
         )}
-        <Button
-          variant="accent"
-          icon="play"
+        <RunNow
           disabled={draft.steps.length === 0}
           title={problems.length > 0 ? 'Há passos por configurar; a execução vai falhar neles.' : undefined}
-          onClick={() => void runNow()}
-        >
-          Rodar agora
-        </Button>
+          used={usesGuidance(draft.steps)}
+          onRun={runNow}
+        />
         {confirmRemove ? (
           <span className="automation__confirm">
             <span className="text-caption">
@@ -408,17 +404,3 @@ function useBoardSnapshot(projectId: string): Board | null {
   return board
 }
 
-function findStep(automation: Automation, id: string) {
-  let found = null as Automation['steps'][number] | null
-  const visit = (list: Automation['steps']): void => {
-    for (const s of list) {
-      if (s.id === id) found = s
-      if (s.kind === 'if') {
-        visit(s.then)
-        visit(s.else)
-      } else if (s.kind === 'loop') visit(s.body)
-    }
-  }
-  visit(automation.steps)
-  return found
-}

@@ -142,9 +142,10 @@ comandos sozinho.
 | S11 | Chave de MCP nunca vai na linha de comando | Outros programas do computador conseguem lê-la ali |
 | S12 | Automação com passo de agente, criada, mudada ou rodada por quem não é o CEO, pede o cartão; apagar pede para qualquer automação | O agente dela roda com bypass: seria um atalho. Apagar não tem volta |
 | S13 | Automação com código, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com o código inteiro à vista | O código decide o que a automação faz, e o agente dela roda com bypass. Desde a 0.1.8 ele também roda isolado (S20), mas o cartão continua: duas travas |
+| S16 | Orientação e motivo são dados: entram citados no pedido, nunca como código nem destinatário | Podem vir de outro agente, e o agente da automação roda com bypass |
 | S14 | Automação com passo de e-mail, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com Para, Assunto e Texto | O e-mail sai da conta do dono |
 
-Onde está cada uma: S1 a S5, S7, S8 e S12 a S14 nesta seção (S5 também em "Agentes cuidando do projeto", S1 em "Anexos no chat"); S6 em
+Onde está cada uma: S1 a S5, S7, S8 e S12 a S14 nesta seção, S16 em "Automações" (S5 também em "Agentes cuidando do projeto", S1 em "Anexos no chat"); S6 em
 "Medidor de uso"; S9 em "O resumo como painel"; S10 em "Quanto tempo a resposta vai levar"; S11 em "MCPs
 cadastrados".
 
@@ -746,6 +747,23 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   gravada (`resume.position`), então a aprovação sobrevive ao app fechar, inclusive
   dentro de loops e "se".
 - **Limite de 20 e-mails por execução** (destinatários somados).
+- **Orientação ao rodar e aprovação com duas saídas (N3 e N4, regra S16, v1.8)**:
+  - "Rodar agora" abre uma caixa com texto opcional (até 4.000 caracteres; passou, não roda, nunca
+    corta). O texto fica em `run.guidance`, com quem escreveu, e na variável `orientacao`.
+  - Vai a **todos** os passos de agente num bloco citado com código sorteado
+    (`automations/guidance.ts`), posto pelo motor. Passo que já usa `{{orientacao}}` não o recebe de
+    novo: a variável vira o bloco ali. Variável feita a partir dela (`givenNames`) também entra citada.
+  - Nunca é destinatário: `flowProblems` barra o uso no "Para", e o motor recusa um endereço que só
+    apareça na orientação ou no motivo, mesmo vindo pela resposta de um agente. Falha para o lado
+    seguro: se o endereço também vier de outro lugar, precisa estar escrito no passo.
+  - De agente (`automation_run`, campo `orientacao`): texto inteiro no cartão. Do CEO: na nota.
+  - Aprovação: "Aprovado" segue para baixo; "Rejeitado" (`ApprovalStep.rejected`) roda o ramo e a
+    execução termina ali, como "Recusada" (o card vai para a coluna de falha, como antes). Ramo vazio
+    ou ausente encerra na hora. O motivo fica em `motivo`. Só a tela decide.
+  - Automação antiga que já tinha variável `orientacao` ou `motivo` continua dona dela
+    (`givenTexts`): o app não escreve por cima.
+  - Passo com passos dentro: tudo o que percorre o fluxo usa `childrenOf`. Um ramo esquecido
+    escaparia das regras S12 a S14.
 - **Horário perdido** (app fechado/PC desligado ou dormindo): por automação, "rodar
   assim que o app abrir" (padrão) ou "pular". Atraso acima de 2 min conta como perdido.
   O agendador confere a cada 30 s e ao voltar da suspensão; mudar o gatilho ou religar

@@ -2,14 +2,17 @@
 // passos. Sempre devolvem uma cópia nova (o estado do React não é alterado no lugar).
 import { agentInfo } from '../../../../shared/agents'
 import {
+  childrenOf,
   STEP_LABELS,
   walk,
+  withChildren,
+  type Branch,
   type Step,
   type StepKind
 } from '../../../../shared/automation'
 
-/** Lista onde um passo pode entrar: a raiz, um caminho de um "se" ou o corpo de um loop. */
-export type Container = null | { stepId: string; branch: 'then' | 'else' | 'body' }
+/** Lista onde um passo pode entrar: a raiz ou uma das listas dentro de um passo. */
+export type Container = null | { stepId: string; branch: Branch }
 
 export interface Slot {
   container: Container
@@ -21,11 +24,9 @@ function listOf(steps: Step[], container: Container): Step[] | null {
   let found: Step[] | null = null
   walk(steps, (step) => {
     if (step.id !== container.stepId) return
-    if (step.kind === 'if' && (container.branch === 'then' || container.branch === 'else')) {
-      found = step[container.branch]
-    } else if (step.kind === 'loop' && container.branch === 'body') {
-      found = step.body
-    }
+    // O ramo de uma aprovação antiga ainda não existe: nasce com o primeiro passo.
+    if (step.kind === 'approval') step.rejected ??= []
+    found = childrenOf(step).find((child) => child.branch === container.branch)?.steps ?? null
   })
   return found
 }
@@ -94,7 +95,7 @@ export function newStep(kind: StepKind, all: Step[]): Step {
     case 'email':
       return { id, kind, name, connectorId: null, to: '', subject: '', body: '' }
     case 'approval':
-      return { id, kind, name, message: '' }
+      return { id, kind, name, message: '', rejected: [] }
     case 'result':
       return { id, kind, name, type: 'text', value: '' }
     case 'moveCard':
@@ -117,12 +118,11 @@ export function replaceStep(steps: Step[], next: Step): Step[] {
       const current = list[index]
       if (current.kind === 'if' && next.kind === 'if') list[index] = { ...next, then: current.then, else: current.else }
       else if (current.kind === 'loop' && next.kind === 'loop') list[index] = { ...next, body: current.body }
+      else if (current.kind === 'approval' && next.kind === 'approval') list[index] = { ...next, rejected: current.rejected }
       else list[index] = next
       return true
     }
-    return list.some((s) =>
-      s.kind === 'if' ? visit(s.then) || visit(s.else) : s.kind === 'loop' ? visit(s.body) : false
-    )
+    return list.some((s) => childrenOf(s).some((child) => visit(child.steps)))
   }
   visit(copy)
   return copy
@@ -130,15 +130,7 @@ export function replaceStep(steps: Step[], next: Step): Step[] {
 
 export function removeStep(steps: Step[], stepId: string): Step[] {
   const strip = (list: Step[]): Step[] =>
-    list
-      .filter((s) => s.id !== stepId)
-      .map((s) =>
-        s.kind === 'if'
-          ? { ...s, then: strip(s.then), else: strip(s.else) }
-          : s.kind === 'loop'
-            ? { ...s, body: strip(s.body) }
-            : s
-      )
+    list.filter((s) => s.id !== stepId).map((s) => withChildren(s, strip))
   return strip(steps)
 }
 
@@ -154,9 +146,7 @@ export function moveStep(steps: Step[], stepId: string, delta: -1 | 1): Step[] {
       list.splice(to, 0, moved)
       return true
     }
-    return list.some((s) =>
-      s.kind === 'if' ? visit(s.then) || visit(s.else) : s.kind === 'loop' ? visit(s.body) : false
-    )
+    return list.some((s) => childrenOf(s).some((child) => visit(child.steps)))
   }
   visit(copy)
   return copy
@@ -168,12 +158,7 @@ export function positionOf(steps: Step[], stepId: string): { index: number; tota
   const visit = (list: Step[]): void => {
     const index = list.findIndex((s) => s.id === stepId)
     if (index !== -1) result = { index, total: list.length }
-    for (const s of list) {
-      if (s.kind === 'if') {
-        visit(s.then)
-        visit(s.else)
-      } else if (s.kind === 'loop') visit(s.body)
-    }
+    for (const s of list) for (const child of childrenOf(s)) visit(child.steps)
   }
   visit(steps)
   return result

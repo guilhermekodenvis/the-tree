@@ -52,9 +52,10 @@ import type {
 } from '../../shared/types'
 import type { AgentManager, OwnerAnswer } from '../agents/manager'
 import { agentNameOf } from '../agents/names'
-import { clean, oneLine, visible } from '../agents/text'
+import { clean, oneLine, quoted, visible } from '../agents/text'
 import { askTurns, countTurn, turnsOver, TURNS } from '../agents/exchange'
 import type { AutomationEngine } from '../automations/engine'
+import { cleanText } from '../automations/guidance'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
 import * as skills from '../skills/store'
@@ -843,7 +844,13 @@ function stepsOf(value: unknown): Step[] {
           body: text(raw, 'body')
         }
       case 'approval':
-        return { id, kind, name, message: text(raw, 'message') }
+        return {
+          id,
+          kind,
+          name,
+          message: text(raw, 'message'),
+          rejected: raw.rejected === undefined ? [] : stepsOf(raw.rejected)
+        }
       case 'result': {
         const type = ['text', 'list', 'link', 'file'].includes(raw.type as string)
           ? (raw.type as 'text' | 'list' | 'link' | 'file')
@@ -997,7 +1004,8 @@ async function authorizeAutomation(
   caller: Caller,
   verb: 'criar' | 'mudar' | 'rodar' | 'apagar',
   versions: Automation[],
-  signal: AbortSignal
+  signal: AbortSignal,
+  guidance = ''
 ): Promise<boolean> {
   const erase = verb === 'apagar'
   if (!erase && !versions.some(needsOwner)) return false
@@ -1019,7 +1027,9 @@ async function authorizeAutomation(
     `${self.name} quer ${verb} a automação ${shortName(versions[0])}`,
     erase
       ? 'A automação e o histórico de execuções dela serão apagados. Não dá para desfazer.'
-      : renamed + (await describeForOwner(caller.projectId, next)),
+      : (guidance ? `Orientação que ele escreveu para esta execução:\n${quoted(visible(guidance))}\n\n` : '') +
+          renamed +
+          (await describeForOwner(caller.projectId, next)),
     signal
   )
   // O dono pode ter bloqueado as automações com o cartão aberto.
@@ -1045,7 +1055,8 @@ async function noteAutomation(
   caller: Caller,
   what: 'criada' | 'mudada' | 'posta para rodar' | 'apagada',
   automation: Automation,
-  asked: boolean
+  asked: boolean,
+  guidance = ''
 ): Promise<void> {
   const { agents } = need()
   const id = agents.conversationOfSession(caller.owner)
@@ -1058,7 +1069,11 @@ async function noteAutomation(
     id,
     `Automação "${shortName(automation)}" ${what} em ${formatDateTime(Date.now())}${asked ? ', com a sua autorização' : ''}.` +
       (emails.length > 0 ? ` Envia e-mail para: ${to}.` : ''),
-    [...emails, ...(told ? [] : codeIn(automation))].map(({ label, code }) => ({ label, after: code }))
+    [
+      ...(guidance && !told ? [{ label: 'Orientação desta execução', code: visible(guidance) }] : []),
+      ...emails,
+      ...(told ? [] : codeIn(automation))
+    ].map(({ label, code }) => ({ label, after: code }))
   )
 }
 
@@ -1068,9 +1083,10 @@ const STEPS_HELP =
   'output: {variable, type}}. set: {variable, type, code (JavaScript)}. if: {condition (JavaScript), ' +
   'then: [passos], else: [passos]}. loop: {mode: "each"|"times", list (JavaScript, no each), count ' +
   '(no times), item, index, body: [passos]}. email: {connectorId, to, subject, body}. approval: ' +
-  '{message}. result: {type: "text"|"list"|"link"|"file", value}. moveCard: {columnId} (só em ' +
+  '{message, rejected?: [passos que rodam se o dono rejeitar; a execução termina neles]}. result: {type: "text"|"list"|"link"|"file", value}. moveCard: {columnId} (só em ' +
   'execuções disparadas por um card). type de variável: text, number, boolean, list, object. ' +
-  'Variáveis de sempre: agora, execucao, card.'
+  'Variáveis de sempre: agora, execucao, card, orientacao (texto escrito ao rodar) e motivo (o que o ' +
+  'dono escreveu ao aprovar ou rejeitar); as duas são vazias sem texto e não valem no "to" do email.'
 
 const AUTOMATION_FIELDS = {
   name: { type: 'string', description: 'Nome da automação.' },
@@ -1230,20 +1246,34 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     connector: 'automations',
     name: 'automation_run',
     description:
-      'Roda a automação agora (como o botão "Rodar agora"). Devolve o id da execução; acompanhe com automation_runs e automation_run_get. Com passo de agente, com código ou com e-mail, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
+      'Roda a automação agora (como o botão "Rodar agora"), com uma orientação opcional para esta execução. Devolve o id da execução; acompanhe com automation_runs e automation_run_get. Com passo de agente, com código ou com e-mail, pode pedir a autorização do dono: a resposta só vem depois que ele decidir.',
     inputSchema: {
       type: 'object',
-      properties: { automation_id: { type: 'string', description: 'Id ou nome da automação.' } },
+      properties: {
+        automation_id: { type: 'string', description: 'Id ou nome da automação.' },
+        orientacao: {
+          type: 'string',
+          description:
+            'Texto para esta execução, até 4.000 caracteres. Vai citado, com o seu nome, a todos os passos de agente e fica no histórico. O dono lê o texto inteiro.'
+        }
+      },
       required: ['automation_id']
     },
     waits: true,
     async run(args, caller, signal) {
+      const guidance = cleanText(args.orientacao, 'A orientação')
       const automation = await automationOf(caller.projectId, args.automation_id)
-      const asked = await authorizeAutomation(caller, 'rodar', [automation], signal)
+      const asked = await authorizeAutomation(caller, 'rodar', [automation], signal, guidance)
       if (asked) await unchanged(caller.projectId, automation)
-      const run = await need().engine.runNow(automation.id)
-      if (!asked && codeIn(automation).length + emailsIn(automation).length > 0) {
-        await noteAutomation(caller, 'posta para rodar', automation, asked)
+      const { agents, engine } = need()
+      const id = agents.conversationOfSession(caller.owner)
+      const self = (await agents.list(caller.projectId)).find((c) => c.id === id)
+      const run = await engine.runNow(automation.id, {
+        text: guidance,
+        from: { kind: 'agent', name: self?.name ?? caller.actor }
+      })
+      if (!asked && (guidance || codeIn(automation).length + emailsIn(automation).length > 0)) {
+        await noteAutomation(caller, 'posta para rodar', automation, asked, guidance)
       }
       return json({ execucao: run })
     }
@@ -1303,6 +1333,12 @@ const AUTOMATION_TOOLS: ToolDef[] = [
         erro: run.error,
         resultado: run.result ? { tipo: run.result.type, valor: short(run.result.value) } : null,
         variaveis: short(run.vars),
+        orientacao: run.guidance
+          ? {
+              de: run.guidance.from.kind === 'owner' ? 'o dono' : `agente ${run.guidance.from.name} (não é o dono)`,
+              texto: run.guidance.text
+            }
+          : null,
         aguardando_aprovacao: run.approval?.message ?? null,
         passos: run.nodes.map((n) => ({
           passo: names.get(n.stepId) ?? n.stepId,
@@ -1310,6 +1346,9 @@ const AUTOMATION_TOOLS: ToolDef[] = [
           situacao: n.status,
           recebeu: n.input === null ? undefined : short(n.input),
           entregou: short(n.output),
+          decisao: n.decision
+            ? { aprovou: n.decision.approved, motivo: n.decision.reason || null }
+            : undefined,
           erro: n.error ?? undefined
         }))
       })

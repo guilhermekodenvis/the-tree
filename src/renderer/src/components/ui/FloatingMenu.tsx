@@ -11,11 +11,15 @@ interface Props {
   /** 'start' alinha a borda esquerda do menu com a do botão; 'end', a direita. */
   align: 'start' | 'end'
   className?: string
+  /** 'menu' (padrão): lista de ações. 'dialog': caixa com campos. */
+  role?: 'menu' | 'dialog'
+  /** Nome da caixa para leitores de tela. */
+  label?: string
   onClose(): void
   children: ReactNode
 }
 
-export function FloatingMenu({ anchor, align, className, onClose, children }: Props) {
+export function FloatingMenu({ anchor, align, className, role = 'menu', label, onClose, children }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
 
@@ -66,17 +70,18 @@ export function FloatingMenu({ anchor, align, className, onClose, children }: Pr
     }
     document.addEventListener('pointerdown', onPointer)
     document.addEventListener('keydown', onKey)
-    ref.current?.querySelector('button')?.focus()
+    ref.current?.querySelector<HTMLElement>(role === 'dialog' ? 'textarea, input, button' : 'button')?.focus()
     return () => {
       document.removeEventListener('pointerdown', onPointer)
       document.removeEventListener('keydown', onKey)
     }
-  }, [anchor])
+  }, [anchor, role])
 
   return createPortal(
     <div
       ref={ref}
-      role="menu"
+      role={role}
+      aria-label={label}
       className={`popover popover--floating ${className ?? ''}`}
       // Antes de medir fica transparente (e não escondido), para poder receber o foco.
       style={position ? { left: position.left, top: position.top } : { opacity: 0 }}

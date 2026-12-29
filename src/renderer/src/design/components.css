@@ -2583,6 +2583,70 @@ button.group__title:hover {
   flex: 1;
 }
 
+/*
+ * Aprovação: "Aprovado" segue para baixo e "Rejeitado" sai pelo lado. A coluna vazia da
+ * esquerda, do tamanho da direita, deixa o passo no eixo do fluxo.
+ */
+.flow-approval {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+}
+
+.flow-approval__main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  grid-column: 2;
+}
+
+.flow-approval__line {
+  position: relative;
+  flex: 1;
+  width: 2px;
+  min-height: 28px;
+  background: var(--flow-line);
+}
+
+.flow-approval__line .flow-branch__label {
+  left: var(--space-2);
+}
+
+.flow-approval__side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-self: start;
+  grid-column: 3;
+  min-width: calc(var(--size-flow-node) / 2);
+  padding-top: 32px;
+  padding-left: var(--space-6);
+}
+
+/* Sai do meio do passo, vai para o lado e desce até o ramo. */
+.flow-approval__side::before {
+  content: '';
+  position: absolute;
+  top: 32px;
+  left: 0;
+  width: calc(50% + var(--space-6) / 2 + 1px);
+  height: 2px;
+  background: var(--flow-line);
+}
+
+.flow-approval__side > .flow-branch__label {
+  top: 10px;
+  left: var(--space-3);
+}
+
+.flow-approval__empty {
+  width: calc(var(--size-flow-node) / 2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  text-align: center;
+}
+
 /* Loop: uma caixa tracejada em volta do corpo. */
 .flow-loop {
   display: flex;
@@ -2883,6 +2947,63 @@ button.group__title:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.approval__guidance {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle-hover);
+}
+
+.approval .permission__actions {
+  align-items: center;
+}
+
+.approval .field {
+  resize: vertical;
+}
+
+.approval__result {
+  overflow-wrap: anywhere;
+}
+
+.guidance > summary {
+  cursor: pointer;
+  font-weight: var(--weight-semibold);
+}
+
+.guidance > .approval__message {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.run-now {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.run-now__text {
+  max-height: 240px;
+  resize: vertical;
+}
+
+.run-now__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.text-count {
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+}
+
+.text-count--over {
+  color: var(--color-danger);
+  font-weight: var(--weight-semibold);
 }
 
 .run-result__list {

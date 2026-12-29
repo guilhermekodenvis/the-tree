@@ -238,6 +238,24 @@ export function FlowCanvas(props: Props) {
                 repete
               </span>
             </div>
+          ) : step.kind === 'approval' && (mode === 'edit' || step.rejected?.length) ? (
+            <div className="flow-approval">
+              <div className="flow-approval__main">
+                {node(step)}
+                <span className="flow-approval__line">
+                  <span className="flow-branch__label flow-branch__label--then">Aprovado</span>
+                </span>
+              </div>
+              <div className="flow-approval__side">
+                <span className="flow-branch__label flow-branch__label--else">Rejeitado</span>
+                {sequence(step.rejected ?? [], { stepId: step.id, branch: 'rejected' })}
+                {step.rejected?.length ? (
+                  <span className="flow-end">Fim</span>
+                ) : (
+                  <span className="flow-approval__empty">Sem passos aqui, rejeitar encerra a execução.</span>
+                )}
+              </div>
+            </div>
           ) : (
             node(step)
           )}
