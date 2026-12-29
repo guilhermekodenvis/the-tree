@@ -3616,6 +3616,15 @@ button.group__title:hover {
   overflow-y: auto;
 }
 
+.modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-6) var(--space-4);
+  border-top: 1px solid var(--color-stroke);
+}
+
 /* Pesquisa: a janela começa no alto e não pula de lugar conforme os resultados chegam. */
 .modal-backdrop--top {
   align-items: flex-start;

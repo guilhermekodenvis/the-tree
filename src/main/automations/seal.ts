@@ -73,7 +73,21 @@ const FIELDS: Record<string, string> = {
 interface Line {
   key: string
   label: string
-  text: string
+  /** Campo e valor por extenso, um por item. */
+  fields: string[]
+}
+
+/** O valor de um campo, sem os termos do arquivo ("null", chaves e aspas). */
+function said(value: unknown): string {
+  if (value === null || value === undefined) return 'o padrão'
+  if (typeof value === 'string') return value || '(vazio)'
+  if (Array.isArray(value)) return value.map(said).join(', ') || '(nenhuma)'
+  if (typeof value === 'object') {
+    return Object.entries(value)
+      .map(([key, v]) => `${(FIELDS[key] ?? key).toLowerCase()} ${said(v)}`)
+      .join(', ')
+  }
+  return String(value)
 }
 
 /** Cada passo por extenso, com todos os campos, na ordem em que aparece. */
@@ -90,18 +104,14 @@ function lines(seal: ContentSeal): Line[] {
       .filter(([, value]) => !(Array.isArray(value) && value.some((v) => typeof v === 'object')))
       .filter(([key]) => key !== 'id' && key !== 'kind')
       .map(([key, value]) => {
-        const shown =
-          key === 'skills' && Array.isArray(value)
-            ? value.map((id) => names.get(id) ?? id).join(', ')
-            : typeof value === 'string'
-              ? value
-              : JSON.stringify(value)
-        return `${FIELDS[key] ?? key}: ${visible(shown ?? '')}`
+        const named =
+          key === 'skills' && Array.isArray(value) ? value.map((id) => names.get(id) ?? id) : value
+        return `${FIELDS[key] ?? key}: ${visible(said(named))}`
       })
     found.push({
       key: `${step.id}#${times}`,
       label: `${STEP_LABELS[step.kind] ?? step.kind} "${visible(oneLine(step.name))}"`,
-      text: fields.join('\n')
+      fields
     })
   })
   return found
@@ -126,14 +136,17 @@ export function changesBetween(before: ContentSeal, now: ContentSeal): NoteChang
   const newKeys = new Set(fresh.map((l) => l.key))
   for (const line of fresh) {
     const was = oldByKey.get(line.key)
-    if (!was) changes.push({ label: `Passo novo: ${line.label}`, before: '', after: line.text })
-    else if (was.text !== line.text || was.label !== line.label) {
-      changes.push({ label: line.label, before: was.text, after: line.text })
+    if (!was) changes.push({ label: `Passo novo: ${line.label}`, before: '', after: line.fields.join('\n') })
+    else {
+      // Só o que mudou: o dono não precisa achar a diferença no meio do passo inteiro.
+      const before = was.fields.filter((f) => !line.fields.includes(f)).join('\n')
+      const after = line.fields.filter((f) => !was.fields.includes(f)).join('\n')
+      if (before || after) changes.push({ label: line.label, before, after })
     }
   }
   for (const line of old) {
     if (!newKeys.has(line.key)) {
-      changes.push({ label: `Passo tirado: ${line.label}`, before: line.text, after: '' })
+      changes.push({ label: `Passo tirado: ${line.label}`, before: line.fields.join('\n'), after: '' })
     }
   }
   const [from, to] = [outline(before.steps), outline(now.steps)]

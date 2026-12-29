@@ -951,7 +951,7 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   (clicar, escrever, escolher). O CEO não pede para ler e pede para mexer. Fica só na memória: acaba
   quando a conversa ou o app fecha, ou quando o dono retira o site em Configurações da conversa, em
   "Sites com a sua conta" (vale já para o próximo clique). Automação: só os sites que o dono marcou nela,
-  no painel do início, cada um com o seu nível, **"Só ler" (o padrão) ou "Ler e mexer"**. Quem marcou antes
+  no painel do gatilho, cada um com o seu nível, **"Só ler" (o padrão) ou "Ler e mexer"**. Quem marcou antes
   de haver nível fica em "Só ler". A recusa também vira uma linha no histórico (`webSites`, gravado por `automations:setWebSites`; `engine.save` e as ferramentas não mexem).
 - **O sim do dono vale para o conteúdo que ele viu** (`automations/seal.ts`, a "impressão digital"):
   passos, prompts, códigos, o **texto** das skills usadas (seguem no disco, fora da automação) e a
@@ -1014,8 +1014,11 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   atualizações" / "Reiniciar e atualizar".
 - **Cópia dos dados antes de instalar** (v1.8, `src/main/backup.ts`): em "Reiniciar agora" e ao
   fechar com versão baixada, a pasta de dados vai para `<dados>\copias`, as 2 últimas. **Sem a
-  cópia, a versão nova não entra**: o app reabre na atual e a faixa diz por quê (ao fechar, um
-  aviso do Windows). "Ver as cópias dos dados", no menu do ícone, abre a pasta.
+  cópia, a versão nova não entra**: o app reabre na atual e a faixa diz por quê, com quanto falta de
+  espaço (ao fechar, um aviso do Windows, e a faixa na próxima abertura). Nela, **só o dono** pode
+  "Atualizar sem cópia" (decisão do CEO, 29/12): o risco escrito, um segundo clique, e vale só aquela
+  vez. Fechar o app nunca instala sem cópia. "Ver as cópias dos dados", no menu do ícone, abre uma
+  janela que diz o que entra e que **o que ele apagou continua nas 2 últimas cópias**.
 - Roda **depois** de parar tudo e gravar: o Windows recusa trocar um arquivo que está sendo
   copiado, e uma conversa gravada naquele instante se perderia (medido).
 - Entra tudo, menos o que está na lista `LEFT_OUT`: as contas do navegador, os caches, os

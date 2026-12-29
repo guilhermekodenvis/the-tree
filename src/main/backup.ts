@@ -8,7 +8,8 @@
 // Só pode rodar com o app já parado e tudo gravado: o Windows não deixa trocar um arquivo que
 // está sendo copiado, e a conversa que tentasse gravar naquele instante perderia a gravação.
 import { app } from 'electron'
-import { copyFile, mkdir, readdir, rename, rm } from 'node:fs/promises'
+import type { BackupFailure, DataBackup } from '../shared/types'
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const KEEP = 2
@@ -22,6 +23,7 @@ const UNFINISHED = '.incompleta'
 const LEFT_OUT = new Set(
   [
     'copias',
+    'copia-falhou.json',
     // As contas abertas no navegador: não se duplicam.
     'browser-profile',
     'browser-temp',
@@ -70,6 +72,66 @@ export async function listBackups(): Promise<string[]> {
   })
   const when = (name: string): string => name.slice(name.indexOf('_'))
   return names.filter((n) => NAME.test(n)).sort((a, b) => when(b).localeCompare(when(a)))
+}
+
+/** As cópias, com a versão que as fez e a hora (que estão no nome da pasta). */
+export async function backupsMade(): Promise<DataBackup[]> {
+  return (await listBackups()).map((name) => {
+    const [, version, day, time] = name.match(/^versao-(.+)_([\d-]{10})_([\d-]{8})$/) ?? []
+    return { version, at: new Date(`${day}T${time.replaceAll('-', ':')}`).getTime() }
+  })
+}
+
+// ---- Quando a cópia falha -----------------------------------------------------------
+
+/** Falhou ao fechar o app: fica escrito, para a faixa dizer ao abrir de novo. */
+const failureFile = (): string => join(app.getPath('userData'), 'copia-falhou.json')
+
+const GB = 1024 ** 3
+
+async function sizeOf(path: string): Promise<number> {
+  const entries = await readdir(path, { withFileTypes: true }).catch(() => [])
+  const sizes = entries.map((entry) => {
+    const inner = join(path, entry.name)
+    if (entry.isDirectory()) return sizeOf(inner)
+    return entry.isFile() ? stat(inner).then((s) => s.size, () => 0) : 0
+  })
+  return (await Promise.all(sizes)).reduce((sum, size) => sum + size, 0)
+}
+
+/** Por que falhou, e quanto falta de espaço (com folga, para não faltar de novo). */
+export async function whyFailed(err: unknown): Promise<BackupFailure> {
+  if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOSPC') return { space: false, missingGb: null }
+  try {
+    const root = app.getPath('userData')
+    const disk = await statfs(root)
+    const names = (await readdir(root)).filter((name) => !LEFT_OUT.has(name.toLowerCase()))
+    const sizes = await Promise.all(
+      names.map(async (name) => (await sizeOf(join(root, name))) || (await stat(join(root, name))).size)
+    )
+    const missing = sizes.reduce((sum, size) => sum + size, 0) - disk.bavail * disk.bsize
+    return { space: true, missingGb: Math.max(1, Math.ceil(missing / GB + 0.5)) }
+  } catch {
+    return { space: true, missingGb: null }
+  }
+}
+
+export async function rememberFailure(failure: BackupFailure): Promise<void> {
+  // Com o disco cheio pode não caber nem isto: aí a faixa aparece como sempre.
+  await writeFile(failureFile(), JSON.stringify(failure)).catch(() => undefined)
+}
+
+/** Lê e esquece: vale para esta abertura do app. */
+export async function takeFailure(): Promise<BackupFailure | null> {
+  try {
+    const raw = JSON.parse(await readFile(failureFile(), 'utf8')) as Partial<BackupFailure>
+    const gb = raw.missingGb
+    return { space: raw.space === true, missingGb: typeof gb === 'number' && gb > 0 ? gb : null }
+  } catch {
+    return null
+  } finally {
+    await rm(failureFile(), { force: true }).catch(() => undefined)
+  }
 }
 
 /** Copia a pasta. Atalhos não são seguidos: poderiam levar a qualquer lugar do disco. */

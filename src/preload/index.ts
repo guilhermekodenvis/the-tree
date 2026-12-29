@@ -87,8 +87,13 @@ const api: TreeApi = {
   updates: {
     state: () => ipcRenderer.invoke('updates:state'),
     check: () => ipcRenderer.invoke('updates:check'),
-    install: () => ipcRenderer.invoke('updates:install'),
+    install: (withoutBackup) => ipcRenderer.invoke('updates:install', withoutBackup),
     onChange: (listener) => listen<UpdateState>('updates:changed', listener)
+  },
+  backups: {
+    list: () => ipcRenderer.invoke('backups:list'),
+    openFolder: () => ipcRenderer.invoke('backups:openFolder'),
+    onOpen: (listener) => listen<null>('backups:open', listener)
   },
   attachments: {
     save: (name, bytes) => ipcRenderer.invoke('attachments:save', name, bytes),

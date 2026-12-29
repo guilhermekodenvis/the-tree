@@ -96,7 +96,8 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   teste com mais uma opção depois do `--`: `--simular-atualizacao=0.1.7`. Vale só
   em desenvolvimento. "Reiniciar agora" faz a cópia dos dados de verdade (em `copias/` da pasta de
   teste) e reabre o app sem instalar; fora do `npm run teste` a tela reaberta fica vazia. Para ver a
-  cópia falhar, ponha um arquivo chamado `copias` no lugar da pasta; `--copia-falhou` abre com o aviso.
+  cópia falhar, ponha um arquivo chamado `copias` no lugar da pasta; ou escreva
+  `{"space":true,"missingGb":2}` em `<dados>/copia-falhou.json` antes de abrir, para ver a faixa da falha.
 - **Contas de mentira no navegador**: `npm run teste -- --simular-contas`. Ligue o Navegador em Conectores e
   clique em "Abrir para entrar nas contas": abre `contas.teste`, onde "Entrar" já entra, sem senha. Feche a
   janela e peça a um agente `http://painel.teste` com as contas; os cartões são os de verdade. "Publicar"

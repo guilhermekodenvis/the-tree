@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
-import { backupData, backupsDir, listBackups } from '../src/main/backup'
+import { backupData, backupsDir, backupsMade, listBackups, rememberFailure, takeFailure, whyFailed } from '../src/main/backup'
 
 const root = process.env.THE_TREE_TEST_DATA ?? ''
 function put(path: string, text: string): void {
@@ -35,9 +35,20 @@ describe('Cópia dos dados', () => {
     await backupData(at(2))
     await backupData(at(3))
     const names = await listBackups()
+    assert.deepEqual(await backupsMade(), [3, 2].map((day) => ({ version: '0.0.0', at: at(day).getTime() })))
     assert.deepEqual(names, ['versao-0.0.0_2027-01-03_10-00-00', 'versao-0.0.0_2027-01-02_10-00-00'])
     assert.deepEqual(readdirSync(backupsDir()).sort(), ['minha-pasta', ...[...names].sort()])
     assert.ok(existsSync(join(root, 'projects.json')))
+  })
+
+  it('a falha fica escrita para a próxima abertura, uma vez, com o espaço que falta', async () => {
+    const full = await whyFailed(Object.assign(new Error('cheio'), { code: 'ENOSPC' }))
+    assert.equal(full.space, true)
+    assert.ok((full.missingGb ?? 0) >= 1)
+    assert.deepEqual(await whyFailed(new Error('outro')), { space: false, missingGb: null })
+    await rememberFailure({ space: true, missingGb: 3 })
+    assert.deepEqual(await takeFailure(), { space: true, missingGb: 3 })
+    assert.equal(await takeFailure(), null)
   })
 
   it('se a cópia falha, as que já existiam continuam e nada fica pela metade', async () => {

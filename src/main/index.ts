@@ -206,7 +206,11 @@ async function start(): Promise<void> {
 
   // Aberto pelo Windows ao ligar: começa escondido, só na bandeja.
   mainWindow = createWindow(!process.argv.includes(HIDDEN_ARG))
-  createTray({ show: () => void showWindow(), quit: () => app.quit() })
+  createTray({
+    show: () => void showWindow(),
+    showBackups: () => showWindow().webContents.send('backups:open', null),
+    quit: () => app.quit()
+  })
   await engine.init()
   // A chave do Gemini (que saiu do app) não fica guardada sem uso. Falhar aqui não
   // pode impedir o app de abrir.
@@ -244,7 +248,7 @@ async function start(): Promise<void> {
         if (!Notification.isSupported()) return
         new Notification({
           title: 'A atualização ficou para depois',
-          body: 'Não deu para guardar a cópia dos seus dados. Confira o espaço livre no disco.',
+          body: 'Não deu para guardar a cópia dos seus dados. Abra o The Tree para ver o que fazer.',
           icon: appIcon
         }).show()
       })

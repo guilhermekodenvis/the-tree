@@ -21,6 +21,7 @@ import { McpScreen } from './components/McpScreen'
 import { QuickChatList, QuickChatScreen } from './components/QuickChats'
 import { SearchWindow } from './components/SearchWindow'
 import { WaitingForYou } from './components/WaitingForYou'
+import { BackupsWindow } from './components/BackupsWindow'
 import { UpdateBanner } from './components/UpdateBanner'
 import type { WaitingRow } from '../../shared/activity'
 import { useActivity } from './lib/activity'
@@ -305,6 +306,7 @@ export function App() {
           />
         ))}
       </div>
+      <BackupsWindow />
       {searching && (
         <SearchWindow projects={projects.projects} onOpen={goTo} onClose={closeSearch} />
       )}

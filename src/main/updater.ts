@@ -11,19 +11,17 @@
 // estivesse baixada. "Reiniciar agora" guarda a cópia dos dados e só reabre o app.
 //
 // Antes de instalar, por qualquer caminho, os dados são copiados (ver backup.ts). Sem a
-// cópia, a versão nova não entra.
+// cópia, a versão nova não entra: só o dono, na faixa e com o risco escrito, instala sem ela, e
+// só aquela vez. Fechar o app nunca instala sem cópia.
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { UpdateState } from '../shared/types'
 import { onWorking } from './agents/working'
-import { backupData } from './backup'
+import { backupData, rememberFailure, takeFailure, whyFailed } from './backup'
 
 const CHECK_EVERY_MS = 60 * 60 * 1000
 
 const SIMULATE_ARG = '--simular-atualizacao='
-
-/** O app reabriu sem atualizar, porque a cópia dos dados falhou: a faixa diz isso. */
-const BACKUP_FAILED_ARG = '--copia-falhou'
 
 let state: UpdateState = {
   current: app.getVersion(),
@@ -32,10 +30,12 @@ let state: UpdateState = {
   error: null,
   working: 0,
   saving: false,
-  backupFailed: process.argv.includes(BACKUP_FAILED_ARG)
+  backupFailed: null
 }
 /** "Reiniciar agora": instala e abre de novo. Sem ele, instala ao fechar e fica fechado. */
 let restart = false
+/** "Atualizar mesmo assim": o dono leu o risco e mandou. Vale só para este fechamento. */
+let withoutBackup = false
 let notify: (state: UpdateState) => void = () => undefined
 
 function set(change: Partial<UpdateState>): void {
@@ -53,6 +53,7 @@ export function startUpdater(hooks: {
   onReady(version: string): void
 }): void {
   notify = hooks.onChange
+  void takeFailure().then((backupFailed) => backupFailed && set({ backupFailed }))
   onWorking((working) => set({ working }))
   if (!app.isPackaged) {
     const simulated = process.argv.find((arg) => arg.startsWith(SIMULATE_ARG))
@@ -95,10 +96,12 @@ export async function checkNow(): Promise<void> {
 }
 
 /** Fecha e instala a versão baixada (ver `finishQuit`); o app abre de novo sozinho. */
-export function installNow(): void {
+export function installNow(skipBackup = false): void {
   if (state.status !== 'ready' || restart) return
   restart = true
-  set({ saving: true })
+  // Sem ter falhado antes, não há por que pular: a tela só oferece depois da falha.
+  withoutBackup = skipBackup && state.backupFailed !== null
+  set({ saving: !withoutBackup })
   app.quit()
 }
 
@@ -108,13 +111,14 @@ export function installNow(): void {
  */
 export async function finishQuit(onBackupFailed: () => void): Promise<void> {
   if (state.status !== 'ready') return app.quit()
-  const args = process.argv.slice(1).filter((arg) => arg !== BACKUP_FAILED_ARG)
+  const args = process.argv.slice(1)
   try {
-    await backupData()
+    if (!withoutBackup) await backupData()
   } catch (err) {
     console.error('Falha ao guardar a cópia dos dados; a versão nova não foi instalada:', err)
     autoUpdater.autoInstallOnAppQuit = false
-    if (restart) app.relaunch({ args: [...args, BACKUP_FAILED_ARG] })
+    await rememberFailure(await whyFailed(err))
+    if (restart) app.relaunch({ args })
     else onBackupFailed()
     return app.quit()
   }

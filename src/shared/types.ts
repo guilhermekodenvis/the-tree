@@ -79,8 +79,22 @@ export interface UpdateState {
   working: number
   /** Guardando a cópia dos dados, antes de instalar. */
   saving: boolean
-  /** O app reabriu sem atualizar: a cópia dos dados falhou. */
-  backupFailed: boolean
+  /** A versão nova não entrou porque a cópia dos dados falhou; null = não falhou. */
+  backupFailed: BackupFailure | null
+}
+
+export interface BackupFailure {
+  /** Faltou espaço no disco. */
+  space: boolean
+  /** Quanto liberar, em GB, se o app souber. */
+  missingGb: number | null
+}
+
+/** Uma cópia dos dados guardada antes de atualizar. */
+export interface DataBackup {
+  /** Versão do app que guardou. */
+  version: string
+  at: number
 }
 
 /** Conta de um agente, mostrada como conector. */
@@ -644,8 +658,16 @@ export interface TreeApi {
     /** Confere agora se há versão nova. */
     check(): Promise<void>
     /** Reinicia o app instalando a versão baixada. */
-    install(): Promise<void>
+    /** `withoutBackup`: sem a cópia dos dados. Só depois de ela falhar, e só o dono, na faixa. */
+    install(withoutBackup?: boolean): Promise<void>
     onChange(listener: (state: UpdateState) => void): () => void
+  }
+  backups: {
+    /** As cópias dos dados, da mais nova para a mais antiga. */
+    list(): Promise<DataBackup[]>
+    openFolder(): Promise<void>
+    /** "Ver as cópias dos dados", no menu do ícone. */
+    onOpen(listener: () => void): () => void
   }
   activity: {
     // Sinais das conversas: trabalhando, aguardando você, resposta nova, parou com erro.

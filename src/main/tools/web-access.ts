@@ -154,7 +154,7 @@ export function accessOf(caller: Caller): Access {
           await tell(caller, `Não usou a sua conta em ${host}. ${OFF[off]}`)
           throw new Error(`${OFF[off]} Sem as contas (sem com_contas), dá para abrir ${host}.`)
         }
-        const where = 'na aba Automações, no início, em "Sites com a sua conta"'
+        const where = 'na aba Automações, no gatilho, em "Sites com a sua conta"'
         if (marked) {
           await tell(caller, `Não mexeu em ${host} com a sua conta: ele está em "${SITE_LEVELS.read}".`)
           throw new Error(

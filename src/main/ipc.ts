@@ -9,6 +9,7 @@ import type {
   ToolConnectorId,
   WebBrowserInfo
 } from '../shared/types'
+import { mkdir } from 'node:fs/promises'
 import * as projects from './projects/store'
 import * as projectSettings from './projects/settings'
 import * as mcpStore from './mcp/store'
@@ -43,6 +44,7 @@ import { currentUsage } from './usage/state'
 import { activityList, setViewing, startActivity, windowFocused } from './agents/activity'
 import type { ConversationTarget } from './agents/activity'
 import { startTiming, timingList } from './agents/timing'
+import { backupsDir, backupsMade } from './backup'
 import { checkNow, installNow, updateState } from './updater'
 
 /** Envia um aviso para todas as janelas abertas. */
@@ -511,7 +513,14 @@ export function registerIpc(hooks: {
 
   ipcMain.handle('updates:state', () => updateState())
   ipcMain.handle('updates:check', () => checkNow())
-  ipcMain.handle('updates:install', () => installNow())
+  ipcMain.handle('updates:install', (_e, withoutBackup: unknown) =>
+    installNow(withoutBackup === true)
+  )
+  ipcMain.handle('backups:list', () => backupsMade())
+  ipcMain.handle('backups:openFolder', async () => {
+    await mkdir(backupsDir(), { recursive: true })
+    await shell.openPath(backupsDir())
+  })
 
   ipcMain.handle('attachments:save', (_e, name: string, bytes: Uint8Array) =>
     attachments.saveBytes(String(name ?? 'anexo'), bytes)
