@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { agentInfo, menuModels, type Choice } from '../../../shared/agents'
 import { MAX_WAITING, RESUMES } from '../../../shared/chat'
+import { authorLabel } from '../../../shared/board'
 import { whenText } from '../../../shared/usage'
 import type {
   AgentId,
@@ -10,6 +11,7 @@ import type {
   ChatItem,
   ConversationPreset,
   LongText,
+  MessageAuthor,
   NoteChange,
   PickedSkill,
   QuestionAnswers,
@@ -108,6 +110,17 @@ function statusText(chat: Chat, starting: boolean): string {
       : 'Conversa salva. Envie uma mensagem para continuar.'
   }
   return STATUS_LABEL[chat.status]
+}
+
+/** De quem veio: outro agente, ou um card do quadro com quem escreveu cada texto. */
+function fromText({ name, card }: MessageAuthor): string {
+  if (!card) return `De ${name}`
+  const labels = [...new Set(card.parts.map(authorLabel))]
+  const each =
+    labels.length === 1
+      ? labels
+      : card.parts.map((p) => `${p.field === 'title' ? 'Título' : 'Descrição'}: ${authorLabel(p)}`)
+  return `Card movido por ${card.moved ?? 'você'} · ${each.join(' · ')}`
 }
 
 export function ChatView(props: Props) {
@@ -566,7 +579,7 @@ export function ChatItemView({
       }
       const bubble = (
         <div className={`bubble ${item.from ? 'bubble--agent' : 'bubble--user'}`}>
-          {item.from && <div className="bubble__from">De {item.from.name}</div>}
+          {item.from && <div className="bubble__from">{fromText(item.from)}</div>}
           {item.news && item.news.length > 0 && <NewsTag entries={item.news} />}
           {item.skills && item.skills.length > 0 && (
             <div className="chip-row">

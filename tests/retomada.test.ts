@@ -155,7 +155,8 @@ describe('S22: continuar quando o limite renovar', () => {
   })
 
   it('FC10.2: fechar e abrir o app não zera a conta, e o que venceu fechado vira pergunta', async () => {
-    ;(manager as unknown as { resumes: LimitResume }).resumes.start(clock)
+    const { resumes } = manager as unknown as { resumes: LimitResume }
+    resumes.start(clock)
     const { dev, w } = await ready()
     const first = await soon()
     limit(dev, first)
@@ -163,11 +164,11 @@ describe('S22: continuar quando o limite renovar', () => {
     const at = await soon()
     limit(dev, at)
     const file = join(app.getPath('userData'), 'limit-resume.json')
-    const saved = await until('a hora ir para o disco', () => {
-      const entry = JSON.parse(readFileSync(file, 'utf8'))[dev.id]
-      return entry?.resume?.at === at && entry
-    })
+    // Ler enquanto o app grava faria o Windows recusar a troca do arquivo.
+    await resumes.flush()
+    const saved = JSON.parse(readFileSync(file, 'utf8'))[dev.id]
     assert.equal(saved.tries, 1)
+    assert.equal(saved.resume.at, at)
     const went: number[] = []
     const again = new LimitResume({
       changed: () => undefined,

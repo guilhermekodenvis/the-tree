@@ -6,11 +6,12 @@ import { describe, it } from 'node:test'
 import type { AutomationRun, SiteLevel, Step, WebSite } from '../src/shared/automation'
 import type { CardActor } from '../src/shared/board'
 import * as boards from '../src/main/boards/store'
+import { CardHandoff } from '../src/main/boards/handoff'
 import { BoardRules } from '../src/main/boards/rules'
 import * as projects from '../src/main/projects/store'
 import * as skills from '../src/main/skills/store'
 import { cells } from './fakes/isolation'
-import { engine, until, world } from './world'
+import { engine, manager, until, world } from './world'
 
 const agentStep = (prompt: string, skillIds: string[] = [], id = 'p'): Step => ({
   id, kind: 'agent', name: 'Relatar', agent: 'claude', model: null, effort: null,
@@ -119,7 +120,7 @@ describe('G1: mudar a automação suspende os sites com as contas', () => {
 
   it('M4: card que um agente escreveu, ou editou, tira as contas da execução', async () => {
     const w = await world()
-    const rules = new BoardRules(engine, { notify: () => undefined })
+    const rules = new BoardRules(engine, { notify: () => undefined }, new CardHandoff(manager))
     const made = await engine.create(w.projectId, 'Do quadro')
     await engine.save({ ...made, steps: [{ id: 'a', name: 'Ok', kind: 'approval', message: 'Pode?' }] })
     await engine.setWebSites(made.id, [SITE])

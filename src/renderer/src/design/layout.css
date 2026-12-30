@@ -50,14 +50,14 @@
 }
 
 /* "Esperando você": à direita, antes dos botões da janela, e fora da área de arrastar. */
-.waiting {
+.for-you {
   flex-shrink: 0;
   margin-left: auto;
   margin-right: calc(100vw - env(titlebar-area-width, 100vw));
   -webkit-app-region: no-drag;
 }
 
-.waiting__label {
+.for-you__label {
   padding: var(--space-1) var(--space-3);
   border: 0;
   border-radius: var(--radius-control);
@@ -65,17 +65,17 @@
   color: var(--color-text-secondary);
 }
 
-.waiting__label--now {
+.for-you__label--now {
   color: var(--color-warning);
   font-weight: var(--weight-semibold);
 }
 
-.waiting__label:hover,
-.waiting__label:focus-visible {
+.for-you__label:hover,
+.for-you__label:focus-visible {
   background: var(--color-subtle-hover);
 }
 
-.waiting__list {
+.for-you__list {
   max-height: 70vh;
   overflow-y: auto;
 }

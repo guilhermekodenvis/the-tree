@@ -67,6 +67,10 @@ export function ProjectScreen(props: Props) {
           <BoardTab
             project={project}
             onOpenRun={props.onOpenRun}
+            onOpenAgent={(id) => {
+              conversations.select(project.id, id)
+              onTabChange('agents')
+            }}
             openCard={props.openCard}
             onCardOpened={props.onCardOpened}
           />

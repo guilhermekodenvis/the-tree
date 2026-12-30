@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { formatDateTime, RUN_STATUS_LABELS } from '../../../../shared/automation'
 import {
   cardRunBadge,
+  authorLabel,
+  cardParts,
   describeActor,
   type Board,
   type BoardCard,
@@ -88,6 +90,8 @@ export function CardPanel({
     else if (clean !== card.title) void state.updateCard(card.id, { title: clean })
   }
 
+  const [titled, described] = cardParts(card)
+
   return (
     <aside className="step-panel card-panel" aria-label={`Card ${card.title}`}>
       <header className="step-panel__header">
@@ -116,6 +120,7 @@ export function CardPanel({
               if (event.key === 'Escape') setTitle(card.title)
             }}
           />
+          <span className="text-caption">{authorLabel(titled)}</span>
         </label>
 
         <div className="form-field">
@@ -134,6 +139,7 @@ export function CardPanel({
               ]}
             />
           </div>
+          {described && <span className="text-caption">{authorLabel(described)}</span>}
           {view === 'edit' ? (
             <textarea
               className="field card-panel__description text-mono"

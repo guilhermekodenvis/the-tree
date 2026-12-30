@@ -14,14 +14,20 @@ export interface BoardActions {
     projectId: string,
     input: { columnId?: unknown; title: unknown; description?: unknown },
     by: CardActor
-  ): Promise<{ card: { id: string } }>
+  ): Promise<{ card: { id: string; columnId: string } }>
   moveCard(
     projectId: string,
     cardId: unknown,
     columnId: unknown,
     toIndex: unknown,
     by: CardActor
-  ): Promise<{ moved: boolean; card: { warning?: string | null } }>
+  ): Promise<{ moved: boolean; fromColumnId: string; card: { warning?: string | null } }>
+  handOver(
+    projectId: string,
+    cardId: string,
+    columnId: string,
+    mover: { owner: string; signal: AbortSignal; created: boolean }
+  ): Promise<string>
 }
 
 let actions: BoardActions | null = null
@@ -85,7 +91,7 @@ export const BOARD_TOOLS: ToolDef[] = [
     connector: 'board',
     name: 'card_create',
     description:
-      'Cria um card no quadro de atividades do projeto. Coluna pelo nome ou id (padrão: a primeira). Se a coluna tiver regra, ela dispara como se você tivesse criado o card.',
+      'Cria um card no quadro de atividades do projeto. Coluna pelo nome ou id (padrão: a primeira). Se a coluna tiver regra, ela dispara como se você tivesse criado o card. Se ela entregar a outro agente, o dono pode ter de autorizar, e a resposta só vem depois.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -95,7 +101,8 @@ export const BOARD_TOOLS: ToolDef[] = [
       },
       required: ['title']
     },
-    async run(args, caller) {
+    waits: true,
+    async run(args, caller, signal) {
       const board = await store.get(caller.projectId)
       const columnId = args.column === undefined ? undefined : findColumn(board, args.column)
       const { card } = await need().addCard(
@@ -103,7 +110,9 @@ export const BOARD_TOOLS: ToolDef[] = [
         { columnId, title: args.title, description: args.description },
         agent(caller)
       )
-      return json({ criado: card.id })
+      const mover = { owner: caller.owner, signal, created: true }
+      const entrega = await need().handOver(caller.projectId, card.id, card.columnId, mover)
+      return json({ criado: card.id, ...(entrega && { entrega }) })
     }
   },
   {
@@ -136,7 +145,7 @@ export const BOARD_TOOLS: ToolDef[] = [
     connector: 'board',
     name: 'card_move',
     description:
-      'Move um card para outra coluna do quadro (pelo nome ou id da coluna); ele vai para o fim dela. As regras da coluna de destino disparam como num movimento feito pelo usuário.',
+      'Move um card para outra coluna do quadro (pelo nome ou id da coluna); ele vai para o fim dela. As regras da coluna de destino disparam como num movimento feito pelo usuário. Se ela entregar a outro agente, o dono pode ter de autorizar, e a resposta só vem depois.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -145,7 +154,8 @@ export const BOARD_TOOLS: ToolDef[] = [
       },
       required: ['card_id', 'column']
     },
-    async run(args, caller) {
+    waits: true,
+    async run(args, caller, signal) {
       const board = await store.get(caller.projectId)
       const columnId = findColumn(board, args.column)
       const result = await need().moveCard(
@@ -158,7 +168,13 @@ export const BOARD_TOOLS: ToolDef[] = [
       if (!result.moved) {
         throw new Error(result.card.warning ?? 'O card não pôde ser movido.')
       }
-      return json({ movido: args.card_id })
+      const cardId = String(args.card_id)
+      const mover = { owner: caller.owner, signal, created: false }
+      const entrega =
+        result.fromColumnId === columnId
+          ? ''
+          : await need().handOver(caller.projectId, cardId, columnId, mover)
+      return json({ movido: cardId, ...(entrega && { entrega }) })
     }
   }
 ]

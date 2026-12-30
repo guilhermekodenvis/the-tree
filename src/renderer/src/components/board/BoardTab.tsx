@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 
 import {
   cardRunBadge,
   cardsOf,
+  handedText,
   hasRules,
   type Board,
   type BoardCard,
@@ -34,12 +35,20 @@ export interface RunLink {
 interface Props {
   project: Project
   onOpenRun(target: RunLink): void
+  /** Abre a conversa do agente que recebeu um card. */
+  onOpenAgent(conversationId: string): void
   /** Card a abrir (clique num aviso do Windows). */
   openCard: string | null
   onCardOpened(): void
 }
 
-export function BoardTab({ project, onOpenRun, openCard: target, onCardOpened }: Props) {
+export function BoardTab({
+  project,
+  onOpenRun,
+  onOpenAgent,
+  openCard: target,
+  onCardOpened
+}: Props) {
   const state = useBoard(project.id)
   const { board } = state
   const [openCard, setOpenCard] = useState<string | null>(null)
@@ -146,6 +155,7 @@ export function BoardTab({ project, onOpenRun, openCard: target, onCardOpened }:
                 setRulesOf(column.id)
               }}
               onOpenRun={onOpenRun}
+              onOpenAgent={onOpenAgent}
               onDragCard={(id) => setDrag({ kind: 'card', id })}
               onDragColumn={() => setDrag({ kind: 'column', id: column.id })}
               onEndDrag={endDrag}
@@ -214,6 +224,7 @@ interface ColumnProps {
   onOpenCard(id: string): void
   onOpenRules(): void
   onOpenRun(target: RunLink): void
+  onOpenAgent(conversationId: string): void
   onDragCard(id: string): void
   onDragColumn(): void
   onEndDrag(): void
@@ -413,6 +424,7 @@ function Column(props: ColumnProps) {
             dropBefore={cardDrop?.columnId === column.id && cardDrop.index === i}
             onOpen={() => props.onOpenCard(card.id)}
             onOpenRun={props.onOpenRun}
+            onOpenAgent={props.onOpenAgent}
             onDragStart={() => props.onDragCard(card.id)}
             onDragEnd={props.onEndDrag}
             onKeyDown={(event) => {
@@ -455,6 +467,7 @@ function CardItem(props: {
   onDragEnd(): void
   onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void
   onOpenRun(target: RunLink): void
+  onOpenAgent(conversationId: string): void
 }) {
   const { card } = props
   const badge = cardRunBadge(card.run)
@@ -494,7 +507,7 @@ function CardItem(props: {
           </span>
         )}
       </button>
-      {(badge || card.warning) && (
+      {(badge || card.warning || card.handed) && (
         <div className="board-card__status">
           {badge && card.run && (
             <button
@@ -507,6 +520,16 @@ function CardItem(props: {
             >
               {badge.tone === 'info' && <Icon name="clock" />}
               {badge.label}
+            </button>
+          )}
+          {card.handed && (
+            <button
+              type="button"
+              className="board-card__badge board-card__badge--info"
+              title="Abrir a conversa"
+              onClick={() => props.onOpenAgent(card.handed!.agentId)}
+            >
+              {handedText(card.handed, Date.now())}
             </button>
           )}
           {card.warning && <span className="board-card__warning">{card.warning}</span>}

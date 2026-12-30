@@ -11,7 +11,7 @@ import type {
   RunSummary
 } from './automation'
 import type { McpDraft, McpServerInfo, McpTestResult } from './mcp'
-import type { Board, ColumnRules } from './board'
+import type { Board, CardDelivery, ColumnRules } from './board'
 import type { AgentCatalog } from './agents'
 import type { AgentUsage } from './usage'
 import type { ConversationActivity, PendingApproval } from './activity'
@@ -577,6 +577,8 @@ export interface SendPass {
 export interface MessageAuthor {
   id: string
   name: string
+  /** Veio por um card do quadro (S23). Sem `id` quando foi o dono que o moveu. */
+  card?: CardDelivery
 }
 
 /** Mensagem esperando o agente terminar. Sem `from`, é do dono. */

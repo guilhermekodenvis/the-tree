@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto'
 import type { AutomationRun, RunStatus } from '../../shared/automation'
 import type { BoardCard, CardActor } from '../../shared/board'
 import type { AutomationEngine } from '../automations/engine'
+import type { CardHandoff } from './handoff'
 import * as store from './store'
 
 const ACTIVE: RunStatus[] = ['queued', 'running', 'waiting']
@@ -27,7 +28,8 @@ export interface RuleHooks {
 export class BoardRules {
   constructor(
     private engine: AutomationEngine,
-    private hooks: RuleHooks
+    private hooks: RuleHooks,
+    private handoff: CardHandoff
   ) {}
 
   // ---- Operações com regra ---------------------------------------------------------
@@ -38,8 +40,13 @@ export class BoardRules {
     by: CardActor
   ): Promise<{ board: store.MoveResult['board']; card: BoardCard }> {
     const result = await store.addCard(projectId, input, by)
-    await this.entered(projectId, result.card.id, result.card.columnId)
+    await this.entered(projectId, result.card.id, result.card.columnId, by)
     return { board: await store.get(projectId), card: result.card }
+  }
+
+  /** Card que um agente pôs numa coluna ligada a outro (S23). '' = a coluna não entrega. */
+  handOver(...args: Parameters<CardHandoff['byAgent']>): Promise<string> {
+    return this.handoff.byAgent(...args)
   }
 
   /** Move o card e aplica as regras de saída e de entrada. */
@@ -60,7 +67,7 @@ export class BoardRules {
     }
     if (result.moved && result.fromColumnId !== result.card.columnId) {
       await this.left(projectId, result.card, result.fromColumnId)
-      await this.entered(projectId, result.card.id, result.card.columnId)
+      await this.entered(projectId, result.card.id, result.card.columnId, by)
       return { ...result, board: await store.get(projectId) }
     }
     return result
@@ -79,9 +86,26 @@ export class BoardRules {
   // ---- Entrar e sair -------------------------------------------------------------------
 
   /** O card entrou na coluna: roda a automação da regra dela, se houver. */
-  private async entered(projectId: string, cardId: string, columnId: string): Promise<void> {
+  private async entered(
+    projectId: string,
+    cardId: string,
+    columnId: string,
+    by: CardActor
+  ): Promise<void> {
     const board = await store.get(projectId)
     const column = board.columns.find((c) => c.id === columnId)
+    if (column?.rules?.agent) {
+      // Movido por agente: a ferramenta dele pede o dono e entrega (tools/board.ts). O movimento do
+      // dono não espera o agente iniciar.
+      if (by.kind === 'user') {
+        this.handoff
+          .byOwner(projectId, cardId, columnId)
+          .catch((err) => console.error('Falha ao entregar o card:', err))
+      } else if (by.kind === 'automation') {
+        await this.handoff.byAutomation(projectId, cardId, columnId)
+      }
+      return
+    }
     const automationId = column?.rules?.onEnter
     if (!column || !automationId) return
 

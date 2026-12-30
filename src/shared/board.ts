@@ -8,6 +8,7 @@
 // um card entra nela, roda uma automação; quando a automação termina, o card vai
 // para outra coluna.
 import type { RunStatus } from './automation'
+import { whenText } from './usage'
 
 /** Colunas de um quadro novo. */
 export const DEFAULT_COLUMNS = ['A fazer', 'Fazendo', 'Testes', 'Concluído']
@@ -53,6 +54,8 @@ export type CardEvent =
 export interface ColumnRules {
   /** Automação que roda; null = nenhuma. */
   onEnter: string | null
+  /** Agente que recebe o card (S23). A coluna faz uma coisa só: com ele, `onEnter` é null. */
+  agent?: string | null
   /** Coluna para onde o card vai quando a automação termina bem; null = fica. */
   onSuccess: string | null
   /** Coluna para onde vai quando ela falha, é recusada, expira ou é cancelada. */
@@ -96,6 +99,8 @@ export interface BoardCard {
   history: CardEvent[]
   /** Última execução disparada por uma regra para este card. */
   run?: CardRun | null
+  /** Último agente que recebeu este card pela regra da coluna. */
+  handed?: { agentId: string; name: string; at: number }
   /** Movimentos automáticos seguidos desde a última ação sua (ver AUTO_MOVE_LIMIT). */
   autoMoves?: number
   /** Aviso no card (ex.: parou por ir e voltar). Some quando você move o card. */
@@ -118,7 +123,39 @@ export function cardsOf(board: Board, columnId: string): BoardCard[] {
 /** A coluna tem alguma regra ligada? */
 export function hasRules(column: BoardColumn): boolean {
   const r = column.rules
-  return !!r && (!!r.onEnter || !!r.onSuccess || !!r.onFailure)
+  return !!r && (!!r.onEnter || !!r.agent || !!r.onSuccess || !!r.onFailure)
+}
+
+/** Um texto do card e quem o escreveu. `by` null = card de antes da 0.1.8, sem autor guardado. */
+export interface CardPart {
+  field: CardField
+  by: CardActor | null
+  /** Quem escreveu o que está lá mudou um texto que já existia. */
+  edited: boolean
+  text: string
+}
+
+/** Um card a caminho de um agente. `moved`: agente que o moveu; null = o dono. */
+export interface CardDelivery {
+  moved: string | null
+  parts: CardPart[]
+}
+
+/** Os textos do card; a descrição vazia fica de fora. */
+export function cardParts(card: BoardCard): CardPart[] {
+  const fields: CardField[] = card.description.trim() ? ['title', 'description'] : ['title']
+  return fields.map((field) => ({
+    field,
+    by: card.authors?.[field] ?? null,
+    edited: card.history.some((e) => e.kind === 'edited' && e.fields.includes(field)),
+    text: card[field]
+  }))
+}
+
+/** "Escrito por Dev", "Editado por você", "Autor não registrado". */
+export function authorLabel({ by, edited }: Pick<CardPart, 'by' | 'edited'>): string {
+  if (!by) return 'Autor não registrado'
+  return `${edited ? 'Editado' : 'Escrito'} por ${by.kind === 'user' ? 'você' : by.name}`
 }
 
 /** "por você", "pela automação X", "por um agente (X)". */
@@ -132,6 +169,10 @@ export function describeActor(by: CardActor): string {
       return `por um agente (${by.name})`
   }
 }
+
+/** "Entregue a Ana · às 18:40" */
+export const handedText = (handed: { name: string; at: number }, now: number): string =>
+  `Entregue a ${handed.name} · ${whenText(handed.at, now).replace(/^às /, '')}`
 
 /** Estado da automação mostrado no card; null = nada a mostrar. */
 export function cardRunBadge(run: CardRun | null | undefined): {

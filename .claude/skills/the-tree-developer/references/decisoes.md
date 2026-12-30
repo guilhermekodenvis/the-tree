@@ -427,6 +427,15 @@ cadastrados".
 - **Ajustes fixos** (`ConversationRecord.preset`): skills fixas (valem em toda a
   conversa, além das do "/"; fixa que sumiu do disco fica de fora com aviso, sem impedir o envio; não aparecem nas
   bolhas), instruções fixas e resumo automático (liga/desliga).
+- **Card entregue a um agente (S23, v1.8, `boards/handoff.ts`)**: a regra da coluna pode entregar o card (título e
+  descrição) a um agente. Só o dono liga, na tela. A coluna faz uma coisa só: ou automação, ou agente.
+  - Texto inteiro do dono, movido por ele: chega como mensagem dele e zera a conta da S3. Qualquer parte de agente, de
+    automação ou sem autor guardado chega citada, com quem escreveu, e conta na S3. Com a conta no fim, o card que o
+    dono moveu não é entregue, e o histórico diz o que fazer.
+  - Criado ou movido por agente: cartão com o texto inteiro na conversa dele (o CEO segue a S2). Não vale "próximas 5".
+    Mudou o texto com o cartão aberto: pede de novo. `card_create` e `card_move` só respondem depois.
+  - Movido por automação, ou por agente dentro de uma: ninguém é acionado. "Conversa entre agentes" bloqueada no
+    projeto também bloqueia a entrega feita por agente.
 - **Continuar quando o limite renovar (S22, v1.8, `agents/limit-resume.ts`)**: só o dono liga, por conversa, na tela
   (nenhuma ferramenta tem o campo, nem para o CEO). Na hora dita, o app manda "Continue de onde parou" na mesma
   sessão, nunca a mensagem de novo, no máximo 2 vezes por mensagem do dono. Fica em `limit-resume.json`, com a conta.

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { AutomationEngine } from '../src/main/automations/engine'
+import { CardHandoff } from '../src/main/boards/handoff'
 import { BoardRules } from '../src/main/boards/rules'
 import * as boards from '../src/main/boards/store'
 import type { Step } from '../src/shared/automation'
@@ -115,7 +116,7 @@ describe('Parar todos', () => {
       notify: () => undefined,
       runChanged: (run) => void (pending = pending.then(() => rules.runChanged(run)))
     })
-    const rules = new BoardRules(own, { notify: () => undefined })
+    const rules = new BoardRules(own, { notify: () => undefined }, new CardHandoff(manager))
     const first = await own.create(w.projectId, 'Primeira')
     await own.save({ ...first, steps: [approval] })
     const second = await own.create(w.projectId, 'Segunda')

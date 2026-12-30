@@ -86,12 +86,15 @@ const idOrNull = (value: unknown): string | null =>
 function cleanRules(raw: unknown): ColumnRules | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Partial<ColumnRules>
+  // Uma coisa só: com agente, a coluna não roda automação nem espera uma terminar.
+  const agent = idOrNull(r.agent)
   const rules = {
-    onEnter: idOrNull(r.onEnter),
-    onSuccess: idOrNull(r.onSuccess),
-    onFailure: idOrNull(r.onFailure)
+    onEnter: agent ? null : idOrNull(r.onEnter),
+    agent,
+    onSuccess: agent ? null : idOrNull(r.onSuccess),
+    onFailure: agent ? null : idOrNull(r.onFailure)
   }
-  return rules.onEnter || rules.onSuccess || rules.onFailure ? rules : null
+  return rules.onEnter || rules.agent || rules.onSuccess || rules.onFailure ? rules : null
 }
 
 async function load(projectId: string): Promise<Board> {

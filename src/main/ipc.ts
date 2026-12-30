@@ -16,6 +16,7 @@ import * as projects from './projects/store'
 import * as projectSettings from './projects/settings'
 import * as mcpStore from './mcp/store'
 import * as boards from './boards/store'
+import { CardHandoff } from './boards/handoff'
 import { BoardRules, type RuleHooks } from './boards/rules'
 import { setBoardActions } from './tools/board'
 import { setProjectActions } from './tools/project'
@@ -130,7 +131,7 @@ export function registerIpc(hooks: {
       if (!result.moved) throw new Error(LOOP_WARNING)
     }
   })
-  const rules = new BoardRules(engine, { notify: hooks.notifyCard })
+  const rules = new BoardRules(engine, { notify: hooks.notifyCard }, new CardHandoff(agents))
   // As ferramentas "Atividades" dos agentes criam e movem cards pelas mesmas regras.
   setBoardActions(rules)
   // Ferramentas dos agentes para as abas do projeto: usam os mesmos serviços da tela e

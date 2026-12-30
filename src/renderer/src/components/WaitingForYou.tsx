@@ -123,11 +123,11 @@ export function WaitingForYou({ projects, onOpen }: Props) {
 
   const rest = Math.max(0, shown - waiting.length)
   return (
-    <span ref={anchor} className="waiting">
+    <span ref={anchor} className="for-you">
       {label && (
         <button
           type="button"
-          className={`waiting__label ${waiting.length > 0 ? 'waiting__label--now' : ''}`}
+          className={`for-you__label ${waiting.length > 0 ? 'for-you__label--now' : ''}`}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => {
@@ -145,7 +145,7 @@ export function WaitingForYou({ projects, onOpen }: Props) {
           align="end"
           role="dialog"
           label="Esperando você"
-          className="waiting__list"
+          className="for-you__list"
           onClose={() => setOpen(false)}
         >
           <h2 className="popover__title">Esperando você</h2>

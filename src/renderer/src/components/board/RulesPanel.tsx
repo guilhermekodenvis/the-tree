@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import type { AutomationSummary } from '../../../../shared/automation'
 import type { Board, BoardColumn, ColumnRules } from '../../../../shared/board'
+import type { Conversation } from '../../../../shared/types'
 import type { BoardState } from '../../hooks/useBoard'
 import { messageOf } from '../../lib/errors'
 import { IconButton } from '../ui/Button'
@@ -25,11 +26,14 @@ export function RulesPanel({
   onClose(): void
 }) {
   const [automations, setAutomations] = useState<AutomationSummary[] | null>(null)
+  const [agents, setAgents] = useState<Conversation[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const rules = column.rules ?? NONE
 
   useEffect(() => {
-    window.api.automations.list(projectId).then(setAutomations, (err) => setError(messageOf(err)))
+    const failed = (err: unknown): void => setError(messageOf(err))
+    window.api.automations.list(projectId).then(setAutomations, failed)
+    window.api.conversations.list(projectId).then(setAgents, failed)
   }, [projectId])
 
   const set = (change: Partial<ColumnRules>): void => {
@@ -38,6 +42,7 @@ export function RulesPanel({
   // A automação escolhida foi excluída depois: a regra fica, mas não dispara.
   const removed =
     !!rules.onEnter && !!automations && !automations.some((a) => a.automation.id === rules.onEnter)
+  const agentGone = !!rules.agent && !!agents && !agents.some((a) => a.id === rules.agent)
   const others = board.columns.filter((c) => c.id !== column.id)
 
   /** Lista de colunas de destino, avisando se a escolhida foi excluída. */
@@ -85,25 +90,52 @@ export function RulesPanel({
           <span className="form-field__label">Quando um card entrar nesta coluna</span>
           <select
             className="field"
-            value={rules.onEnter ?? ''}
-            onChange={(e) => set({ onEnter: e.target.value || null })}
+            value={
+              rules.agent ? `agent:${rules.agent}` : rules.onEnter ? `run:${rules.onEnter}` : ''
+            }
+            onChange={(e) => {
+              const [kind, id] = e.target.value.split(/:(.*)/)
+              set({ onEnter: kind === 'run' ? id : null, agent: kind === 'agent' ? id : null })
+            }}
           >
             <option value="">Nada</option>
             {removed && (
-              <option value={rules.onEnter ?? ''} disabled>
+              <option value={`run:${rules.onEnter}`} disabled>
                 Automação removida
               </option>
             )}
-            {(automations ?? []).map((a) => (
-              <option key={a.automation.id} value={a.automation.id}>
-                Rodar a automação "{a.automation.name}"
+            {agentGone && (
+              <option value={`agent:${rules.agent}`} disabled>
+                Agente excluído
               </option>
-            ))}
+            )}
+            {automations && automations.length > 0 && (
+              <optgroup label="Rodar a automação">
+                {automations.map((a) => (
+                  <option key={a.automation.id} value={`run:${a.automation.id}`}>
+                    Rodar a automação "{a.automation.name}"
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {agents && agents.length > 0 && (
+              <optgroup label="Entregar a um agente">
+                {agents.map((a) => (
+                  <option key={a.id} value={`agent:${a.id}`}>
+                    Entregar a {a.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
           <span className="form-field__hint">
-            {removed
-              ? 'A automação desta regra foi removida: ela não dispara. Escolha outra ou "Nada".'
-              : 'Vale quando o card é criado aqui ou chega de outra coluna (por você, por uma automação ou por um agente). Mudar a ordem dentro da coluna não dispara.'}
+            {agentGone
+              ? 'O agente desta regra não existe mais. Escolha outro.'
+              : rules.agent
+                ? 'O agente recebe o título e a descrição do card.'
+                : removed
+                  ? 'A automação desta regra foi removida: ela não dispara. Escolha outra ou "Nada".'
+                  : 'Vale quando o card é criado aqui ou chega de outra coluna (por você, por uma automação ou por um agente). Mudar a ordem dentro da coluna não dispara.'}
           </span>
         </label>
 
@@ -113,23 +145,33 @@ export function RulesPanel({
           </p>
         )}
 
-        <label className="form-field">
-          <span className="form-field__label">Quando a automação terminar bem</span>
-          {targetSelect(rules.onSuccess, (onSuccess) => set({ onSuccess }), 'Ao terminar bem')}
-        </label>
+        {!rules.agent && (
+          <>
+            <label className="form-field">
+              <span className="form-field__label">Quando a automação terminar bem</span>
+              {targetSelect(rules.onSuccess, (onSuccess) => set({ onSuccess }), 'Ao terminar bem')}
+            </label>
 
-        <label className="form-field">
-          <span className="form-field__label">
-            Quando a automação falhar, for recusada, expirar ou for cancelada
-          </span>
-          {targetSelect(rules.onFailure, (onFailure) => set({ onFailure }), 'Ao falhar')}
-        </label>
+            <label className="form-field">
+              <span className="form-field__label">
+                Quando a automação falhar, for recusada, expirar ou for cancelada
+              </span>
+              {targetSelect(rules.onFailure, (onFailure) => set({ onFailure }), 'Ao falhar')}
+            </label>
 
-        <p className="step-panel__note">
-          O card só muda de coluna se ainda estiver aqui quando a automação terminar. Para evitar
-          idas e voltas sem fim, um card para depois de 10 movimentos automáticos seguidos, até você
-          mesmo movê-lo. Vale para os próximos cards que entrarem.
-        </p>
+            <p className="step-panel__note">
+              O card só muda de coluna se ainda estiver aqui quando a automação terminar. Para
+              evitar idas e voltas sem fim, um card para depois de 10 movimentos automáticos
+              seguidos, até você mesmo movê-lo. Vale para os próximos cards que entrarem.
+            </p>
+          </>
+        )}
+        {rules.agent && (
+          <p className="step-panel__note">
+            Movido por um agente, o card só é entregue depois do seu sim (menos o do CEO). Movido
+            por uma automação, não é entregue.
+          </p>
+        )}
       </div>
     </aside>
   )
