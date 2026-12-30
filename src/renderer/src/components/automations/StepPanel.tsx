@@ -25,6 +25,7 @@ import { IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { CodeField } from './CodeField'
 import { STEP_ICONS } from './FlowCanvas'
+import { Webhook } from './Webhook'
 import { WebSites } from './WebSites'
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -190,6 +191,8 @@ export function TriggerPanel({
           </Field>
         </>
       )}
+
+      <Webhook key={automation.id} automationId={automation.id} name={automation.name} />
 
       <WebSites automationId={automation.id} stamp={stamp} hasAgent={hasAgent(automation.steps)} />
 

@@ -1,6 +1,6 @@
 // Logos dos serviços que aparecem em Conectores, desenhadas aqui (sem imagens de
 // fora). As cores vêm dos tokens --color-brand-* do design system.
-export type LogoName = 'claude' | 'codex' | 'gmail' | 'smtp' | 'maps' | 'web' | 'mcp'
+export type LogoName = 'claude' | 'codex' | 'gmail' | 'smtp' | 'maps' | 'web' | 'mcp' | 'calls'
 
 export function Logo({ name, size = 32 }: { name: LogoName; size?: number }) {
   const common = { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true }
@@ -103,6 +103,21 @@ export function Logo({ name, size = 32 }: { name: LogoName; size?: number }) {
             strokeLinejoin="round"
           >
             <path d="M9 3v4M15 3v4M6.5 7h11v3.5a5.5 5.5 0 0 1-11 0V7ZM12 16v5" />
+          </g>
+        </svg>
+      )
+    case 'calls':
+      // Uma seta que entra: outro sistema chama uma automação.
+      return (
+        <svg {...common}>
+          <g
+            fill="none"
+            stroke="var(--color-text-secondary)"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12.5 4H18a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5.5M3.5 12H14M10 8l4 4-4 4" />
           </g>
         </svg>
       )

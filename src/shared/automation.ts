@@ -187,6 +187,8 @@ export interface Automation {
   webSites?: WebSite[]
   /** O conteúdo que o dono viu ao marcar os sites. Diferente do de agora = sites suspensos. */
   webSeal?: ContentSeal
+  /** Quem gravou por último, como o dono lê: "você" ou o nome do agente. */
+  updatedBy?: string
   createdAt: number
   updatedAt: number
   /** A partir de quando o horário vale (ao criar, ligar ou trocar o gatilho). */
@@ -254,7 +256,8 @@ export const RUN_TRIGGER_LABELS: Record<AutomationRun['trigger'], string> = {
   manual: 'Rodada manualmente',
   schedule: 'Pelo horário',
   missed: 'Horário perdido, rodada ao voltar',
-  card: 'Card do quadro'
+  card: 'Card do quadro',
+  webhook: 'Chamada de fora'
 }
 
 /** Estados que pedem a sua atenção (geram a bolinha até você ver). */
@@ -286,7 +289,7 @@ export interface NodeRecord {
 /** Texto que veio junto do "Rodar agora", e de quem. É sempre dado, nunca código (regra S16). */
 export interface Guidance {
   text: string
-  from: { kind: 'owner' } | { kind: 'agent'; name: string }
+  from: { kind: 'owner' } | { kind: 'agent'; name: string } | { kind: 'outside' }
   /** Escrita por agente, e o dono leu e permitiu num cartão. */
   allowed?: true
 }
@@ -313,9 +316,10 @@ export interface AutomationRun {
   automationName: string
   /**
    * manual = "Rodar agora"; missed = horário perdido, rodado ao voltar; card = um card
-   * entrou numa coluna do quadro com regra (o card fica em `cardId`).
+   * entrou numa coluna do quadro com regra (o card fica em `cardId`); webhook = chamada de fora
+   * (S15): roda com agente limitado, e nenhum agente do projeto a vê.
    */
-  trigger: 'manual' | 'schedule' | 'missed' | 'card'
+  trigger: 'manual' | 'schedule' | 'missed' | 'card' | 'webhook'
   /** Card do quadro que disparou (só no gatilho 'card'). */
   cardId?: string | null
   status: RunStatus
@@ -328,6 +332,8 @@ export interface AutomationRun {
   stopped?: boolean
   /** Veio de um card com texto que não é do dono: não usa as contas dele. */
   foreignCard?: true
+  /** Chamada de fora: impressão do conteúdo que o dono autorizou (S15). */
+  outside?: string
   /** Orientação desta execução; ausente = rodou sem texto. */
   guidance?: Guidance
   error: string | null

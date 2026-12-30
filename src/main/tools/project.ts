@@ -901,7 +901,7 @@ function problemsOf(steps: Step[]): { passo: string; problemas: string[] }[] {
 
 async function automationOf(projectId: string, value: unknown): Promise<Automation> {
   const text = str(value) ?? ''
-  const all = (await need().engine.list(projectId)).map((s) => s.automation)
+  const all = (await need().engine.list(projectId, false)).map((s) => s.automation)
   const found =
     all.find((a) => a.id === text) ?? all.find((a) => a.name.toLowerCase() === text.toLowerCase())
   if (!found) {
@@ -1087,7 +1087,7 @@ async function authorizeAutomation(
 
 /** O dono decidiu sobre o que leu no cartão: se a automação mudou nesse meio tempo, não vale. */
 async function unchanged(projectId: string, seen: Automation): Promise<void> {
-  const now = (await need().engine.list(projectId)).find((s) => s.automation.id === seen.id)
+  const now = (await need().engine.list(projectId, false)).find((s) => s.automation.id === seen.id)
   if (!now || contentOf(now.automation) !== contentOf(seen)) {
     throw new Error('A automação mudou enquanto o dono decidia. Nada foi feito. Leia de novo.')
   }
@@ -1162,7 +1162,8 @@ const AUTOMATION_TOOLS: ToolDef[] = [
       'Lista as automações do projeto: id, nome, ligada, quando dispara, próxima execução, execução em andamento e quantos passos tem.',
     inputSchema: { type: 'object', properties: {} },
     async run(_args, caller) {
-      const list = await need().engine.list(caller.projectId)
+      // Sem as chamadas de fora (S15): nenhum agente sabe que elas existem.
+      const list = await need().engine.list(caller.projectId, false)
       return json(
         list.map(({ automation: a, nextRunAt, active }) => ({
           id: a.id,
@@ -1231,7 +1232,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
       // Vazia até a gravação de baixo: sem passos, nada roda no meio.
       const created = await engine.create(caller.projectId, wanted.name)
       const { enabled, trigger, whenMissed, steps } = wanted
-      const saved = await engine.save({ ...created, enabled, trigger, whenMissed, steps })
+      const saved = await engine.save({ ...created, enabled, trigger, whenMissed, steps }, caller.actor)
       await noteAutomation(caller, 'criada', saved.automation, asked)
       return json({
         criada: saved.automation.id,
@@ -1263,7 +1264,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
       }
       const asked = await authorizeAutomation(caller, 'mudar', [current, next], signal)
       if (asked) await unchanged(caller.projectId, current)
-      const saved = await need().engine.save(next)
+      const saved = await need().engine.save(next, caller.actor)
       await noteAutomation(caller, 'mudada', saved.automation, asked, '', saved.sitesSuspended)
       return json({
         atualizada: saved.automation.id,
@@ -1347,7 +1348,9 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     async run(args, caller) {
       const automation = await automationOf(caller.projectId, args.automation_id)
       const limit = typeof args.limit === 'number' ? Math.min(Math.max(args.limit, 1), 50) : 10
-      const runs = (await need().engine.runs(automation.id)).slice(0, limit)
+      const runs = (await need().engine.runs(automation.id))
+        .filter((r) => r.trigger !== 'webhook')
+        .slice(0, limit)
       return json(
         runs.map((r) => ({
           id: r.id,
@@ -1376,6 +1379,8 @@ const AUTOMATION_TOOLS: ToolDef[] = [
     async run(args, caller) {
       const automation = await automationOf(caller.projectId, args.automation_id)
       const run = await need().engine.getRun(automation.id, String(args.run_id ?? ''))
+      // A mesma resposta de uma execução que nunca existiu.
+      if (run.trigger === 'webhook') throw new Error('Esta execução não existe mais.')
       const names = new Map<string, string>()
       walk(run.steps, (s) => names.set(s.id, s.name))
       const short = (value: unknown): unknown => {
@@ -1389,7 +1394,7 @@ const AUTOMATION_TOOLS: ToolDef[] = [
         variaveis: short(run.vars),
         orientacao: run.guidance
           ? {
-              de: run.guidance.from.kind === 'owner' ? 'o dono' : `agente ${run.guidance.from.name} (não é o dono)`,
+              de: run.guidance.from.kind === 'agent' ? `agente ${run.guidance.from.name} (não é o dono)` : 'o dono',
               texto: run.guidance.text
             }
           : null,

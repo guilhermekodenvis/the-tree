@@ -11,6 +11,7 @@ import type {
   CanUseTool,
   EffortLevel,
   McpServerConfig,
+  Options,
   PermissionResult,
   Query,
   SDKMessage,
@@ -27,6 +28,7 @@ import { clip, mcpToolLabel, shortPath, treeToolDetail, treeToolLabel } from './
 import { claudeExecutable } from './engines'
 import { limitText } from '../../shared/usage'
 import { knownReset, limitReached } from '../usage/state'
+import { LIMITED_TOOLS, limitedProblem } from './limited'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
 import { redact, redacting } from '../mcp/redact'
 import { OWNER_WAIT_MS, TOOL_SERVER_NAME } from '../tools/server'
@@ -135,6 +137,49 @@ function mcpConfig(tools: AgentTools): {
     allowed.push(`mcp__${TOOL_SERVER_NAME}`)
   }
   return { servers, allowed }
+}
+
+/**
+ * Execução com texto de fora (S15). A conferência é feita duas vezes: no gancho, que passa por toda
+ * ferramenta, até as que o Claude Code liberaria sozinho; e no pedido de autorização.
+ */
+export function limitedOptions(cwd: string): Partial<Options> {
+  return {
+    tools: LIMITED_TOOLS,
+    // Sem as regras, os ganchos e os textos de ~/.claude e do projeto.
+    settingSources: [],
+    persistSession: false,
+    canUseTool: async (tool, input) => {
+      const problem = await limitedProblem(cwd, tool, input)
+      return problem ? { behavior: 'deny', message: problem } : { behavior: 'allow', updatedInput: input }
+    },
+    hooks: {
+      PreToolUse: [
+        {
+          hooks: [
+            async (event) => {
+              if (event.hook_event_name !== 'PreToolUse') return {}
+              // Um erro aqui deixaria a ferramenta seguir: vira recusa.
+              const problem = await limitedProblem(
+                cwd,
+                event.tool_name,
+                (event.tool_input ?? {}) as Record<string, unknown>
+              ).catch(() => 'Não deu para conferir este pedido.')
+              return problem
+                ? {
+                    hookSpecificOutput: {
+                      hookEventName: 'PreToolUse',
+                      permissionDecision: 'deny',
+                      permissionDecisionReason: problem
+                    }
+                  }
+                : {}
+            }
+          ]
+        }
+      ]
+    }
+  }
 }
 
 /**
@@ -506,7 +551,8 @@ export const claudeAdapter: AgentAdapter = {
           ...(mcp.allowed.length > 0 ? { allowedTools: mcp.allowed } : {}),
           // Modelo e esforço escolhidos na conversa (ver shared/agents.ts).
           ...(settings.model ? { model: settings.model } : {}),
-          ...(settings.effort ? { effort: settings.effort as EffortLevel } : {})
+          ...(settings.effort ? { effort: settings.effort as EffortLevel } : {}),
+          ...(agentTools.limited ? limitedOptions(cwd) : {})
         }
       })
     }

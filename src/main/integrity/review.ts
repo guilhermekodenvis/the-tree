@@ -2,7 +2,7 @@
 // o sim dele. A primeira abertura da 0.1.8 também mora aqui: lê tudo, assina o que já existia e
 // deixa esperando quem é CEO, quem tem bypass e as skills de fora do projeto (DV2, achado M1).
 import { readFile, stat } from 'node:fs/promises'
-import { STEP_LABELS, walk, type Step } from '../../shared/automation'
+import { formatDateTime, STEP_LABELS, walk, type Step } from '../../shared/automation'
 import type { AcceptResult, OffPower } from '../../shared/integrity'
 import { beforeAfter } from '../../shared/lines'
 import { QUICK_PROJECT_ID, type ProjectSettings } from '../../shared/types'
@@ -20,6 +20,7 @@ import * as projects from '../projects/store'
 import * as skills from '../skills/store'
 import * as tools from '../tools/state'
 import * as web from '../tools/web'
+import * as webhooks from '../webhook/store'
 import {
   adopted,
   decided,
@@ -69,6 +70,8 @@ async function now(key: string): Promise<Power | undefined> {
       return id === 'tools' ? tools.powerOf() : connectors.powerOf(id)
     case 'engine':
       return engines.powerOf()
+    case 'webhook':
+      return webhooks.powerOf(id)
     default:
       return undefined
   }
@@ -111,6 +114,8 @@ async function save(key: string, value: unknown): Promise<void> {
       return id === 'tools' ? tools.reseal() : connectors.reseal()
     case 'engine':
       return engines.reseal()
+    case 'webhook':
+      return webhooks.save()
   }
 }
 
@@ -153,6 +158,10 @@ export async function startReview(given: Services): Promise<void> {
       }
     }
   })
+  await step('as chamadas de fora', async () => {
+    const { hooks, tunnel } = await webhooks.load()
+    if (first && (hooks.length > 0 || tunnel.address)) await webhooks.save()
+  })
   for (const id of ids) {
     await step(`as conversas de ${id}`, async () => {
       const { conversations } = await history.load(id)
@@ -172,6 +181,17 @@ export async function startReview(given: Services): Promise<void> {
 }
 
 // ---- O que a tela mostra --------------------------------------------------------------------
+
+/** Endereço do túnel, ou as chamadas de uma automação: a chave nem aqui aparece. */
+function webhookText(value: unknown): string {
+  if (!value) return 'Desligadas'
+  const v = value as { address?: string; file?: string; createdAt?: number; paused?: boolean; hash?: string }
+  if (v.address) return visible(`Endereço: ${v.address}\nArquivo do túnel: ${v.file}`)
+  return [
+    v.paused ? 'Ligadas, em pausa' : 'Ligadas',
+    `Chave criada em ${formatDateTime(Number(v.createdAt))} (marca ${visible(String(v.hash)).slice(0, 8)})`
+  ].join('\n')
+}
 
 const SECRET_FREE = (value: unknown): string => JSON.stringify(value, null, 2) ?? ''
 
@@ -247,6 +267,7 @@ async function toolText(value: Pick<ProjectSettings, 'tools' | 'localPorts'> | n
 
 /** Um valor por extenso, para o dono ler inteiro. */
 async function text(kind: Off['kind'], value: unknown, projectId: string | null): Promise<string> {
+  if (kind === 'webhook') return webhookText(value)
   if (kind === 'tools') return toolText(value as Parameters<typeof toolText>[0])
   if (value === null || value === undefined) return kind === 'ceo' || kind === 'bypass' ? 'Não' : 'Nada'
   if (value === true) return 'Sim'
@@ -316,6 +337,13 @@ function told(off: Off, value: unknown): { what: string; effect: string } {
       return { what: `O MCP "${name}" mudou.`, effect: 'Os agentes não usam' }
     case 'connector':
       return { what: `O conector ${name} mudou.`, effect: 'Os agentes não usam' }
+    case 'webhook':
+      return {
+        what: off.projectId
+          ? `As chamadas de fora de "${name}" mudaram.`
+          : 'O endereço das chamadas de fora mudou.',
+        effect: 'Nada de fora chega'
+      }
     case 'engine':
       return {
         what: `O programa do ${name} neste computador mudou de lugar.`,

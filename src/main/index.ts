@@ -155,13 +155,13 @@ async function start(): Promise<void> {
     const sim = await import('./tools/web-sim')
     if (sim.wanted(app.isPackaged, process.argv, process.env)) await sim.startSimulator()
     const sims = await import('./test-sims')
-    const on = [sims.AGENTS_ARG, sims.CLOCK_ARG].some((arg) =>
+    const on = [sims.AGENTS_ARG, sims.CLOCK_ARG, sims.TUNNEL_ARG].some((arg) =>
       sim.wanted(app.isPackaged, process.argv, process.env, arg)
     )
     if (on) sims.startSims((await import('./agents/manager')).adapters)
   }
   serveAttachments()
-  const { agents, engine } = registerIpc({
+  const { agents, engine, webhooks } = registerIpc({
     notify(title, body, target) {
       if (!Notification.isSupported()) return
       const note = new Notification({ title, body, icon: appIcon })
@@ -212,6 +212,7 @@ async function start(): Promise<void> {
     quit: () => app.quit()
   })
   await engine.init()
+  webhooks.start().catch((err) => console.error('Falha ao abrir as chamadas de fora:', err))
   // A chave do Gemini (que saiu do app) não fica guardada sem uso. Falhar aqui não
   // pode impedir o app de abrir.
   removeRetiredSecrets().catch((err) => console.error('Falha ao limpar segredos antigos:', err))
@@ -243,7 +244,8 @@ async function start(): Promise<void> {
     event.preventDefault()
     unwatchAll()
     // O Chrome do navegador com login é um processo à parte: fecha junto (grava os cookies).
-    void Promise.allSettled([engine.stopAll(), agents.stopAll(), shutdownWeb()]).then(() =>
+    // O programa do túnel também: fechado o app, nada fica exposto.
+    void Promise.allSettled([webhooks.stop(), engine.stopAll(), agents.stopAll(), shutdownWeb()]).then(() =>
       finishQuit(() => {
         if (!Notification.isSupported()) return
         new Notification({

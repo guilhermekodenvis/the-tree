@@ -7,6 +7,7 @@
 //   npm run teste -- --simular-contas              -> contas de mentira no navegador (web-sim.ts)
 //   npm run teste -- --simular-agentes             -> Claude e ChatGPT de mentira (test-sims.ts)
 //   npm run teste -- --simular-adiantar            -> relógio adiantado (test-sims.ts)
+//   npm run teste -- --simular-tunel               -> chamadas de fora sem internet (test-sims.ts)
 //   npm run teste -- --simular-uso=claude:86:65    -> o resto vai para o app como veio
 //
 // Nunca usa os dados do dono (%APPDATA%/the-tree), e as variáveis de conta de quem abriu não

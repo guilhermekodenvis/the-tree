@@ -108,6 +108,11 @@ Nunca encerre todos os `electron.exe`: o dono tem outros apps em Electron aberto
   `@@limite-sem-hora@@`, `@@limite-sempre@@`, `@@compactar@@`, `@@trabalhar:20@@`, `@@pedir@@`,
   `@@usar:agent_send {"agent_id":"Ana","message":"oi"}@@` (chama a ferramenta de verdade; os cartões aparecem). O que cada um
   recebeu, com o tamanho, fica em `<dados>/recebido.jsonl`. O estúdio de skills responde `<dados>/estudio.txt`. Nunca existe no app instalado (`src/main/test-sims.ts`).
+- **Chamadas de fora sem internet**: `npm run teste -- --simular-tunel --simular-agentes`. Um programa de mentira faz o
+  papel do cloudflared. Em Conectores, use um endereço inventado (`chamadas.exemplo.com.br`) e um arquivo vazio com
+  nome de número de túnel (`00000000-0000-4000-8000-000000000000.json`). A porta está em `<dados>/tunnel/config.yml`.
+  Chame com `curl -X POST http://127.0.0.1:<porta>/chamada/<código> -H "Host: <endereço>" -H "Authorization: Bearer
+  <chave>" --data "oi"`: responde "recebido". Sem o `Host` certo é 404, de propósito. Nunca existe no app instalado.
 - **Relógio adiantado**: com `--simular-adiantar`, escreva as horas em `<dados>/adiantar.txt` (49 vence uma
   aprovação de 2 dias; vazio volta). Só adianta: voltar o relógio deixa coisas gravadas no futuro.
 - Para ver o **medidor de uso** em outros estados sem gastar o limite:

@@ -14,6 +14,7 @@ import * as skills from '../skills/store'
 
 const hash = (value: unknown): string =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex')
+export { hash as digest }
 
 export const skillPrint = (skill: skills.SkillContent): string =>
   hash([skill.name, skill.file, skill.body])
@@ -115,6 +116,28 @@ function lines(seal: ContentSeal): Line[] {
     })
   })
   return found
+}
+
+/** Tudo por extenso, com o texto inteiro de cada skill: o que o dono lê antes de ligar (S15). */
+export async function contentParts(
+  projectId: string,
+  seal: ContentSeal
+): Promise<{ label: string; text: string }[]> {
+  const parts = lines(seal).map(({ label, fields }) => ({ label, text: fields.join('\n') }))
+  if (seal.steps.length > 1) parts.push({ label: 'Ordem dos passos', text: outline(seal.steps) })
+  for (const used of seal.skills) {
+    const [skill] = await skills.contents(projectId, [used.id]).catch(() => [])
+    // O texto mostrado tem de ser o que entrou na impressão.
+    if ((skill ? skillPrint(skill) : 'ausente') !== used.print) {
+      throw new Error('Uma skill mudou agora mesmo. Abra outra vez.')
+    }
+    parts.push({
+      label: `Skill "${visible(oneLine(used.name))}"`,
+      text: skill ? visible(skill.body) : 'O arquivo dela não foi encontrado.'
+    })
+  }
+  for (const mail of seal.connectors) parts.push({ label: 'Conta que envia os e-mails', text: mail.account })
+  return parts
 }
 
 const outline = (value: unknown): string => {

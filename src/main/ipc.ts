@@ -43,7 +43,8 @@ import * as attachments from './attachments/store'
 import * as toolState from './tools/state'
 import { TOOL_CONNECTORS } from './tools/state'
 import * as mapsTools from './tools/maps'
-import { ownPorts } from './tools/ports'
+import { ownPorts, reservePort } from './tools/ports'
+import { Webhooks } from './webhook/service'
 import * as web from './tools/web'
 import * as webAccess from './tools/web-access'
 import { refreshUsage, startUsage } from './usage/service'
@@ -79,6 +80,7 @@ export function registerIpc(hooks: {
 }): {
   agents: AgentManager
   engine: AutomationEngine
+  webhooks: Webhooks
 } {
   // Antes de ler qualquer dado: confere a assinatura do que dá poder (S21).
   let telling: NodeJS.Timeout | null = null
@@ -132,9 +134,18 @@ export function registerIpc(hooks: {
   agents.startResumes()
   // O motor e as regras do quadro se conhecem: a execução avisa o quadro (estado no
   // card, mover ao terminar) e o passo "Mover card" passa pelas regras.
+  let reviewing: NodeJS.Timeout | null = null
   const engine: AutomationEngine = new AutomationEngine({
     notify: hooks.notify,
-    changed: (projectId) => broadcast('automations:changed', projectId),
+    changed: (projectId) => {
+      broadcast('automations:changed', projectId)
+      // Mudou o que uma automação faz: as chamadas de fora dela param na hora (S15).
+      reviewing ??= setTimeout(() => {
+        reviewing = null
+        webhooks.review().catch((err) => console.error('Falha ao conferir as chamadas de fora:', err))
+      }, 300)
+    },
+    outsideMayStart: (run) => webhooks.mayStart(run),
     runChanged: (run) => {
       rules.runChanged(run).catch((err) => console.error('Falha nas regras do quadro:', err))
     },
@@ -145,6 +156,12 @@ export function registerIpc(hooks: {
       })
       if (!result.moved) throw new Error(LOOP_WARNING)
     }
+  })
+  const webhooks = new Webhooks({
+    engine,
+    changed: () => broadcast('webhook:changed', null),
+    notify: hooks.notifyPlain,
+    onPort: reservePort
   })
   const rules = new BoardRules(engine, { notify: hooks.notifyCard }, new CardHandoff(agents))
   // As ferramentas "Atividades" dos agentes criam e movem cards pelas mesmas regras.
@@ -178,6 +195,7 @@ export function registerIpc(hooks: {
       broadcast('projects:changed', { projectId, area: 'settings' })
       agents.newsChanged(projectId)
     }
+    if (kind === 'webhook') await webhooks.sync()
     if (kind === 'automation' || kind === 'run' || kind === 'sites') {
       for (const p of (await projects.list()).projects) broadcast('automations:changed', p.id)
     }
@@ -475,6 +493,29 @@ export function registerIpc(hooks: {
     return result
   })
 
+  ipcMain.handle('webhook:state', (_e, id: unknown) => webhooks.state(text(id)))
+  ipcMain.handle('webhook:content', (_e, id: unknown) => webhooks.content(text(id)))
+  ipcMain.handle('webhook:turnOn', (_e, id: unknown, print: unknown) => webhooks.turnOn(text(id), print))
+  ipcMain.handle('webhook:confirm', (_e, id: unknown, print: unknown) => webhooks.confirm(text(id), print))
+  ipcMain.handle('webhook:swapKey', (_e, id: unknown) => webhooks.swapKey(text(id)))
+  ipcMain.handle('webhook:turnOff', (_e, id: unknown) => webhooks.turnOff(text(id)))
+  ipcMain.handle('webhook:tunnel', () => webhooks.tunnel())
+  ipcMain.handle('webhook:setTunnel', (_e, address: unknown, file: unknown) =>
+    webhooks.setTunnel(address, file)
+  )
+  ipcMain.handle('webhook:removeTunnel', () => webhooks.removeTunnel())
+  ipcMain.handle('webhook:pickFile', async (event) => {
+    const options: Electron.OpenDialogOptions = {
+      title: 'Escolher o arquivo do túnel',
+      buttonLabel: 'Escolher',
+      filters: [{ name: 'Arquivo do túnel', extensions: ['json'] }],
+      properties: ['openFile']
+    }
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
   ipcMain.handle('automations:list', (_e, projectId: string) => engine.list(projectId))
   ipcMain.handle('automations:unseen', (_e, projectId: string) => engine.unseen(projectId))
   ipcMain.handle('automations:waiting', () => engine.waiting())
@@ -684,5 +725,5 @@ export function registerIpc(hooks: {
   })
   ipcMain.handle('agents:stop', (_e, sessionId: string) => agents.stop(sessionId))
 
-  return { agents, engine }
+  return { agents, engine, webhooks }
 }

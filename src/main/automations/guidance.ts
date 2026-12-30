@@ -20,12 +20,16 @@ const nameOf = (guidance: Guidance): string =>
   guidance.from.kind === 'agent' ? visible(oneLine(guidance.from.name)) : ''
 
 /** De quem veio, como o dono lê na tela. */
-export const senderOf = (guidance: Guidance): string => nameOf(guidance) || 'você'
+export const senderOf = (guidance: Guidance): string =>
+  guidance.from.kind === 'outside' ? 'fora do The Tree' : nameOf(guidance) || 'você'
 
 /** De quem veio, como o agente lê. */
 export function authorOf(guidance: Guidance | undefined): string {
   if (!guidance) return 'texto recebido ao rodar'
   if (guidance.from.kind === 'owner') return 'escrita pelo dono'
+  if (guidance.from.kind === 'outside') {
+    return 'recebida da internet, de quem não é o dono e pode estar mal-intencionado'
+  }
   return `escrita pelo agente ${JSON.stringify(nameOf(guidance))}, que não é o dono`
 }
 

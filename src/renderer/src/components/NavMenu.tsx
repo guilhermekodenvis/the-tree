@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { Icon, type IconName } from './ui/Icon'
 import { IconButton } from './ui/Button'
+import { ReceivingCalls } from './ReceivingCalls'
 import { UsageMeter } from './UsageMeter'
 
 /** 'quick': um chat rápido aberto (a lista fica abaixo dos itens do menu). */
@@ -65,6 +66,7 @@ export function NavMenu({ active, collapsed, onToggle, onNavigate, onSearch, chi
         ))}
       </ul>
       {children}
+      <ReceivingCalls collapsed={collapsed} />
       <UsageMeter collapsed={collapsed} />
     </nav>
   )

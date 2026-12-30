@@ -11,6 +11,7 @@ import { Modal } from './ui/Modal'
 const GROUPS = [
   { kind: 'ceo', label: 'CEO:', hint: 'Envia a outros agentes e cria agentes sem pedir a você.' },
   { kind: 'bypass', label: 'Com bypass:', hint: 'Altera arquivos e roda comandos sem perguntar.' },
+  { kind: 'webhook', label: 'Chamadas de fora:', hint: 'Outro sistema roda estas automações pela internet.' },
   { kind: 'skill', label: 'Skills de fora do projeto:', hint: '' }
 ] as const
 
@@ -39,7 +40,7 @@ export function IntegrityReview({ order }: { order: string[] }) {
   const projects = new Set(first.map((o) => o.projectId)).size
   const banner =
     first.some((o) => o.lost)
-      ? 'O registro de segurança sumiu. CEO, bypass e skills de fora estão desligados até você confirmar de novo.'
+      ? 'O registro de segurança sumiu. CEO, bypass, skills e chamadas de fora estão desligados até você confirmar de novo.'
       : first.length > 0
       ? `Falta conferir ${projects} ${projects === 1 ? 'projeto' : 'projetos'}. CEO, bypass e skills de fora ${projects === 1 ? 'dele' : 'deles'} estão desligados.`
       : outside.length === 1

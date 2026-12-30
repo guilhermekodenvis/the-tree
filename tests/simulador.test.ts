@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { build } from 'vite'
-import { AGENTS_ARG, CLOCK_ARG, pretend, shiftClock } from '../src/main/test-sims'
+import { AGENTS_ARG, CLOCK_ARG, TUNNEL_ARG, pretend, shiftClock } from '../src/main/test-sims'
 import type { AgentEvent } from '../src/shared/types'
 import { answer, SIM_ARG, SIM_ENV, wanted } from '../src/main/tools/web-sim'
 
@@ -38,7 +38,7 @@ describe('Contas de mentira', () => {
     assert.match(testing, /simular-agentes[\s\S]*simular-adiantar/)
     assert.doesNotMatch(
       installed,
-      /simular-contas|contas\.teste|startSimulator|simular-agentes|simular-adiantar|@@limite|shiftClock/
+      /simular-contas|contas\.teste|startSimulator|simular-agentes|simular-adiantar|simular-tunel|tunel\.mjs|@@limite|shiftClock/
     )
   })
 
@@ -48,7 +48,7 @@ describe('Contas de mentira', () => {
     assert.equal(wanted(true, [SIM_ARG], on), false)
     assert.equal(wanted(false, [], on), false)
     assert.equal(wanted(false, [SIM_ARG], {}), false)
-    for (const arg of [AGENTS_ARG, CLOCK_ARG]) {
+    for (const arg of [AGENTS_ARG, CLOCK_ARG, TUNNEL_ARG]) {
       assert.equal(wanted(false, [arg], on, arg), true)
       assert.equal(wanted(true, [arg], on, arg), false)
       assert.equal(wanted(false, [arg], {}, arg), false)

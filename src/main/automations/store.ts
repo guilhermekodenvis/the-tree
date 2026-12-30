@@ -10,6 +10,8 @@ import { powerKey } from '../../shared/integrity'
 import { closeAll, forget, openAll, type Power } from '../integrity/seal'
 
 const MAX_RUNS = 100
+/** Chamadas de fora têm a conta delas: nunca apagam o histórico das outras (S15). */
+const isOutside = (run: AutomationRun): boolean => run.trigger === 'webhook'
 
 let automations: Automation[] | null = null
 /** Execuções já lidas, por automação. */
@@ -80,7 +82,9 @@ const runPowers = (run: AutomationRun): Power[] => [
             foreignCard: run.foreignCard,
             cardId: run.cardId,
             approval: run.approval,
-            resume: run.resume
+            resume: run.resume,
+            // Sem isto, trocar a origem no arquivo tiraria os limites do agente.
+            ...(isOutside(run) ? { trigger: run.trigger, outside: run.outside } : {})
           }
         : null,
     projectId: run.projectId,
@@ -144,11 +148,12 @@ export async function saveRun(run: AutomationRun): Promise<void> {
   const { items, done } = closeAll([run], runPowers)
   await writeJson(join(runsDir(run.automationId), `${run.id}.json`), items[0])
   done()
-  if (map.size > MAX_RUNS) {
-    const old = [...map.values()]
+  const kin = [...map.values()].filter((r) => isOutside(r) === isOutside(run))
+  if (kin.length > MAX_RUNS) {
+    const old = kin
       .filter((r) => r.status !== 'running' && r.status !== 'waiting' && r.status !== 'queued')
       .sort((a, b) => a.createdAt - b.createdAt)
-      .slice(0, map.size - MAX_RUNS)
+      .slice(0, kin.length - MAX_RUNS)
     for (const r of old) {
       map.delete(r.id)
       await rm(join(runsDir(run.automationId), `${r.id}.json`), { force: true })

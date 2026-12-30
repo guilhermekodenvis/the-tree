@@ -339,6 +339,35 @@ describe('S21: integridade', { concurrency: 4 }, () => {
     assert.deepEqual([{ kind: 'skill' as const }, { kind: 'ceo' as const }, { kind: 'bypass' as const }].map(startsMarked), [false, true, true])
   })
 
+  it('chamadas de fora: religar ou trocar a chave pelo arquivo não vale, nem com o arquivo de antes', async () => {
+    const w = await ready()
+    const file = join(w.data, '11111111-2222-3333-4444-555555555555.json')
+    writeFileSync(file, '{}')
+    assert.deepEqual((await w.open(['hookOn', file], ['hookOpen']))[1], true)
+    const on = w.read('webhooks.json')
+    const swapped = structuredClone(on)
+    swapped.hooks[0].hash = 'f'.repeat(64)
+    w.put('webhooks.json', swapped)
+    const [list, open] = await w.open(['list'], ['hookOpen'])
+    assert.deepEqual([kinds(list), open], [['webhook'], false])
+    assert.equal(list[0].what, 'As chamadas de fora de "Espera" mudaram.')
+    assert.ok(!JSON.stringify(list).includes(on.hooks[0].hash))
+    // O endereço também: outro nome levaria o texto por outro lugar.
+    w.put('webhooks.json', { ...on, tunnel: { ...on.tunnel, address: 'outro.com' } })
+    assert.deepEqual(await w.open(['hookOpen']), [false])
+    w.put('webhooks.json', on)
+    assert.deepEqual(await w.open(['list'], ['hookOpen'], ['hookOff'], ['hookOpen']), [[], true, null, false])
+    // Desligou: a cópia de quando estava ligada não vale mais.
+    w.put('webhooks.json', on)
+    const [again, still] = await w.open(['list'], ['hookOpen'])
+    assert.deepEqual([kinds(again), still], [['webhook'], false])
+    // Nem apagando o registro: aí o app pede o sim de novo.
+    rmSync(join(w.data, 'integrity.json'))
+    const [lost, , , yes] = await w.open(['list'], ['hookOpen'], ['accept', ['webhook']], ['hookOpen'])
+    assert.ok(lost.some((o: OffPower) => o.kind === 'webhook' && o.lost))
+    assert.equal(yes, true)
+  })
+
   it('apagar a chave não vira uma nova primeira vez', async () => {
     const { open, data } = await ready()
     rmSync(join(data, 'integrity.key'))

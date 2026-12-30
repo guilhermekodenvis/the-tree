@@ -501,6 +501,8 @@ export const codexAdapter: AgentAdapter = {
   id: 'codex',
 
   async start(sessionId, cwd, rawEmit, resumeId, settings, agentTools) {
+    // O sandbox do Codex deixa ler o disco inteiro por comandos, sem pedir.
+    if (agentTools.limited) throw new Error('O ChatGPT não roda em execuções com texto de fora.')
     // O Codex repete o erro do MCP como veio, às vezes com a chave dentro.
     const emit = redacting(rawEmit, agentTools.mcp)
     const clean = (text: string): string => redact(text, agentTools.mcp)

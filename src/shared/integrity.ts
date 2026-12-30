@@ -16,6 +16,7 @@ export type PowerKind =
   | 'mcp'
   | 'connector'
   | 'engine'
+  | 'webhook'
 
 /** Um poder desligado até o dono conferir. */
 export interface OffPower {
@@ -64,12 +65,14 @@ export const powerKey = {
   /** Ferramentas e portas liberadas no projeto. */
   tools: (projectId: string): string => `tools:${projectId}`,
   run: (automationId: string, runId: string): string => `run:${automationId}:${runId}`,
-  one: (kind: 'skill' | 'automation' | 'sites' | 'mcp' | 'connector' | 'engine', id: string): string =>
+  one: (kind: 'skill' | 'automation' | 'sites' | 'mcp' | 'connector' | 'engine' | 'webhook', id: string): string =>
     `${kind}:${id}`
 }
 
 /**
  * Como a caixa nasce em "Confira quem tem poder". Toda skill de fora começa desmarcada: até a 0.1.7 o
- * app não guardava quem a adicionou, e um agente podia ter trazido qualquer uma.
+ * app não guardava quem a adicionou, e um agente podia ter trazido qualquer uma. Chamadas de fora também:
+ * podem ser uma cópia de antes de o dono desligar.
  */
-export const startsMarked = (o: Pick<OffPower, 'kind'>): boolean => o.kind !== 'skill'
+export const startsMarked = (o: Pick<OffPower, 'kind'>): boolean =>
+  o.kind !== 'skill' && o.kind !== 'webhook'

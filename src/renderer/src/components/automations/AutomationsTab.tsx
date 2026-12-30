@@ -28,6 +28,7 @@ import { insertStep, moveStep, newStep, positionOf, removeStep, replaceStep } fr
 import { RunNow } from './RunNow'
 import { RunsView } from './RunsView'
 import { StepPanel, TriggerPanel } from './StepPanel'
+import { WebhookPaused } from './Webhook'
 
 /** Pedido para abrir uma execução (ex.: clique num aviso do Windows). */
 export interface OpenRunTarget {
@@ -342,6 +343,16 @@ function AutomationView({
             Ver o que mudou
           </button>
         </p>
+      )}
+
+      {selected !== TRIGGER_ID && (
+        <WebhookPaused
+          automationId={draft.id}
+          onOpen={() => {
+            onViewChange('flow')
+            setSelected(TRIGGER_ID)
+          }}
+        />
       )}
 
       {view === 'flow' ? (

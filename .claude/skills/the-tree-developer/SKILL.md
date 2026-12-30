@@ -44,6 +44,7 @@ src/shared/      contrato entre processos (os dois lados importam daqui)
   summary.ts       limite do resumo e como as suas edições entram na versão nova da IA
   usage.ts         medidor de uso: tipos e textos do limite
   news.ts          novidades que o CEO recebe: tipos e textos da tela
+  webhook.ts       chamadas de fora: tipos, limites e textos da pausa
   theme.ts         cores da moldura da janela (espelham tokens.css; o main não lê CSS)
 src/main/        processo principal (Node)
   index.ts         janela, bandeja, single-instance, início escondido, avisos do Windows
@@ -60,10 +61,13 @@ src/main/        processo principal (Node)
                    agentes), news.ts (o relato que vai junto da mensagem do dono ao CEO), timing.ts (relógio das respostas e o
                    arquivo de tempos; timing-sim.ts simula), catalog.ts
                    (modelos de cada IA, lidos dos agentes), engines.ts (Claude Code
-                   atualizado sozinho pelo npm)
+                   atualizado sozinho pelo npm), limited.ts (o que o agente pode numa
+                   execução vinda de fora)
   automations/     engine.ts (fila, execução, aprovação, agendador), js.ts (textos e tipos),
                    isolation.ts (onde o código roda, isolado), store.ts,
                    agent-run.ts (conversa temporária de um passo)
+  webhook/         chamadas de fora (S15): receiver.ts (a porta, sem importar nada do app), tunnel.ts
+                   (sobe o cloudflared), store.ts, service.ts (ligar, pausar, limites)
   connectors/      store.ts (SMTP com nodemailer)
   tools/           ferramentas dos agentes vindas dos conectores: server.ts (servidor MCP
                    local, filtra por projeto), state.ts (ligados/desligados), maps.ts
@@ -132,6 +136,8 @@ app instalado e o `npm run dev` compartilharem os mesmos dados):
 | `skills.json` | skills (só o caminho) e importações de globais por projeto |
 | `automations.json` | todas as automações |
 | `automation-runs/<automationId>/<runId>.json` | uma execução por arquivo (até 100 por automação) |
+| `webhooks.json` | chamadas de fora ligadas (só o resumo da chave), endereço e caminho do arquivo do túnel |
+| `tunnel/` | configuração do túnel, escrita pelo app a cada abertura, e o número do processo |
 | `connectors.json` | conectores SMTP, sem senha |
 | `tool-connectors.json` | Google Maps e Navegador (sem e com as contas) ligados ou não |
 | `web-browser.json` | Navegador: sites permitidos com as contas e contas vistas (só nomes de sites) |

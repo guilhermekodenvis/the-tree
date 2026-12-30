@@ -3,7 +3,8 @@
 // Agentes; a conversa fica guardada só no histórico da execução.
 //
 // Automação roda sem ninguém olhando, então todo pedido de autorização é
-// aprovado sozinho (bypass sempre ligado).
+// aprovado sozinho (bypass sempre ligado). A exceção é a execução com texto de fora (S15), em que
+// nada é aprovado e o agente só tem os arquivos do projeto.
 import { randomUUID } from 'node:crypto'
 import { addUserMessage, applyEvent } from '../../shared/chat'
 import type { AgentEvent, AgentId, AgentSettings, ChatItem } from '../../shared/types'
@@ -26,6 +27,8 @@ export interface AgentRunInput {
   /** Quem aparece no histórico dos cards que o agente mexer (ex.: "automação X"). */
   actor: string
   cwd: string
+  /** Execução com texto de fora (S15): sem bypass, e o agente só mexe em arquivos do projeto. */
+  limited: boolean
   settings: AgentSettings
   /** O que vai para o agente (com skills e instruções de formato). */
   prompt: string
@@ -48,6 +51,9 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
   if (!adapter) {
     throw new Error('O Gemini saiu do The Tree. Troque o agente deste passo para o Claude ou o ChatGPT.')
   }
+  if (input.limited && input.agent !== 'claude') {
+    throw new Error('Em chamadas de fora só o Claude roda: o ChatGPT lê arquivos do computador inteiro.')
+  }
   const sessionId = randomUUID()
   let items = addUserMessage([], input.display)
   const errors: string[] = []
@@ -63,13 +69,13 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
     if (event.type === 'permission') {
       setImmediate(() => {
         adapter
-          .respond(sessionId, event.requestId, true)
+          .respond(sessionId, event.requestId, !input.limited)
           .then(() => {
             items = applyEvent(items, {
               type: 'permission-resolved',
               sessionId,
               requestId: event.requestId,
-              state: 'auto'
+              state: input.limited ? 'denied' : 'auto'
             })
             input.onProgress(items)
           })
@@ -109,10 +115,12 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
   }, TURN_TIMEOUT_MS)
 
   setWorking(sessionId, true)
-  registerAutomation(sessionId, input.webSites, (text) => {
-    items = [...items, { kind: 'note', id: randomUUID(), at: Date.now(), text }]
-    input.onProgress(items)
-  })
+  if (!input.limited) {
+    registerAutomation(sessionId, input.webSites, (text) => {
+      items = [...items, { kind: 'note', id: randomUUID(), at: Date.now(), text }]
+      input.onProgress(items)
+    })
+  }
   try {
     await adapter.start(
       sessionId,
@@ -120,7 +128,9 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
       emit,
       undefined,
       input.settings,
-      await toolsFor(input.projectId, input.actor, sessionId)
+      input.limited
+        ? { treeUrl: null, mcp: [], limited: true }
+        : await toolsFor(input.projectId, input.actor, sessionId)
     )
     sent = true
     await adapter.send(sessionId, input.prompt)

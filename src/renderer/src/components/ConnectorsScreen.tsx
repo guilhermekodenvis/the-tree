@@ -6,6 +6,7 @@
 // - Google Maps: pesquisa de lugares (Places API) para os agentes; chave de API.
 // - Navegador: os agentes abrem sites no Chrome, sem conta nenhuma; e, se você permitir,
 //   com as contas em que você entrou num perfil só do The Tree (tools/web.ts).
+// - Chamadas de fora: o endereço por onde outros sistemas rodam automações (webhook/).
 //
 // Google Maps e o Navegador viram ferramentas dos agentes (Claude e ChatGPT) em
 // qualquer conversa, chat rápido ou automação que começar depois de ligar.
@@ -13,8 +14,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { GMAIL_PRESET, type Connector, type ConnectorInput } from '../../../shared/automation'
 import { powerKey } from '../../../shared/integrity'
+import type { TunnelState } from '../../../shared/webhook'
 import type { ToolConnectorId, ToolConnectorStatus, WebBrowserInfo } from '../../../shared/types'
 import { messageOf } from '../lib/errors'
+import { TunnelForm, tunnelDetail } from './connections/TunnelForm'
 import { ConnectionsPage, type AddedItem, type NewItem } from './connections/ConnectionsPage'
 import { Button } from './ui/Button'
 
@@ -39,12 +42,18 @@ const REMOVE_WARNING: Record<ToolConnectorId, string> = {
 export function ConnectorsScreen() {
   const [smtp, setSmtp] = useState<Connector[] | null>(null)
   const [tools, setTools] = useState<ToolConnectorStatus[] | null>(null)
+  const [calls, setCalls] = useState<TunnelState | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
-    const [s, t] = await Promise.all([window.api.connectors.list(), window.api.connectors.tools()])
+    const [s, t, c] = await Promise.all([
+      window.api.connectors.list(),
+      window.api.connectors.tools(),
+      window.api.webhook.tunnel()
+    ])
     setSmtp(s)
     setTools(t)
+    setCalls(c)
   }, [])
 
   useEffect(() => {
@@ -54,6 +63,11 @@ export function ConnectorsScreen() {
   // A janela das contas abre e fecha por fora: o cartão acompanha.
   useEffect(
     () => window.api.webBrowser.onChanged(() => void refresh().catch(() => undefined)),
+    [refresh]
+  )
+
+  useEffect(
+    () => window.api.webhook.onChanged(() => void refresh().catch(() => undefined)),
     [refresh]
   )
 
@@ -111,7 +125,21 @@ export function ConnectorsScreen() {
             : []),
           { icon: 'play', label: 'Testar', run: () => window.api.connectors.testTool(t.id) }
         ]
-      }))
+      })),
+    ...(calls?.address
+      ? [
+          {
+            key: 'calls',
+            powerKey: powerKey.one('webhook', 'tunnel'),
+            logo: 'calls' as const,
+            name: 'Chamadas de fora',
+            detail: `${tunnelDetail(calls)} · ${calls.address}`,
+            view: 'calls',
+            removeWarning: 'O túnel fecha e nada de fora roda mais as suas automações.',
+            remove: () => window.api.webhook.removeTunnel()
+          }
+        ]
+      : [])
   ]
 
   const available: NewItem[] = [
@@ -124,7 +152,18 @@ export function ConnectorsScreen() {
     },
     ...(tools ?? [])
       .filter((t) => !t.connected)
-      .map((t): NewItem => ({ key: t.id, logo: t.id, ...TOOLS[t.id], view: t.id }))
+      .map((t): NewItem => ({ key: t.id, logo: t.id, ...TOOLS[t.id], view: t.id })),
+    ...(calls && !calls.address
+      ? [
+          {
+            key: 'calls',
+            logo: 'calls' as const,
+            name: 'Chamadas de fora',
+            description: 'Um endereço seu para outros sistemas rodarem automações.',
+            view: 'calls'
+          }
+        ]
+      : [])
   ]
 
   return (
@@ -150,6 +189,12 @@ export function ConnectorsScreen() {
             body: (
               <MapsForm editing={context.editing} onDone={context.done} onCancel={context.cancel} />
             )
+          }
+        }
+        if (view === 'calls') {
+          return {
+            title: 'Chamadas de fora',
+            body: <TunnelForm onDone={context.done} onCancel={context.cancel} />
           }
         }
         if (view === 'web') {

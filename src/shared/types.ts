@@ -1,4 +1,5 @@
 // Tipos compartilhados entre o processo principal e a interface.
+import type { TunnelState, WebhookContent, WebhookKey, WebhookState } from './webhook'
 import type { NewsEntry, ProjectNews } from './news'
 import type {
   Automation,
@@ -955,6 +956,23 @@ export interface TreeApi {
     remove(id: string): Promise<void>
     /** Conecta ao MCP e lista as ferramentas. Erros vêm explicados em português. */
     test(id: string): Promise<McpTestResult>
+  }
+  /** Chamadas de fora (S15). Só a tela chega aqui; a chave aparece uma vez, ao ser criada. */
+  webhook: {
+    state(automationId: string): Promise<WebhookState>
+    /** O conteúdo inteiro, para ler antes de ligar ou de confirmar. */
+    content(automationId: string): Promise<WebhookContent>
+    /** `print` é o do conteúdo que o dono leu. */
+    turnOn(automationId: string, print: string): Promise<WebhookKey>
+    confirm(automationId: string, print: string): Promise<void>
+    swapKey(automationId: string): Promise<WebhookKey>
+    turnOff(automationId: string): Promise<void>
+    tunnel(): Promise<TunnelState>
+    setTunnel(address: string, file: string): Promise<void>
+    removeTunnel(): Promise<void>
+    /** Escolher o arquivo do túnel; null = cancelou. O app não o abre. */
+    pickFile(): Promise<string | null>
+    onChanged(listener: () => void): () => void
   }
   automations: {
     list(projectId: string): Promise<AutomationSummary[]>

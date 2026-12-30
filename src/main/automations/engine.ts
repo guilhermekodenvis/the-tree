@@ -71,6 +71,8 @@ export interface EngineHooks {
    * para mostrar o estado no card e mover o card quando a execução termina.
    */
   runChanged?(run: AutomationRun): void
+  /** Chamada de fora (S15): ainda pode começar? Sem resposta, não começa. */
+  outsideMayStart?(run: AutomationRun): Promise<boolean>
   /** Passo "Mover card": leva o card da execução para a coluna (contando como entrada). */
   moveCard?(projectId: string, cardId: string, columnId: string, automationName: string): Promise<void>
 }
@@ -161,13 +163,16 @@ export class AutomationEngine {
 
   // ---- Automações -------------------------------------------------------------
 
-  async list(projectId: string): Promise<AutomationSummary[]> {
+  /** `outside` = com as chamadas de fora. As ferramentas dos agentes pedem sem: eles não as veem. */
+  async list(projectId: string, outside = true): Promise<AutomationSummary[]> {
     const all = (await store.loadAutomations()).filter((a) => a.projectId === projectId)
-    return Promise.all(all.map((a) => this.summarize(a)))
+    return Promise.all(all.map((a) => this.summarize(a, outside)))
   }
 
-  private async summarize(automation: Automation): Promise<AutomationSummary> {
-    const runs = [...(await store.loadRuns(automation.id)).values()]
+  private async summarize(automation: Automation, outside = true): Promise<AutomationSummary> {
+    const runs = [...(await store.loadRuns(automation.id)).values()].filter(
+      (r) => outside || r.trigger !== 'webhook'
+    )
     const active = runs
       .filter((r) => r.status === 'running' || r.status === 'waiting' || r.status === 'queued')
       .sort((a, b) => b.createdAt - a.createdAt)[0]
@@ -263,7 +268,7 @@ export class AutomationEngine {
     const made = await change(found)
     // Entre ler e gravar, um agente pode ter mudado os passos: grava por cima da de agora.
     const all = await store.loadAutomations()
-    const next = all.map((a) => (a.id === id ? { ...a, ...made } : a))
+    const next = all.map((a) => (a.id === id ? { ...a, ...made, updatedBy: 'você' } : a))
     await store.saveAutomations(next)
     this.hooks.changed(found.projectId)
     return this.webSites(id)
@@ -327,8 +332,11 @@ export class AutomationEngine {
     return { sites: automation.webSites }
   }
 
-  /** Grava as mudanças feitas na tela (nome, gatilho, passos...), menos os sites com as contas. */
-  async save(input: Automation): Promise<AutomationSummary> {
+  /**
+   * Grava as mudanças feitas na tela (nome, gatilho, passos...), menos os sites com as contas.
+   * `by`: quem mudou, como o dono vai ler.
+   */
+  async save(input: Automation, by = 'você'): Promise<AutomationSummary> {
     const all = await store.loadAutomations()
     const current = all.find((a) => a.id === input.id)
     if (!current) throw new Error('Esta automação não existe mais.')
@@ -348,6 +356,7 @@ export class AutomationEngine {
       whenMissed: input.whenMissed === 'skip' ? 'skip' : 'run',
       steps: Array.isArray(input.steps) ? input.steps : current.steps,
       updatedAt: Date.now(),
+      updatedBy: by,
       armedAt: rearm ? Date.now() : current.armedAt,
       lastFireAt: rearm ? null : current.lastFireAt
     }
@@ -422,6 +431,26 @@ export class AutomationEngine {
    */
   async runForCard(automationId: string, cardId: string, runId: string): Promise<void> {
     await this.enqueue(automationId, 'card', { cardId, runId })
+  }
+
+  /**
+   * Chamada de fora (S15), já conferida em webhook/service.ts, que chama uma por vez. Uma roda e no
+   * máximo uma espera: null = não coube. `print`: o conteúdo que o dono autorizou.
+   */
+  async runFromOutside(automationId: string, text: string, print: string): Promise<string | null> {
+    const active = [...(await store.loadRuns(automationId)).values()].filter((r) =>
+      ['queued', 'waiting', 'running'].includes(r.status)
+    )
+    const mine = active.filter((r) => r.trigger === 'webhook').length
+    const taken = active.some((r) => r.trigger !== 'webhook')
+    if (mine >= (taken ? 1 : 2)) return null
+    return this.enqueue(
+      automationId,
+      'webhook',
+      undefined,
+      text ? { text, from: { kind: 'outside' } } : undefined,
+      print
+    )
   }
 
   /** A automação existe e é deste projeto? (Regras apontam para automações por id.) */
@@ -504,7 +533,8 @@ export class AutomationEngine {
     automationId: string,
     trigger: AutomationRun['trigger'],
     card?: { cardId: string; runId: string },
-    guidance?: Guidance
+    guidance?: Guidance,
+    outside?: string
   ): Promise<string> {
     const automation = (await store.loadAutomations()).find((a) => a.id === automationId)
     if (!automation) throw new Error('Esta automação não existe mais.')
@@ -517,6 +547,7 @@ export class AutomationEngine {
       trigger,
       cardId: card?.cardId ?? null,
       ...(guidance ? { guidance } : {}),
+      ...(outside !== undefined ? { outside } : {}),
       status: 'queued',
       createdAt: Date.now(),
       startedAt: null,
@@ -603,6 +634,7 @@ export class AutomationEngine {
 
     try {
       if (!project) throw new Error('O projeto desta automação não existe mais.')
+      if (run.trigger === 'webhook') await this.refuseChanged(run, !resume)
       if (!resume) {
         const problems = flowProblems(run.steps)
         if (run.steps.length === 0) throw new Error('A automação não tem passos.')
@@ -646,6 +678,24 @@ export class AutomationEngine {
     await this.persist(run)
     this.announce(run)
     void this.processQueue(run.automationId)
+  }
+
+  /**
+   * Chamada de fora: o sim do dono vale para um conteúdo exato. Ao começar, a automação de agora tem
+   * de ser a autorizada; depois disso (os passos já são uma cópia), o que ainda pode mudar é o texto
+   * das skills e a conta de e-mail.
+   */
+  private async refuseChanged(
+    run: AutomationRun,
+    starting: boolean,
+    used = new Map<string, string>()
+  ): Promise<void> {
+    const allowed = starting ? ((await this.hooks.outsideMayStart?.(run)) ?? false) : true
+    const now = await sealOf(run.projectId, run.steps)
+    const read = [...used].every(([id, print]) => now.skills.some((s) => s.id === id && s.print === print))
+    if (!allowed || !read || now.print !== run.outside) {
+      throw new Error('A chamada de fora não rodou: o que ela faz mudou, ou as chamadas foram desligadas.')
+    }
   }
 
   /** Avisos do Windows ao terminar mal ou ao pedir aprovação. */
@@ -862,6 +912,7 @@ export class AutomationEngine {
           const invalid = to.find((addr) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr))
           if (invalid) throw new Error(`Endereço inválido: ${invalid}`)
           this.refuseGivenAddress(ctx, step.to, to)
+          if (ctx.run.trigger === 'webhook') await this.refuseChanged(ctx.run, false)
           if (ctx.emails + to.length > EMAIL_LIMIT) {
             throw new Error(`Limite de ${EMAIL_LIMIT} e-mails por execução atingido (já enviados: ${ctx.emails}).`)
           }
@@ -917,6 +968,14 @@ export class AutomationEngine {
    * o uso direto; aqui para o endereço que chegou por outro caminho, como a resposta de um agente.
    */
   private refuseGivenAddress(ctx: Ctx, written: string, to: string[]): void {
+    // Com texto de fora (S15) nem a resposta de um agente vale: ele leu aquele texto.
+    const unwritten =
+      ctx.run.trigger === 'webhook' && to.find((address) => !written.toLowerCase().includes(address.toLowerCase()))
+    if (unwritten) {
+      throw new Error(
+        `Em chamadas de fora, o e-mail só vai para endereços escritos no passo. ${unwritten} não está lá.`
+      )
+    }
     const texts = givenTexts(ctx.run.steps).map((name) =>
       name === 'orientacao' ? (ctx.run.guidance?.text ?? '') : ctx.run.nodes.map((n) => n.decision?.reason ?? '').join('\n')
     )
@@ -953,6 +1012,9 @@ export class AutomationEngine {
 
     const chosen = await skills.contents(ctx.run.projectId, step.skills)
     const used = new Map(step.skills.map((id, i) => [id, skillPrint(chosen[i])]))
+    // Depois de ler as skills: o texto conferido é o que vai para o agente.
+    const outside = ctx.run.trigger === 'webhook'
+    if (outside) await this.refuseChanged(ctx.run, false, used)
     const format = FORMAT_HINT[step.output.variable ? step.output.type : 'text']
     const prompt = withSkills(display + format, chosen)
     const name = agentInfo(step.agent)?.name ?? step.agent
@@ -964,6 +1026,7 @@ export class AutomationEngine {
         actor: `automação ${ctx.run.automationName}`,
         webSites: () => this.sitesFor(ctx.run, used),
         cwd: ctx.cwd,
+        limited: outside,
         settings: resolveSettings(step.agent, { model: step.model, effort: step.effort }),
         prompt,
         display,

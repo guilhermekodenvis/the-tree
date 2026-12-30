@@ -142,7 +142,11 @@ function RunDetail({ run }: { run: AutomationRun }) {
 
       {run.guidance && (
         <details className="guidance">
-          <summary>Orientação{run.guidance.from.kind === 'agent' ? ` de ${run.guidance.from.name}` : ''}</summary>
+          <summary>
+            {run.guidance.from.kind === 'outside'
+              ? 'Texto recebido de fora'
+              : `Orientação${run.guidance.from.kind === 'agent' ? ` de ${run.guidance.from.name}` : ''}`}
+          </summary>
           <p className="approval__message">{run.guidance.text}</p>
         </details>
       )}
@@ -215,7 +219,9 @@ function ApprovalCard({ run }: { run: AutomationRun }) {
       {run.guidance && (
         <div className="approval__guidance">
           <span className="text-caption">
-            Orientação recebida de {run.guidance.from.kind === 'owner' ? 'você' : run.guidance.from.name}
+            {run.guidance.from.kind === 'outside'
+              ? 'Texto recebido de fora. Quem escreveu não é você.'
+              : `Orientação recebida de ${run.guidance.from.kind === 'owner' ? 'você' : run.guidance.from.name}`}
           </span>
           <p className="approval__message">{run.guidance.text}</p>
         </div>

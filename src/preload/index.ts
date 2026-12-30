@@ -183,6 +183,19 @@ const api: TreeApi = {
     remove: (id) => ipcRenderer.invoke('mcp:remove', id),
     test: (id) => ipcRenderer.invoke('mcp:test', id)
   },
+  webhook: {
+    state: (id) => ipcRenderer.invoke('webhook:state', id),
+    content: (id) => ipcRenderer.invoke('webhook:content', id),
+    turnOn: (id, print) => ipcRenderer.invoke('webhook:turnOn', id, print),
+    confirm: (id, print) => ipcRenderer.invoke('webhook:confirm', id, print),
+    swapKey: (id) => ipcRenderer.invoke('webhook:swapKey', id),
+    turnOff: (id) => ipcRenderer.invoke('webhook:turnOff', id),
+    tunnel: () => ipcRenderer.invoke('webhook:tunnel'),
+    setTunnel: (address, file) => ipcRenderer.invoke('webhook:setTunnel', address, file),
+    removeTunnel: () => ipcRenderer.invoke('webhook:removeTunnel'),
+    pickFile: () => ipcRenderer.invoke('webhook:pickFile'),
+    onChanged: (listener) => listen<null>('webhook:changed', () => listener())
+  },
   automations: {
     list: (projectId) => ipcRenderer.invoke('automations:list', projectId),
     unseen: (projectId) => ipcRenderer.invoke('automations:unseen', projectId),

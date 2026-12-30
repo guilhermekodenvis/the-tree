@@ -1,6 +1,6 @@
 // Agentes de mentira: guardam o que receberam e respondem quando o teste manda. Nada roda e
 // nenhum limite de uso é gasto.
-import type { AgentAdapter } from '../../src/main/agents/adapter'
+import type { AgentAdapter, AgentTools } from '../../src/main/agents/adapter'
 import type { AgentEvent, AgentId } from '../../src/shared/types'
 
 export interface FakeSession {
@@ -10,6 +10,8 @@ export interface FakeSession {
   /** Pedidos de autorização respondidos: id e se foi permitido. */
   responded: { requestId: string; allow: boolean }[]
   interrupted: number
+  /** O que o app deu a ele ao iniciar. */
+  tools?: AgentTools
 }
 
 export const fakeSessions = new Map<string, FakeSession>()
@@ -22,8 +24,8 @@ const fake = (id: AgentId): AgentAdapter => {
   }
   return {
     id,
-    async start(sessionId, _cwd, emit) {
-      fakeSessions.set(sessionId, { emit, received: [], responded: [], interrupted: 0 })
+    async start(sessionId, _cwd, emit, _resumeId, _settings, tools) {
+      fakeSessions.set(sessionId, { emit, received: [], responded: [], interrupted: 0, tools })
     },
     async configure() {},
     async send(sessionId, message) {

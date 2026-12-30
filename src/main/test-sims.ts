@@ -15,6 +15,9 @@
 //   npm run teste -- --simular-adiantar  O app lê <dados>/adiantar.txt a cada segundo e vive
 //     tantas horas à frente (ex.: 49 vence uma aprovação de 2 dias; vazio ou 0 volta).
 //
+//   npm run teste -- --simular-tunel     Um programa que só diz que conectou, no lugar do cloudflared.
+//     Nada sai para a internet; o receptor é o de verdade, na porta que está em tunnel/config.yml.
+//
 // Nunca existem no app instalado, pelas mesmas três travas do web-sim.ts, que o teste confere.
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -24,10 +27,13 @@ import { limitText } from '../shared/usage'
 import type { AgentEvent, AgentId } from '../shared/types'
 import type { AgentAdapter } from './agents/adapter'
 import { pretendAlone } from './agents/alone'
+import { findCommand } from './mcp/command'
+import { pretendTunnel } from './webhook/tunnel'
 import { limitReached } from './usage/state'
 
 export const AGENTS_ARG = '--simular-agentes'
 export const CLOCK_ARG = '--simular-adiantar'
+export const TUNNEL_ARG = '--simular-tunel'
 
 const RENEWS_IN_MS = 60_000
 
@@ -159,6 +165,9 @@ export function startSims(adapters: Record<AgentId, AgentAdapter>): void {
         appendFileSync(file('recebido.jsonl'), `${JSON.stringify({ id, size: text.length, text })}\n`)
       )
     }
+  }
+  if (process.argv.includes(TUNNEL_ARG)) {
+    pretendTunnel({ program: findCommand('node') ?? 'node', args: [join(app.getAppPath(), 'tests/fakes/tunel.mjs')] })
   }
   if (process.argv.includes(CLOCK_ARG)) {
     let hours = 0

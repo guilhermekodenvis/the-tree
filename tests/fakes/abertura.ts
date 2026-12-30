@@ -10,6 +10,8 @@ import * as mcp from '../../src/main/mcp/store'
 import * as settings from '../../src/main/projects/settings'
 import * as skills from '../../src/main/skills/store'
 import * as tools from '../../src/main/tools/state'
+import { Webhooks } from '../../src/main/webhook/service'
+import { pretendTunnel } from '../../src/main/webhook/tunnel'
 import { fakeSessions } from './adapters'
 import { accept, listOff, refuse, startReview } from '../../src/main/integrity/review'
 import { flushSeals, startSeals } from '../../src/main/integrity/seal'
@@ -17,6 +19,9 @@ import { flushSeals, startSeals } from '../../src/main/integrity/seal'
 ;(safeStorage as unknown as { on: boolean }).on = true
 startSeals(() => undefined)
 const { engine, manager } = await import('../world')
+// Nunca o programa de verdade, mesmo num computador que o tenha.
+pretendTunnel({ program: process.execPath, args: ['-e', ''] })
+const webhooks = new Webhooks({ engine, changed: () => undefined, notify: () => undefined, onPort: () => undefined })
 await startReview({ agents: manager, engine })
 
 const tried = async (work: () => unknown): Promise<string> => {
@@ -50,6 +55,18 @@ const powers = async () => ({
 })
 
 const actions: Record<string, (arg: never) => unknown> = {
+  async hookOn(file: string) {
+    await webhooks.setTunnel('chamadas.exemplo.com.br', file)
+    return tried(async () => (await webhooks.turnOn('a2', (await webhooks.content('a2')).print)).key.length)
+  },
+  hookOff: () => webhooks.turnOff('a2'),
+  /** O receptor abre? Só se há algo ligado que valha. */
+  async hookOpen() {
+    await webhooks.start()
+    const open = webhooks.port !== null
+    await webhooks.stop()
+    return open
+  },
   list: listOff,
   powers,
   async accept(kinds: string[]) {

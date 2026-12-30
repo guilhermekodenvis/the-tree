@@ -25,6 +25,11 @@ export interface AgentTools {
    * Só existem em memória: vão para a configuração do agente e para mais nada.
    */
   mcp: ResolvedMcp[]
+  /**
+   * Execução com texto de fora (S15): só ler e escrever arquivos do projeto (agents/limited.ts),
+   * sem as configurações, os MCPs nem as permissões do programa do agente.
+   */
+  limited?: true
 }
 
 export interface AgentAdapter {

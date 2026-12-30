@@ -161,10 +161,11 @@ comandos sozinho.
 | S11 | Chave de MCP nunca vai na linha de comando | Outros programas do computador conseguem lê-la ali |
 | S12 | Automação com passo de agente, criada, mudada ou rodada por quem não é o CEO, pede o cartão; apagar pede para qualquer automação | O agente dela roda com bypass: seria um atalho. Apagar não tem volta |
 | S13 | Automação com código, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com o código inteiro à vista | O código decide o que a automação faz, e o agente dela roda com bypass. Desde a 0.1.8 ele também roda isolado (S20), mas o cartão continua: duas travas |
+| S15 | Chamada de fora (webhook) nasce desligada; só o dono liga, na tela, para o conteúdo que leu; mudou, pausa; roda sem bypass, limitada; agente nenhum fica sabendo | É a única porta do app para a internet, e quem chama não é o dono |
 | S16 | Orientação e motivo são dados: entram citados no pedido, nunca como código nem destinatário | Podem vir de outro agente, e o agente da automação roda com bypass |
 | S14 | Automação com passo de e-mail, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com Para, Assunto e Texto | O e-mail sai da conta do dono |
 
-Onde está cada uma: S1 a S5, S7, S8 e S12 a S14 nesta seção, S16 em "Automações" (S5 também em "Agentes cuidando do projeto", S1 em "Anexos no chat"); S6 em
+Onde está cada uma: S1 a S5, S7, S8 e S12 a S14 nesta seção, S15 em "Chamadas de fora", S16 em "Automações" (S5 também em "Agentes cuidando do projeto", S1 em "Anexos no chat"); S6 em
 "Medidor de uso"; S9 em "O resumo como painel"; S10 em "Quanto tempo a resposta vai levar"; S11 em "MCPs
 cadastrados".
 
@@ -383,12 +384,12 @@ cadastrados".
 
 - **O que é assinado, item por item, no mesmo arquivo do dado** (`src/main/integrity/seal.ts`): marca de CEO,
   bypass, instruções e skills fixas, skills de projeto, automações, sites, execuções em espera ou na fila, regras
-  de coluna, MCPs, conectores, o caminho do Claude Code e, por projeto, as ferramentas e as portas liberadas. Só o que dá poder: o histórico e os cards não entram.
+  de coluna, MCPs, conectores, chamadas de fora ligadas, o caminho do Claude Code e, por projeto, as ferramentas e as portas liberadas. Só o que dá poder: o histórico e os cards não entram.
 - A assinatura (HMAC, com contador) usa `integrity.key`, protegida pelo cofre do Windows. O registro com o
   contador de cada item fica em `integrity.json`, também assinado: arquivo antigo de volta, assinatura copiada de
   outro item ou chave apagada não passam, e nenhum deles vira uma nova "primeira vez".
 - **Só o registro sumiu (ou não confere)**: a assinatura do dado ainda confere, mas pode ser de um dia em que o dono
-  pensava outra coisa. Por isso CEO, bypass e skill de fora voltam a pedir o sim, com "O registro de segurança
+  pensava outra coisa. Por isso CEO, bypass, skill de fora e chamadas de fora voltam a pedir o sim, com "O registro de segurança
   sumiu"; o resto segue como está. Tudo é assinado de novo com contador maior, e nenhuma cópia de antes vale depois.
 - **Errada, ausente ou velha: só aquele poder fica desligado.** Nada é apagado, a faixa do topo conta, e o dono
   vê o antes e o agora (`integrity/review.ts`, `IntegrityWindow.tsx`), com caracteres escondidos à mostra.
@@ -830,8 +831,8 @@ cadastrados".
   - Gravar passa sempre pelo antes e depois, com o que não se vê escrito (`\u{200b}`) e contado. A tela devolve o
     arquivo que ela mostrou (`seen`); se já é outro, não grava e mostra de novo. Grava no arquivo de origem e só
     troca o que mudou: o resto do cabeçalho fica.
-  - A tela diz quem usa (projetos, agentes, automações) e avisa quando algum agente tem bypass. O aviso de webhook
-    entra com o webhook (rodada E).
+  - A tela diz quem usa (projetos, agentes, automações) e avisa quando algum agente tem bypass. Skill usada numa
+    automação com chamada de fora ligada: mudar o texto pausa a chamada (S15).
   - **`skill_create` de agente que não é o CEO pede cartão** com o arquivo inteiro, citado; o bypass não o aprova. A do
     CEO entra e deixa nota com o texto. Automação não cria skill. Limite honesto: quem tem bypass continua podendo
     escrever o arquivo pelas ferramentas dele; o que o cartão impede é entrar na aba Skills sem o dono ver.
@@ -1105,6 +1106,39 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   cookies da sessão. A tela nunca vê cookie nem valor. "Sair de todas as contas" apaga o perfil.
 - O Chrome às vezes leva uns 10 segundos para fechar (até com a configuração de fábrica): o app espera
   15 antes de encerrar, para não perder os cookies.
+
+## Chamadas de fora: webhook (S15, v1.8)
+
+Um endereço da internet que roda **uma** automação. Código em `src/main/webhook/`, tipos e limites em
+`shared/webhook.ts`, dados em `webhooks.json`. É a única porta do app para fora, e quem chama não é o dono.
+
+- **Só o dono liga**, por automação, no Gatilho, depois de rolar o conteúdo até o fim (passos, códigos, prompts,
+  texto das skills, conectores, destinatários, sites). O sim vale para a impressão digital desse conteúdo, a mesma
+  dos sites (`automations/seal.ts`). Mudou, por quem for, inclusive o dono: **pausa** e avisa; voltar ao texto antigo
+  não religa. É conferido de novo ao começar e retomar a execução, antes de cada agente e de cada e-mail.
+- **Agente nenhum fica sabendo**, nem o CEO: ferramentas, relatos e listas não mostram o webhook nem as execuções de
+  fora (`engine.list` só as mostra à tela).
+- **Chave** de 32 bytes, mostrada uma vez; o app guarda só o resumo (sha256). Vai no cabeçalho `Authorization`, nunca
+  no endereço, que fica em históricos. Trocar mata a anterior; desligar e ligar cria endereço e chave novos.
+- **Receptor** (`receiver.ts`): servidor e porta próprios, em 127.0.0.1, e o arquivo só importa módulos do Node. Uma
+  rota, só POST. "recebido" ou o mesmo 404 para todo o resto (chave errada, desligado, pausado, acima do limite,
+  outro Host). A chave e o limite são conferidos antes de ler o corpo.
+- **Limites**: 10 por hora e 50 por dia por automação, uma rodando e uma esperando; texto de até 20.000 caracteres;
+  o excesso é recusado e contado. As execuções de fora têm teto próprio e não empurram as outras do histórico. "Parar
+  todos" cancela a que roda e a que espera; a chamada continua ligada.
+- **O texto é dado**: entra citado (`guidance.ts`, origem `outside`), nunca em código. E-mail só vai a endereço
+  **escrito no passo**.
+- **Roda limitado e sem bypass** (`agents/limited.ts`): só Claude, só Read, Glob, Grep, Write e Edit, dentro da pasta do
+  projeto pelo caminho real. Sem comandos, internet, MCP, ferramentas do app nem configurações do Claude Code da
+  pasta. Não escreve em pastas com ponto, CLAUDE.md, AGENTS.md e parecidos: mudariam como outros programas agem.
+  Passo com ChatGPT (ele lê o disco todo por comandos) ou "Mover card" impede ligar. Não há opção de afrouxar.
+- **Túnel** (`tunnel.ts`): o app não configura a Cloudflare. O dono diz, em Conectores, o endereço e o arquivo
+  `<número>.json`; o app guarda o caminho e **nunca o abre**. Escreve `<dados>/tunnel/config.yml` com um destino só, o
+  receptor, e sobe o `cloudflared` apenas com automação ligada. A configuração é local de propósito: no site da
+  Cloudflare, outra pessoa poderia mudar o destino. O menu lateral avisa enquanto recebe. O app caiu? O programa que
+  sobrou é encerrado na abertura seguinte, conferindo o processo (`closeLeftover`).
+- Limites honestos: a Cloudflare consegue ler o texto que passa; os arquivos do projeto que o agente lê não fazem
+  parte da impressão digital; o agente pode ser enganado pelo texto e escrever algo errado dentro da pasta do projeto.
 
 ## Atualização automática
 
