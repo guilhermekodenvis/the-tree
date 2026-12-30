@@ -97,6 +97,7 @@ const api: TreeApi = {
   },
   timing: {
     list: () => ipcRenderer.invoke('timing:list'),
+    guess: (projectId, conversationId) => ipcRenderer.invoke('timing:guess', projectId, conversationId),
     onChange: (listener) => listen<ConversationTiming[]>('timing:changed', listener)
   },
   usage: {

@@ -563,6 +563,9 @@ cadastrados".
   quantidade de caracteres, hora do fim, segundos, faixa prevista e se acertou. **Nunca**
   texto, nome de projeto ou de agente. O arquivo não sai do computador, nenhuma ferramenta de
   agente o lê e a linha não entra no resumo.
+- **Antes de enviar (v1.8)**: meio segundo sem escrever, e aparece "cerca de 4 min" embaixo do campo: o tempo do
+  meio das mesmas respostas parecidas. Um número só, porque é uma ideia; a faixa vem ao enviar. Nada é guardado
+  nessa hora, nenhuma IA é chamada e o envio não muda.
 - **Só informa**: passar do previsto não avisa, não para o agente e não usa cor de alerta.
 - Arquivo que não abriu não é sobrescrito: a tela fica "aprendendo", sem erro. Excluir uma
   conversa mantém os números dela, que servem ao computador inteiro.

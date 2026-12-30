@@ -15,6 +15,7 @@ import {
   updateDraft,
   useDraft
 } from '../lib/drafts'
+import { useGuess } from '../lib/timing'
 import { AttachmentList } from './AttachmentList'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
@@ -27,6 +28,8 @@ interface Props {
   projectId: string
   conversationId: string
   agentName: string
+  /** Modelo e esforço de agora: trocou, a estimativa é refeita. */
+  choice: string
   /** Agente trabalhando ou iniciando: a mensagem fica em espera em vez de ir agora. */
   busy: boolean
   /** Mostra "Parar" no lugar de "Enviar". */
@@ -57,6 +60,7 @@ export function Composer({
   projectId,
   conversationId,
   agentName,
+  choice,
   busy,
   canInterrupt,
   waitingFull,
@@ -97,6 +101,7 @@ export function Composer({
     if (empty) setHeld(false)
   }, [empty, conversationId])
 
+  const guess = useGuess(projectId, conversationId, text, busy, choice)
   const written = !isEmptyDraft(state.draft)
   const canSend = written && !(busy && waitingFull) && state.copying === 0
 
@@ -340,6 +345,11 @@ export function Composer({
           onClick={() => void pickFiles(projectId, conversationId)}
         />
         <span className="step-panel__spacer" />
+        {guess && (
+          <span className="text-caption" title="Pelo tempo das suas respostas parecidas. É só uma ideia.">
+            {guess}
+          </span>
+        )}
         {canInterrupt && (
           <Button icon="stop" onClick={onInterrupt}>
             Parar

@@ -3,6 +3,7 @@
 // o minuto virar sem ele precisar avisar.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
+  guessText,
   timingText,
   wholeMinutes,
   type ConversationTiming,
@@ -41,6 +42,38 @@ function subscribe(listener: () => void): () => void {
 
 const elapsed = ({ elapsedMs, at, speed }: ConversationTiming): number =>
   at === null ? elapsedMs : elapsedMs + Math.max(0, Date.now() - at) * speed
+
+/** Meio segundo sem escrever, e a estimativa aparece. */
+const PAUSE_MS = 500
+
+/** "cerca de 4 min", antes de enviar; null = nada a dizer. `choice`: modelo e esforço, para refazer. */
+export function useGuess(
+  projectId: string,
+  conversationId: string,
+  text: string,
+  busy: boolean,
+  choice: string
+): string | null {
+  const [minutes, setMinutes] = useState<number | null>(null)
+  const empty = text.trim() === ''
+  useEffect(() => {
+    if (empty) return setMinutes(null)
+    let gone = false
+    const timer = window.setTimeout(() => {
+      window.api.timing.guess(projectId, conversationId).then(
+        (found) => !gone && setMinutes(found),
+        () => !gone && setMinutes(null)
+      )
+    }, PAUSE_MS)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+    }
+  }, [projectId, conversationId, text, empty, choice])
+  // A de outra conversa não pode aparecer nem por um instante.
+  useEffect(() => setMinutes(null), [conversationId])
+  return empty || minutes === null ? null : guessText(minutes, busy)
+}
 
 /** O que dizer sobre o tempo desta conversa; null = nada enviado desde que o app abriu. */
 export function useTiming(conversationId: string): TimingText | null {

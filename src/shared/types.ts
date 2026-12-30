@@ -841,6 +841,8 @@ export interface TreeApi {
   timing: {
     // Tempo da resposta em andamento (ou da última, desde que o app abriu) de cada conversa.
     list(): Promise<ConversationTiming[]>
+    /** Minutos que a próxima resposta deve levar; null = poucas respostas para comparar. */
+    guess(projectId: string, conversationId: string): Promise<number | null>
     onChange(listener: (list: ConversationTiming[]) => void): () => void
   }
   usage: {

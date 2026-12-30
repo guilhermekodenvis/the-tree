@@ -33,7 +33,7 @@ import * as skills from './skills/store'
 import * as studio from './skills/studio'
 import { AgentManager } from './agents/manager'
 import { loadCatalog, startCatalog } from './agents/catalog'
-import { currentCatalog } from '../shared/agents'
+import { currentCatalog, resolveSettings } from '../shared/agents'
 import { accentColor, watchAccent } from './accent'
 import { search } from './agents/search'
 import { AutomationEngine, type EngineHooks } from './automations/engine'
@@ -50,7 +50,7 @@ import { refreshUsage, startUsage } from './usage/service'
 import { currentUsage } from './usage/state'
 import { activityList, setViewing, startActivity, windowFocused } from './agents/activity'
 import type { ConversationTarget } from './agents/activity'
-import { startTiming, timingList } from './agents/timing'
+import { startTiming, timingGuess, timingList } from './agents/timing'
 import { backupsDir, backupsMade } from './backup'
 import { checkNow, installNow, updateState } from './updater'
 
@@ -119,6 +119,10 @@ export function registerIpc(hooks: {
   // Quanto tempo cada resposta está levando e a previsão dela.
   void startTiming((list) => broadcast('timing:changed', list))
   ipcMain.handle('timing:list', () => timingList())
+  ipcMain.handle('timing:guess', async (_e, projectId: string, conversationId: string) => {
+    const found = (await agents.list(projectId)).find((c) => c.id === conversationId)
+    return found ? timingGuess(found.id, found.agent, resolveSettings(found.agent, found.settings)) : null
+  })
 
   const agents = new AgentManager(
     (update) => broadcast('conversations:update', update),

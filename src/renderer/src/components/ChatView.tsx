@@ -368,6 +368,7 @@ export function ChatView(props: Props) {
           projectId={projectId}
           conversationId={conversationId}
           agentName={agentName}
+          choice={`${settings.model} ${settings.effort}`}
           busy={busy}
           canInterrupt={busy && !starting}
           waitingFull={chat.waiting.length >= MAX_WAITING}

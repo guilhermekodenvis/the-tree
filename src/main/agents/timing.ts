@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import type { AgentId, AgentSettings } from '../../shared/types'
 import {
   forecast,
+  guess,
   hitsOf,
   isHit,
   KEEP_ANSWERS,
@@ -153,6 +154,11 @@ export function timingSent(
     hits: hitsOf(times)
   })
   announce()
+}
+
+/** Quanto a próxima resposta deve levar, antes de enviar. Só conta: nada é guardado (S10). */
+export function timingGuess(conversationId: string, agent: AgentId, { model, effort }: AgentSettings): number | null {
+  return guess(times, { conversation: conversationId, agent, model, effort })
 }
 
 /** A mensagem vai ser entregue a esta sessão: é o fim dela que termina a conta. */

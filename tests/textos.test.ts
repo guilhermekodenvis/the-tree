@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { clean, oneLine, quoted, visible } from '../src/main/agents/text'
-import { forecast, hitsOf, rangeOf, roundRange, timingText, type AnswerTime } from '../src/shared/timing'
+import { forecast, guess, guessText, hitsOf, rangeOf, roundRange, timingText, type AnswerTime } from '../src/shared/timing'
 import { limitText, usageLine, waitingLimitText, type AgentUsage } from '../src/shared/usage'
 
 describe('Citação e texto escondido', () => {
@@ -80,6 +80,13 @@ describe('Estimativa de tempo', () => {
     const here = [120, 180, 240, 300, 360].map((s) => time(s))
     const other = [3600, 3600, 3600, 3600, 3600].map((s) => time(s, { conversation: 'x' }))
     assert.deepEqual(forecast([...other, ...here], asked), { from: 2, to: 6, based: 5 })
+  })
+  it('antes de enviar: o tempo do meio das mesmas respostas, ou nada', () => {
+    assert.equal(guess([60, 60, 60, 60].map((s) => time(s)), asked), null)
+    assert.equal(guess([120, 3000, 240, 260, 230].map((s) => time(s)), asked), 4)
+    assert.equal(guess([5, 5, 5, 5, 5].map((s) => time(s)), asked), 1)
+    assert.equal(guessText(4, false), 'cerca de 4 min')
+    assert.equal(guessText(75, true), 'cerca de 1 h 15, depois da atual')
   })
   it('acerto só depois de 10 com previsão', () => {
     const hits = Array.from({ length: 10 }, (_, i) => time(60, { hit: i < 7 }))

@@ -113,8 +113,8 @@ export function rangeOf(minutes: number[]): Range {
 /** O que vai ser respondido agora, para achar as respostas parecidas. */
 export type Asked = Pick<AnswerTime, 'conversation' | 'agent' | 'model' | 'effort'>
 
-/** Previsão a partir do primeiro grupo com respostas bastantes; null = ainda aprendendo. */
-export function forecast(times: AnswerTime[], asked: Asked): Forecast | null {
+/** Respostas parecidas, da mais antiga para a mais nova: o primeiro grupo com respostas bastantes. */
+function similar(times: AnswerTime[], asked: Asked): AnswerTime[] | null {
   const here = (t: AnswerTime): boolean => t.conversation === asked.conversation
   const same = (t: AnswerTime): boolean =>
     t.agent === asked.agent && t.model === asked.model && t.effort === asked.effort
@@ -122,11 +122,28 @@ export function forecast(times: AnswerTime[], asked: Asked): Forecast | null {
   for (const belongs of groups) {
     const group = times.filter(belongs)
     if (group.length < MIN_ANSWERS) continue
-    const newest = group.sort((a, b) => a.endedAt - b.endedAt).slice(-MAX_ANSWERS)
-    return { ...rangeOf(newest.map((t) => t.seconds / 60)), based: newest.length }
+    return group.sort((a, b) => a.endedAt - b.endedAt).slice(-MAX_ANSWERS)
   }
   return null
 }
+
+/** Previsão pelas respostas parecidas; null = ainda aprendendo. */
+export function forecast(times: AnswerTime[], asked: Asked): Forecast | null {
+  const newest = similar(times, asked)
+  if (!newest) return null
+  return { ...rangeOf(newest.map((t) => t.seconds / 60)), based: newest.length }
+}
+
+/** Antes de enviar, um número só: o tempo do meio das mesmas respostas, em minutos. */
+export function guess(times: AnswerTime[], asked: Asked): number | null {
+  const sorted = similar(times, asked)?.map((t) => t.seconds / 60).sort((a, b) => a - b)
+  if (!sorted) return null
+  const middle = (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2
+  return Math.max(1, Math.round(middle))
+}
+
+export const guessText = (minutes: number, busy: boolean): string =>
+  `cerca de ${duration(minutes)}${busy ? ', depois da atual' : ''}`
 
 /** A tela conta em minutos inteiros; o acerto e o "passou do previsto", também. */
 export const wholeMinutes = (ms: number): number => Math.floor(ms / 60_000)
