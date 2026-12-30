@@ -346,7 +346,7 @@ export function Composer({
         />
         <span className="step-panel__spacer" />
         {guess && (
-          <span className="text-caption" title="Pelo tempo das suas respostas parecidas. É só uma ideia.">
+          <span className="text-caption composer__guess" title="Pelo tempo das suas respostas parecidas. É só uma ideia.">
             {guess}
           </span>
         )}

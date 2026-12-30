@@ -3477,6 +3477,16 @@ button.group__title:hover {
   align-self: stretch;
 }
 
+/* Quem cede espaço numa conversa estreita é a estimativa, não os botões. */
+.composer__guess {
+  min-width: 0;
+  text-align: right;
+}
+
+.composer__actions > .btn {
+  flex-shrink: 0;
+}
+
 /* Arrastando arquivos sobre a caixa de mensagem. */
 .chat__composer--drop {
   outline: 2px dashed var(--color-accent-text);
