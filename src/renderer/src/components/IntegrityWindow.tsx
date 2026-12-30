@@ -1,7 +1,7 @@
 // Conferir o que dá poder (S21). Dois casos na mesma janela: a primeira abertura da 0.1.8 (quem é
 // CEO, quem tem bypass, skills de fora) e o que mudou por fora do app. A faixa do topo lembra.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { OffPower } from '../../../shared/integrity'
+import { startsMarked, type OffPower } from '../../../shared/integrity'
 import { closeReview, openReview, useOffLoaded, useOffPowers, useReviewOpen } from '../hooks/useIntegrity'
 import { messageOf } from '../lib/errors'
 import { Button } from './ui/Button'
@@ -38,7 +38,9 @@ export function IntegrityReview({ order }: { order: string[] }) {
 
   const projects = new Set(first.map((o) => o.projectId)).size
   const banner =
-    first.length > 0
+    first.some((o) => o.lost)
+      ? 'O registro de segurança sumiu. CEO, bypass e skills de fora estão desligados até você confirmar de novo.'
+      : first.length > 0
       ? `Falta conferir ${projects} ${projects === 1 ? 'projeto' : 'projetos'}. CEO, bypass e skills de fora ${projects === 1 ? 'dele' : 'deles'} estão desligados.`
       : outside.length === 1
         ? 'Algo mudou por fora do The Tree. 1 item ficou desligado.'
@@ -86,6 +88,9 @@ function Review({
       return next.sort((a, b) => at(a.id) - at(b.id))
     })
   }, [shown, isFirst, order])
+  // Continua dizendo o motivo depois que o último item é confirmado.
+  const lost = useRef(false)
+  if (shown.some((o) => o.lost)) lost.current = true
   const [result, setResult] = useState<Record<string, number>>({})
 
   if (!isFirst && seen.length === 0) {
@@ -136,8 +141,9 @@ function Review({
     >
       <div className="review">
         <p>
-          Esta versão passa a avisar quando algo muda por fora do app. Para começar, confirme o que
-          você mesmo ligou.
+          {lost.current
+            ? 'O registro de segurança sumiu: ele pode ter sido apagado por um agente ou por outro programa. Confirme de novo o que você mesmo ligou.'
+            : 'Esta versão passa a avisar quando algo muda por fora do app. Para começar, confirme o que você mesmo ligou.'}
         </p>
         <p>O que você não confirmar fica desligado. Nada é apagado.</p>
         {seen.map((p) => {
@@ -180,8 +186,7 @@ function ProjectPowers({
   const [all, setAll] = useState(items.length <= MANY)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // Skill que um agente adicionou começa desmarcada: o dono lê antes.
-  const on = (o: OffPower): boolean => usable(o) && (choice[o.key] ?? !(o.kind === 'skill' && o.byAgent))
+  const on = (o: OffPower): boolean => usable(o) && (choice[o.key] ?? startsMarked(o))
   const marked = items.filter(on)
   const visible = useMemo(() => (all ? items : items.slice(0, MANY)), [all, items])
 

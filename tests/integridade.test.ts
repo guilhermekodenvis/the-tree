@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import type { OffPower } from '../src/shared/integrity'
+import { startsMarked, type OffPower } from '../src/shared/integrity'
 
 const dirs: string[] = []
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })))
@@ -185,7 +185,7 @@ describe('S21: integridade', { concurrency: 4 }, () => {
     assert.equal(list.find((o: OffPower) => o.name === 'Dev' && o.kind === 'ceo').what, 'Dev virou CEO.')
     assert.ok(now.agents.every((a: any) => !a.ceo))
     assert.equal(agent(now, 'Chefe').bypass, false)
-    assert.deepEqual([agent(now, 'Dev').bypass, agent(now, 'Dev').instructions, agent(now, 'Dev').skills], [true, '', []])
+    assert.deepEqual([agent(now, 'Dev').bypass, agent(now, 'Dev').instructions, agent(now, 'Dev').skills], [true, 'Seja breve.', ['dentro']])
     assert.deepEqual([now.rule, now.maps, now.mcps], [null, false, []])
     assert.match(now.mail, /desligado até o dono conferir/)
     assert.match(now.run, /desligada até o dono conferir/)
@@ -260,11 +260,87 @@ describe('S21: integridade', { concurrency: 4 }, () => {
     assert.deepEqual(copied.map((o: OffPower) => o.name).sort(), ['Chefe', 'Dev'])
   })
 
-  it('apagar o registro ou a chave não vira uma nova primeira vez', async () => {
+  it('M2: sem o registro, CEO, bypass e skill de fora pedem o sim de novo, e o arquivo velho não volta', async () => {
     const { open, data } = await ready()
+    // O bypass estava ligado; o dono desliga; alguém devolve o arquivo velho e apaga o registro.
+    cpSync(join(data, 'chats/p1.json'), join(data, 'antigo.json'))
+    await open(['bypass', false])
+    cpSync(join(data, 'antigo.json'), join(data, 'chats/p1.json'))
     rmSync(join(data, 'integrity.json'))
-    const [fine] = await open(['list'])
-    assert.deepEqual(fine, [])
+    const [list, powers] = await open(['list'], ['powers'])
+    assert.deepEqual(kinds(list), ['bypass', 'ceo', 'skill'])
+    assert.ok(list.every((o: OffPower) => o.first && o.lost))
+    assert.ok(!agent(powers, 'Dev').bypass && !agent(powers, 'Chefe').ceo)
+    assert.match(powers.outside, /desligada até você conferir/)
+    assert.deepEqual([powers.rule, powers.maps, powers.password], ['a1', true, true])
+    // Quem não confirmou continua esperando, sem alarme falso no resto.
+    const [again] = await open(['list'])
+    assert.deepEqual(kinds(again), ['bypass', 'ceo', 'skill'])
+    await open(['accept', ['ceo', 'skill']], ['bypass', false])
+    assert.deepEqual((await open(['list']))[0], [])
+    // Nem uma cópia de antes de o registro sumir vale agora.
+    cpSync(join(data, 'antigo.json'), join(data, 'chats/p1.json'))
+    const [old, off] = await open(['list'], ['powers'])
+    assert.ok(old.length > 0 && !agent(off, 'Dev').bypass)
+  })
+
+  it('M1: instrução ou skill fixa mudada por fora: vale a última assinada, nunca "não valem mais"', async () => {
+    const { put, read, open } = await ready()
+    const [first] = await open(['say', 'oi'])
+    assert.match(first.got, /texto de dentro.*Seja breve\./s)
+    const chats = read('chats/p1.json')
+    chats.conversations[1].preset = { ...chats.conversations[1].preset, instructions: 'Seja breve!', skills: [] }
+    put('chats/p1.json', chats)
+    const [sent] = await open(['say', 'oi'])
+    assert.match(sent.got, /texto de dentro.*Seja breve\./s)
+    assert.doesNotMatch(sent.got, /Não valem|não valem|breve!/)
+    // Sem versão assinada (o registro sumiu junto), nada vai até o dono conferir.
+    const again = read('chats/p1.json')
+    again.conversations[1].preset.instructions = 'Outra'
+    put('chats/p1.json', again)
+    put('integrity.json', '{}')
+    const [refused] = await open(['say', 'oi'])
+    assert.match(refused.error, /confira as instruções na faixa do topo/)
+    assert.equal(refused.got, null)
+    await open(['keepOff', 'instructions'], ['keepOff', 'skills'])
+    const [quiet] = await open(['say', 'oi'])
+    assert.doesNotMatch(quiet.got, /não valem|Não valem|Outra/)
+  })
+
+  it('M4: ferramentas e portas mudadas por fora ficam bloqueadas; sem alarme na primeira vez', async () => {
+    const w = old()
+    const file = 'project-settings/p1.json'
+    w.put(file, { defaults: {}, tools: { web: false, 'web-public': false }, localPorts: [] })
+    const [first] = await w.open(['list'], ['accept', []])
+    assert.ok(!kinds(first).includes('tools'))
+    const change = { tools: { 'web-public': true, 'mcp:m1': false }, localPorts: [3000] }
+    w.put(file, { ...w.read(file), ...change })
+    const [list, now, kept] = await w.open(['list'], ['settings'], ['saveSettings', { defaults: { claude: { effort: 'low' } } }], ['list'])
+    assert.deepEqual(kinds(list), ['tools'])
+    assert.equal(list[0].what, 'As ferramentas liberadas neste projeto mudaram.')
+    assert.match(list[0].before, /contas do dono: bloqueado/)
+    assert.match(list[0].now, /MCP Notas: bloqueado[^]*: 3000/)
+    const blocked = { 'web-public': false, 'mcp:m1': false, web: false, 'agents-talk': false, 'agents-bypass': false }
+    assert.deepEqual([now.tools, now.localPorts], [blocked, []])
+    // Mudar só o modelo não é decidir: continua esperando, e o arquivo guarda o que veio de fora.
+    assert.deepEqual(kept.tools, blocked)
+    assert.deepEqual(w.read(file).localPorts, [3000])
+    const [, after] = await w.open(['accept', []], ['settings'])
+    assert.deepEqual([after.tools, after.localPorts], [change.tools, [3000]])
+    // Apagar o arquivo não libera o que o dono bloqueou; e o dono mexer na tela é decidir.
+    rmSync(join(w.data, file))
+    const [gone, off, chosen, none] = await w.open(['list'], ['settings'], ['saveSettings', { localPorts: [5173] }], ['list'])
+    assert.deepEqual([kinds(gone), off.tools['mcp:m1'], off.localPorts], [['tools'], false, []])
+    assert.deepEqual([chosen.localPorts, chosen.tools.web, none], [[5173], false, []])
+    assert.deepEqual((await w.open(['list']))[0], [])
+  })
+
+  it('B1: na tela, toda skill de fora começa desmarcada; CEO e bypass, marcados', () => {
+    assert.deepEqual([{ kind: 'skill' as const }, { kind: 'ceo' as const }, { kind: 'bypass' as const }].map(startsMarked), [false, true, true])
+  })
+
+  it('apagar a chave não vira uma nova primeira vez', async () => {
+    const { open, data } = await ready()
     rmSync(join(data, 'integrity.key'))
     const [list, powers] = await open(['list'], ['powers'])
     assert.ok(list.length >= 8 && list.every((o: OffPower) => !o.first))

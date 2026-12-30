@@ -35,10 +35,11 @@ interface Mover {
 
 const deliveryOf = (card: BoardCard, moved: string | null): CardDelivery => ({
   moved,
-  parts: cardParts(card).map(({ field, by, edited, text }) => ({
+  parts: cardParts(card).map(({ field, by, edited, touched, text }) => ({
     field,
     by: by && 'name' in by ? { ...by, name: clean(oneLine(by.name)) } : by,
     edited,
+    ...(touched && { touched }),
     text: clean(text)
   }))
 })

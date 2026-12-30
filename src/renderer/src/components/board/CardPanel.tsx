@@ -62,12 +62,19 @@ export function CardPanel({
   // O que já foi mandado gravar, para não gravar duas vezes a mesma coisa.
   const savedDescription = useRef(card.description)
 
+  // O dono esvaziou o campo antes de escrever: daí em diante o texto é todo dele.
+  const emptied = useRef({ title: false, description: false })
+
   // Mudança vinda de fora (um agente editou): o campo acompanha, se você não está nele.
-  useEffect(() => setTitle(card.title), [card.title])
+  useEffect(() => {
+    setTitle(card.title)
+    emptied.current.title = false
+  }, [card.title])
   useEffect(() => {
     if (card.description !== savedDescription.current) {
       savedDescription.current = card.description
       setDescription(card.description)
+      emptied.current.description = false
     }
   }, [card.description])
 
@@ -76,7 +83,7 @@ export function CardPanel({
     timer.current = null
     if (description === savedDescription.current) return
     savedDescription.current = description
-    void state.updateCard(card.id, { description })
+    void state.updateCard(card.id, { description, rewritten: emptied.current.description })
   }
 
   // Grava o que estiver pendente ao fechar o painel ou trocar de card.
@@ -86,8 +93,11 @@ export function CardPanel({
 
   const saveTitle = (): void => {
     const clean = title.trim()
-    if (!clean) setTitle(card.title)
-    else if (clean !== card.title) void state.updateCard(card.id, { title: clean })
+    if (!clean) {
+      setTitle(card.title)
+      emptied.current.title = false
+    }
+    else if (clean !== card.title) void state.updateCard(card.id, { title: clean, rewritten: emptied.current.title })
   }
 
   const [titled, described] = cardParts(card)
@@ -110,14 +120,20 @@ export function CardPanel({
             rows={2}
             maxLength={200}
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => {
+              setTitle(event.target.value)
+              if (!event.target.value.trim()) emptied.current.title = true
+            }}
             onBlur={saveTitle}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault()
                 event.currentTarget.blur()
               }
-              if (event.key === 'Escape') setTitle(card.title)
+              if (event.key === 'Escape') {
+                setTitle(card.title)
+                emptied.current.title = false
+              }
             }}
           />
           <span className="text-caption">{authorLabel(titled)}</span>
@@ -148,6 +164,7 @@ export function CardPanel({
               value={description}
               onChange={(event) => {
                 setDescription(event.target.value)
+                if (!event.target.value.trim()) emptied.current.description = true
                 if (timer.current) window.clearTimeout(timer.current)
                 timer.current = window.setTimeout(() => latest.current(), 500)
               }}

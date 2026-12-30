@@ -51,6 +51,7 @@ import {
   type NoteChange,
   type ProjectChange,
   type ProjectToolKey,
+  type Skill,
   type SkillDraft
 } from '../../shared/types'
 import type { AgentManager, OwnerAnswer } from '../agents/manager'
@@ -133,20 +134,25 @@ function labelOf(agent: AgentId, field: 'models' | 'efforts', id: string | null)
 async function skillIdsOf(projectId: string, value: unknown): Promise<string[] | undefined> {
   if (value === undefined) return undefined
   if (!Array.isArray(value)) throw new Error('"skills" deve ser uma lista de ids ou nomes.')
-  const available = await skills.available(projectId)
+  const { own, imported } = await skills.listProject(projectId)
+  const all = [...own, ...imported, ...(await skills.listGlobal())]
   return value.map((item) => {
     const text = String(item ?? '').trim()
+    const named = (s: Skill): boolean => s.name.toLowerCase() === text.toLowerCase()
     const skill =
-      available.find((s) => s.id === text) ??
-      available.find((s) => s.name.toLowerCase() === text.toLowerCase())
+      all.find((s) => s.id === text) ?? all.find((s) => !s.missing && named(s)) ?? all.find(named)
     if (!skill) {
       throw new Error(
         `Skill não encontrada neste projeto: "${text}". Veja as disponíveis em skills_list.`
       )
     }
+    if (skill.missing) throw new Error(unreadable(skill))
     return skill.id
   })
 }
+
+const unreadable = (skill: Skill): string =>
+  `Não deu para ler o arquivo da skill "${skill.name}": ${skill.path}`
 
 /** Agente pelo id ou pelo nome. Com nomes iguais só o id serve: adivinhar mexeria no errado. */
 export function conversationOf(list: Conversation[], value: unknown): Conversation {
@@ -393,6 +399,14 @@ async function authorizeOutsideSkills(
   }
 }
 
+/** O sim do dono vale para o texto que ele leu: se o arquivo mudou com o cartão aberto, o pedido cai. */
+async function sameTexts(shown: unknown, read: () => Promise<unknown>): Promise<void> {
+  if (JSON.stringify(await read()) === JSON.stringify(shown)) return
+  throw new Error(
+    'O texto de uma skill mudou depois que o dono abriu o pedido, e o sim dele não vale para o texto novo. Nada mudou. Peça de novo.'
+  )
+}
+
 /**
  * O mesmo para o cartão de mudar um agente, que pode trazer várias: cada texto inteiro vai
  * recolhido, e o que o dono não pode deixar de ver (quem escreveu, arquivo ilegível) à vista.
@@ -411,7 +425,7 @@ async function newSkills(
     if (content) {
       const text = `Arquivo: ${content.file}\n\n${content.body || '(vazia)'}`
       more.push({ label: `Texto da skill "${skill.name}"`, text })
-    } else warnings.push(`Não deu para ler o arquivo da skill "${skill.name}": ${skill.path}`)
+    } else warnings.push(unreadable(skill))
   }
   return { warnings, more }
 }
@@ -428,6 +442,7 @@ async function askToCreate(
   bypass: boolean,
   prompt: string,
   over: boolean,
+  texts: string[],
   signal: AbortSignal
 ): Promise<OwnerAnswer> {
   const defaults = await projectSettings.newConversationSettings(caller.projectId, agent)
@@ -447,9 +462,7 @@ async function askToCreate(
     ...(fixed.length > 0 ? [`Skills fixas: ${fixed.join(', ')}`] : []),
     ...(wanted.preset.instructions ? [`Instruções fixas: ${wanted.preset.instructions}`] : []),
     ...(prompt ? [`Primeiro prompt: ${prompt}`] : []),
-    ...(bypass
-      ? (await skillTexts(caller.projectId, wanted.preset.skills ?? [])).map((s) => `\n${s}`)
-      : [])
+    ...texts.map((s) => `\n${s}`)
   ]
   return need().agents.askOwner(
     caller.owner,
@@ -588,8 +601,10 @@ const AGENT_TOOLS: ToolDef[] = [
           if (prompt) countTurn(projectId)
           break
         }
+        const read = (): Promise<string[]> => skillTexts(projectId, bypass ? (wanted.preset.skills ?? []) : [])
+        const texts = await read()
         const ask = (): Promise<OwnerAnswer> =>
-          askToCreate(caller, self, agent, wanted, bypass, prompt, over, signal)
+          askToCreate(caller, self, agent, wanted, bypass, prompt, over, texts, signal)
         const { answer, mine } = over
           ? await askTurns(projectId, signal, ask)
           : { answer: await ask(), mine: true }
@@ -600,7 +615,10 @@ const AGENT_TOOLS: ToolDef[] = [
           throw new Error('O pedido foi cancelado antes de o dono responder. Nada foi criado.')
         }
         // Se o cartão era de outro agente, o dono liberou o limite, não esta criação.
-        if (answer === 'allowed' && mine) allowed = true
+        if (answer === 'allowed' && mine) {
+          await sameTexts(texts, read)
+          allowed = true
+        }
       }
       const self = agents.conversationOfSession(caller.owner)
       // Agente de automação não é uma conversa do projeto: só o nome dele aparece.
@@ -655,7 +673,8 @@ const AGENT_TOOLS: ToolDef[] = [
       let { changes, next } = await changesOf(projectId, target, wanted)
       if (changes.length > 0 && !own && !self.ceo) {
         const added = (next.preset?.skills ?? []).filter((id) => !target.preset.skills.includes(id))
-        const { warnings, more } = await newSkills(projectId, added)
+        const shown = await newSkills(projectId, added)
+        const { warnings, more } = shown
         const detail = [
           ...(target.bypass ? [bypassWarning(target.name)] : []),
           ...warnings,
@@ -668,6 +687,7 @@ const AGENT_TOOLS: ToolDef[] = [
         if (!(await projectSettings.allows(projectId, 'agents'))) {
           throw new Error('Esta ferramenta está bloqueada neste projeto. Nada mudou.')
         }
+        await sameTexts(shown, () => newSkills(projectId, added))
         // E pode ter demorado: compara com o que a conversa tem agora.
         const now = (await agents.list(projectId)).find((c) => c.id === target.id)
         if (!now) throw new Error('Esta conversa não existe mais.')
@@ -1044,6 +1064,9 @@ async function authorizeAutomation(
   if (self.ceo) return false
   const next = versions[versions.length - 1]
   const renamed = versions[0].name === next.name ? '' : `Nome novo: ${next.name}\n\n`
+  const read = (): Promise<string> =>
+    erase ? Promise.resolve('') : describeForOwner(caller.projectId, next)
+  const shown = await read()
   await askOwner(
     caller,
     `${self.name} quer ${verb} a automação ${shortName(versions[0])}`,
@@ -1051,9 +1074,10 @@ async function authorizeAutomation(
       ? 'A automação e o histórico de execuções dela serão apagados. Não dá para desfazer.'
       : (guidance ? `Orientação que ele escreveu para esta execução:\n${quoted(visible(guidance))}\n\n` : '') +
           renamed +
-          (await describeForOwner(caller.projectId, next)),
+          shown,
     signal
   )
+  await sameTexts(shown, read)
   // O dono pode ter bloqueado as automações com o cartão aberto.
   if (!(await projectSettings.allows(caller.projectId, 'automations'))) {
     throw new Error('Esta ferramenta está bloqueada neste projeto.')
@@ -1552,18 +1576,7 @@ const SKILL_TOOLS: ToolDef[] = [
 // Configurações
 
 /** Nomes das ferramentas na aba Configurações (chave → nome na tela). */
-const TOOL_NAMES: Record<string, string> = {
-  maps: 'Google Maps',
-  'web-public': 'Navegador sem as contas',
-  web: 'Navegador com as contas do dono',
-  board: 'Atividades',
-  agents: 'Agentes',
-  'agents-talk': 'Conversa entre agentes',
-  'agents-bypass': 'Criar agente com bypass',
-  automations: 'Automações',
-  skills: 'Skills',
-  settings: 'Configurações'
-}
+const { TOOL_NAMES } = projectSettings
 
 async function toolKeys(): Promise<{ key: ProjectToolKey; name: string; connected: boolean }[]> {
   const list: { key: ProjectToolKey; name: string; connected: boolean }[] = []
@@ -1705,6 +1718,9 @@ const SETTINGS_TOOLS: ToolDef[] = [
             throw new Error('Só o dono libera ferramentas, na aba Configurações do projeto.')
           }
         }
+      }
+      if (blocked.length > 0 && projectSettings.held(projectId)) {
+        throw new Error('As ferramentas deste projeto mudaram por fora do app e estão desligadas até o dono conferir.')
       }
       const name = str(args.name)
       if (name && name !== project.name) {

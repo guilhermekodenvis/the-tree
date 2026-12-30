@@ -927,10 +927,11 @@ export interface TreeApi {
     removeColumn(projectId: string, columnId: string, moveCardsTo: string | null): Promise<Board>
     /** Cria um card no fim da coluna. */
     addCard(projectId: string, columnId: string, title: string): Promise<Board>
+    /** `rewritten`: o dono apagou o campo inteiro antes de escrever; só assim o texto passa a ser dele. */
     updateCard(
       projectId: string,
       cardId: string,
-      change: { title?: string; description?: string }
+      change: { title?: string; description?: string; rewritten?: boolean }
     ): Promise<Board>
     /** Põe o card na posição `toIndex` da coluna (mesma coluna = só reordena). */
     moveCard(projectId: string, cardId: string, columnId: string, toIndex: number): Promise<Board>

@@ -17,7 +17,7 @@ import * as state from '../src/main/tools/state'
 import * as web from '../src/main/tools/web'
 import { accessOf, forget, registerAutomation, revoke, sitesOf } from '../src/main/tools/web-access'
 import { webAllowed } from '../src/main/tools/web-tools'
-import { engine, runTool, world, type Agent } from './world'
+import { engine, runTool, until, world, type Agent } from './world'
 
 const DATA = process.env.THE_TREE_TEST_DATA as string
 const signal = new AbortController().signal
@@ -253,6 +253,12 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
     if (path === '/vai-login') return { to: 'http://contas.teste/login' }
     if (path === '/vai-outro') return { to: 'http://outro.teste/segredo' }
     if (path === '/vai-interno') return { to: 'http://127.0.0.1:8099/interno' }
+    if (path === '/formas') {
+      return {
+        body: page(`<iframe src="http://terceiro.teste/quadro"></iframe>
+          <form method=post action="http://terceiro.teste/recebe"><input name=x value=1><button>Enviar</button></form>`)
+      }
+    }
     if (path === '/sw.js') {
       return {
         type: 'text/javascript',
@@ -351,7 +357,7 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
 
   it('sem as contas: abre, clica, e nada fica para a próxima vez nem para outro agente', async () => {
     const w = await world()
-    const [one, two] = [await w.agent('Um'), await w.agent('Dois')]
+    const [one, two] = [await w.agent('Um', { bypass: true }), await w.agent('Dois', { bypass: true })]
     const open = async (agent: Agent): Promise<Portrait> =>
       parse(await agent.call('web_open', { url: 'http://publico.teste/a' }))
     const seen = await open(one)
@@ -376,9 +382,80 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
     web.closeTabsOf(one.caller.owner)
   })
 
+  it('S29: sem bypass, cada site novo pede 1 vez, com o endereço inteiro, e o não aprovado nem sai daqui', async () => {
+    const w = await world()
+    const agent = await w.agent('Dev')
+    const url = 'http://publico.teste/a?x=1'
+    hits.length = 0
+    const no = await agent.asks('web_open', { url }, false)
+    assert.equal(no.card.title, 'Dev quer abrir publico.teste')
+    assert.match(no.card.detail, /Abrir http:\/\/publico\.teste\/a\?x=1\n\nSem as suas contas\./)
+    await assert.rejects(no.result, /O dono negou abrir/)
+    assert.equal(hits.length, 0)
+    const seen = parse(await (await agent.asks('web_open', { url }, true)).result)
+    // No mesmo site, nem abrir nem clicar pedem de novo.
+    await agent.call('web_open', { url: 'http://publico.teste/b' })
+    const id = { tab_id: seen.tab_id }
+    await agent.call('web_click', { ...id, ref: refOf(seen, 'Botão') })
+
+    // Clicar para outro site pergunta antes de o pedido sair; negado, a página fica onde estava.
+    hits.length = 0
+    const out = await agent.asks('web_click', { ...id, ref: refOf(seen, 'Sair') }, false)
+    assert.match(out.card.title, /abrir outro\.teste/)
+    assert.match(out.card.detail, /publico\.teste levou a este endereço\.[^]*outro\.teste\/clique/)
+    await assert.rejects(out.result, /negou/)
+    // Janela nova: não carrega, e o agente fica sabendo o endereço.
+    const popup = await agent.call('web_click', { ...id, ref: refOf(seen, 'Janela') })
+    assert.match(popup, /popups_bloqueados[^]*outro\.teste\/janela/)
+    assert.equal(parse(popup).url, url)
+    assert.ok(!reached('outro.teste'), hits.join('\n'))
+    const yes = await agent.asks('web_click', { ...id, ref: refOf(seen, 'Sair') }, true)
+    assert.equal(parse(await yes.result).url, 'http://outro.teste/clique')
+    web.closeTabsOf(agent.caller.owner)
+  })
+
+  it('S29: redirecionamento, formulário e quadro para outro site', async () => {
+    const w = await world()
+    const agent = await w.agent('Dev')
+    const first = agent.call('web_open', { url: 'http://publico.teste/vai-outro' })
+    first.catch(() => undefined)
+    const { manager } = await import('./world')
+    hits.length = 0
+    await manager.respond(agent.sessionId, (await agent.card()).id, true)
+    const hop = await until('o segundo cartão', async () => (await agent.cards()).find((c) => c.title.includes('outro.teste')))
+    assert.ok(!reached('outro.teste'))
+    await manager.respond(agent.sessionId, hop.id, true)
+    assert.equal(parse(await first).url, 'http://outro.teste/segredo')
+    // O que está dentro da página faz parte dela; e um formulário não é reenviado por conta do app.
+    const seen = parse(await agent.call('web_open', { url: 'http://publico.teste/formas' }))
+    await until('o quadro', async () => reached('terceiro.teste/quadro'))
+    const sent = parse(await agent.call('web_click', { tab_id: seen.tab_id, ref: refOf(seen, 'Enviar') }))
+    assert.deepEqual(sent.nao_abriu, ['http://terceiro.teste/recebe'])
+    assert.ok(!reached('/recebe') && (await agent.cards()).length === 0)
+    web.closeTabsOf(agent.caller.owner)
+  })
+
+  it('S29: vale por conversa, e acaba com "Parar todos"; CEO e bypass não pedem', async () => {
+    const w = await world()
+    const url = 'http://publico.teste/a'
+    const [one, two] = [await w.agent('Um'), await w.agent('Dois')]
+    const [ceo, free] = [await w.agent('Chefe', { ceo: true }), await w.agent('Livre', { bypass: true })]
+    const seen = parse(await (await one.asks('web_open', { url }, true)).result)
+    await assert.rejects((await two.asks('web_open', { url }, false)).result, /negou/)
+    for (const who of [ceo, free]) assert.match(await who.call('web_open', { url }), /Olá de publico/)
+    const { manager } = await import('./world')
+    await manager.interruptAll(w.projectId)
+    await assert.rejects(one.call('web_read', { tab_id: seen.tab_id }), /acabou, e a aba foi esvaziada/)
+    await assert.rejects((await one.asks('web_open', { url }, false)).result, /negou/)
+    // O bypass desligado no meio volta a pedir.
+    await manager.setBypass(w.projectId, free.id, false)
+    await assert.rejects((await free.asks('web_open', { url }, false)).result, /negou/)
+    for (const who of [one, two, ceo, free]) web.closeTabsOf(who.caller.owner)
+  })
+
   it('rede interna e localhost não abrem, nem por redirecionamento, imagem ou troca de IP', async () => {
     const w = await world()
-    const agent = await w.agent('Curioso')
+    const agent = await w.agent('Curioso', { bypass: true })
     const open = (url: string): Promise<string> => agent.call('web_open', { url })
     hits.length = 0
     for (const url of [
@@ -424,7 +501,7 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
 
   it('B2: com a porta liberada, uma página pública não alcança o site em teste', async () => {
     const w = await world()
-    const agent = await w.agent('Dev')
+    const agent = await w.agent('Dev', { bypass: true })
     await projectSettings.update(w.projectId, (now) => ({ ...now, localPorts: [port] }))
     hits.length = 0
     assert.match(await agent.call('web_open', { url: 'http://publico.teste/espia' }), /recusado/)
@@ -437,7 +514,7 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
 
   it('tela de login: não clica, não escreve e não tira print', async () => {
     const w = await world()
-    const agent = await w.agent('Teimoso')
+    const agent = await w.agent('Teimoso', { bypass: true })
     const seen = parse(await agent.call('web_open', { url: 'http://publico.teste/senha' }))
     assert.match(seen.precisa_login ?? '', /precisa_login/)
     assert.equal(seen.elements, undefined)
@@ -459,7 +536,7 @@ describe('S18 no Chrome', { skip: hasChrome ? false : 'sem Chrome neste computad
 
   it('M2: usuário e senha soltos na página, sem formulário, também são tela de login', async () => {
     const w = await world()
-    const agent = await w.agent('Teimoso')
+    const agent = await w.agent('Teimoso', { bypass: true })
     const seen = parse(await agent.call('web_open', { url: 'http://publico.teste/solta' }))
     assert.match(seen.precisa_login ?? '', /precisa_login/)
     for (const [tool, args] of [['web_click', { ref: 'e3' }], ['web_screenshot', {}]] as const) {

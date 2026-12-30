@@ -15,6 +15,8 @@ import type {
 } from '../../../shared/types'
 import { useProjectSettings } from '../hooks/useProjectSettings'
 import { messageOf } from '../lib/errors'
+import { powerKey } from '../../../shared/integrity'
+import { OffNote } from './OffNote'
 import { Button, IconButton } from './ui/Button'
 
 /** Agentes com modelo e esforço para escolher. */
@@ -97,6 +99,7 @@ export function ProjectSettingsTab({ project, groups, onRename, onMove, onRemove
         title="Ferramentas"
         caption="O que os agentes deste projeto podem usar. Vale para as próximas conversas e automações."
       >
+        <OffNote keys={[powerKey.tools(project.id)]} />
         {toolsError && (
           <p className="notice" role="alert">
             {toolsError}

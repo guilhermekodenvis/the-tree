@@ -8,8 +8,8 @@ import { join } from 'node:path'
 import { agentName } from '../../shared/agents'
 import { settleSaved } from '../../shared/chat'
 import { powerKey } from '../../shared/integrity'
-import { QUICK_PROJECT_ID } from '../../shared/types'
-import { closeAll, decided, forget, isOff, openAll, type Power } from '../integrity/seal'
+import { DEFAULT_PRESET, QUICK_PROJECT_ID } from '../../shared/types'
+import { closeAll, decided, forget, isOff, offOf, openAll, quietOf, type Power } from '../integrity/seal'
 import * as drafts from './drafts'
 import type { AgentChangeLog } from './news'
 import type {
@@ -42,20 +42,46 @@ const powersOf =
     ]
   }
 
+/**
+ * O texto fixo mudou por fora: vale o último que o app assinou, porque tirar as proibições seria
+ * justamente o que quem mexeu queria. undefined = o app não guardou nenhum.
+ */
+const lastSigned = <T>(key: string, none: T): T | undefined => {
+  const before = offOf(key)?.before
+  return before === undefined ? undefined : ((before ?? none) as T)
+}
+
+/**
+ * Instruções ou skills fixas desligadas sem uma versão assinada para usar no lugar. O agente não
+ * recebe nada até o dono conferir; se ele escolheu "Manter desligado", vai sem elas.
+ */
+export function fixedWithheld(projectId: string, conversationId: string): 'ask' | 'quiet' | null {
+  const lost = (['instructions', 'skills'] as const)
+    .map((kind) => powerKey[kind](projectId, conversationId))
+    .filter((key) => isOff(key) && offOf(key)?.before === undefined)
+  if (lost.length === 0) return null
+  return lost.every((key) => quietOf(key) !== undefined) ? 'quiet' : 'ask'
+}
+
 /** A conversa como ela vale agora: sem o que está desligado até o dono conferir. */
 export function effective(projectId: string, c: ConversationRecord): ConversationRecord {
   const off = (kind: 'ceo' | 'bypass' | 'instructions' | 'skills'): boolean =>
     isOff(powerKey[kind](projectId, c.id))
   if (!off('ceo') && !off('bypass') && !off('instructions') && !off('skills')) return c
+  const preset = c.preset ?? DEFAULT_PRESET
   return {
     ...c,
     ceo: c.ceo === true && !off('ceo'),
     bypass: c.bypass === true && !off('bypass'),
-    ...(c.preset && {
+    ...((c.preset || off('instructions') || off('skills')) && {
       preset: {
-        ...c.preset,
-        instructions: off('instructions') ? '' : c.preset.instructions,
-        skills: off('skills') ? [] : c.preset.skills
+        ...preset,
+        instructions: off('instructions')
+          ? (lastSigned(powerKey.instructions(projectId, c.id), '') ?? '')
+          : preset.instructions,
+        skills: off('skills')
+          ? (lastSigned<string[]>(powerKey.skills(projectId, c.id), []) ?? [])
+          : preset.skills
       }
     })
   }

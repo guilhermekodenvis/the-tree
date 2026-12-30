@@ -15,7 +15,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path'
 import { SKILL_MAX, type ProjectSkills, type Skill, type SkillDraft } from '../../shared/types'
 import { isInside, realLocalPath, refuseNetwork } from '../files/paths'
 import { powerKey } from '../../shared/integrity'
-import { closeAll, decided, forget, isFirst, isOff, openAll, type Power } from '../integrity/seal'
+import { closeAll, decided, forget, isFirst, isLost, isOff, offOf, openAll, quietOf, type Power } from '../integrity/seal'
 import * as projects from '../projects/store'
 
 interface StoredSkill {
@@ -79,9 +79,10 @@ const powersOf =
 
 async function outsideProject(list: StoredSkill[]): Promise<Set<string>> {
   const out = new Set<string>()
-  if (!isFirst()) return out
+  if (!isFirst() && !isLost()) return out
   for (const s of list) {
-    if (s.projectId === null || s.limit) continue
+    // Na primeira abertura, `limit` diz que um cartão já tratou dela; sem o registro, não prova nada.
+    if (s.projectId === null || (s.limit && !isLost())) continue
     const home = (await projects.get(s.projectId).catch(() => undefined))?.path
     const inside = await (async () => {
       if (!home) return false
@@ -114,7 +115,7 @@ export async function fileFor(id: string): Promise<{ file: string; missing: bool
 export async function reseal(confirmed?: string): Promise<void> {
   const data = await load()
   const at = data.skills.find((s) => s.id === confirmed)
-  if (at?.projectId && !at.limit) {
+  if (at?.projectId && at.limit !== 'project') {
     const { file, missing } = await fileFor(at.id)
     if (missing) throw new Error('O arquivo não existe mais.')
     at.limit = { file }
@@ -584,16 +585,38 @@ export async function removeProject(projectId: string): Promise<void> {
  * Lê as skills escolhidas para uma mensagem. Só aceita globais e locais do
  * próprio projeto: uma skill de outro projeto é recusada.
  */
-export async function contents(projectId: string, ids: string[]): Promise<SkillContent[]> {
+export function contents(projectId: string, ids: string[]): Promise<SkillContent[]> {
+  return read(projectId, ids, false)
+}
+
+/** Skill fixa desligada até o dono conferir, sem uma versão assinada para usar no lugar. */
+export class SkillWithheld extends Error {}
+
+/**
+ * O texto de uma skill fixa. Se ela mudou por fora, vale o lugar que o app assinou por último: sumir
+ * com ela em silêncio soltaria o agente das proibições que ela traz.
+ */
+export async function fixedContents(projectId: string, id: string): Promise<SkillContent> {
+  return (await read(projectId, [id], true))[0]
+}
+
+async function read(projectId: string, ids: string[], fixed: boolean): Promise<SkillContent[]> {
   const data = await load()
   const result: SkillContent[] = []
   for (const id of ids) {
-    const stored = data.skills.find((s) => s.id === id)
+    let stored = data.skills.find((s) => s.id === id)
+    const key = powerKey.one('skill', id)
+    const held = isHeld(id)
+    if (fixed && held) {
+      const before = offOf(key)?.before as StoredSkill | null | undefined
+      if (before) stored = before
+      else if (quietOf(key) === undefined) throw new SkillWithheld()
+    }
     if (!stored || (stored.projectId !== null && stored.projectId !== projectId)) {
       throw new Error('Esta skill não está disponível neste projeto.')
     }
     const file = instructionsOf(stored.path)
-    if (isHeld(id)) {
+    if (held && !(fixed && offOf(key)?.before)) {
       throw new Error(`A skill "${fallbackName(stored.path)}" está desligada até você conferir.`)
     }
     let text: string

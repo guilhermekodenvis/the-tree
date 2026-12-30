@@ -7,8 +7,10 @@ import * as automations from '../../src/main/automations/store'
 import * as boards from '../../src/main/boards/store'
 import * as connectors from '../../src/main/connectors/store'
 import * as mcp from '../../src/main/mcp/store'
+import * as settings from '../../src/main/projects/settings'
 import * as skills from '../../src/main/skills/store'
 import * as tools from '../../src/main/tools/state'
+import { fakeSessions } from './adapters'
 import { accept, listOff, refuse, startReview } from '../../src/main/integrity/review'
 import { flushSeals, startSeals } from '../../src/main/integrity/seal'
 
@@ -71,6 +73,19 @@ const actions: Record<string, (arg: never) => unknown> = {
   async agentWrites(text: string) {
     const { preset } = (await manager.list('p1')).find((c) => c.id === 'dev')!
     return tried(() => manager.change('p1', 'dev', { preset: { ...preset, instructions: text } }))
+  },
+  /** O dono escreve ao agente: o que ele recebeu, ou por que não foi. */
+  async say(text: string) {
+    const id = `m${Date.now()}`
+    const error = await tried(() => manager.send('p1', 'dev', id, { text }))
+    const { live } = await manager.open('p1', 'dev')
+    const got = fakeSessions.get(live.sessionId ?? '')?.received.at(-1) ?? null
+    if (live.sessionId) await manager.stop(live.sessionId)
+    return { error, got }
+  },
+  settings: () => settings.get('p1'),
+  async saveSettings(change: object) {
+    return settings.save('p1', { ...(await settings.get('p1')), ...change })
   },
   bypass: (on: boolean) => manager.setBypass('p1', 'dev', on),
   ceo: ([id, on]: [string, boolean]) => manager.setCeo('p1', id, on),

@@ -10,6 +10,7 @@
 // navegador embutido ("Este navegador ou app pode não ser seguro").
 //
 // Regras que não mudam:
+// - Sem as contas também há quem decida (S29): cada site novo de um agente sem bypass pede o dono.
 // - A senha nunca passa pela IA: quem entra nas contas é o dono, numa janela comum do Chrome,
 //   que o app abre e não controla. Com controle ligado, o Chrome se declara automatizado
 //   (navigator.webdriver) e o Google recusa o login. O controle só liga depois, sem janela.
@@ -48,6 +49,12 @@ const WINDOW = { width: 1366, height: 900 }
 
 /** 'read' = abrir, ler, rolar e tirar print; 'act' = clicar, escrever e escolher. */
 export type Level = 'read' | 'act'
+
+/** Quem decide se um site abre sem as contas (web-access.ts, S29). Endereço exato. */
+export interface Gate {
+  mayRead(host: string): Promise<boolean>
+  require(host: string, what: string, signal: AbortSignal): Promise<void>
+}
 
 /** Quem decide o uso das contas (web-access.ts). Endereço exato: "ads.google.com". */
 export interface Access {
@@ -374,10 +381,18 @@ async function openWithout(): Promise<Chrome> {
     .catch((err: Error) => {
       throw new Error(`O Chrome não respondeu ao abrir. Tente de novo em instantes. (${err.message.split('\n')[0]})`)
     })
-  const pid = await browser
-    .newBrowserCDPSession()
-    .then(pidOf)
-    .catch(() => null)
+  let pid: number | null = null
+  try {
+    const cdp = await browser.newBrowserCDPSession()
+    pid = await pidOf(cdp)
+    cdp.on('Fetch.requestPaused', (event) => void filterPublic(cdp, event))
+    await cdp.send('Fetch.enable', {
+      patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }]
+    })
+  } catch (err) {
+    await browser.close().catch(() => undefined)
+    throw locksFailed(err)
+  }
   browser.once('disconnected', () => {
     void rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => undefined)
   })
@@ -588,6 +603,8 @@ export async function signOutAll(): Promise<void> {
 /** Um endereço que o filtro não deixou carregar na aba. */
 interface Stopped {
   url: string
+  /** Um formulário enviado: abrir o endereço de novo não o reenviaria. */
+  post?: true
   /** 'login' = tela de login; 'site' = fora dos sites permitidos; 'ask' = falta o dono aprovar. */
   why: 'login' | 'site' | 'ask'
 }
@@ -598,6 +615,8 @@ interface Tab {
   owner: string
   /** Com as contas: quem decide o que pode. null = sem as contas. */
   access: Access | null
+  /** Sem as contas: quem decide cada site. null = o teste do conector. */
+  gate: Gate | null
   room: Room
   page: Page
   /** O quadro principal, para o filtro saber de qual aba é cada navegação. */
@@ -798,7 +817,7 @@ export function exactHost(raw: string): string {
 type PausedEvent = {
   requestId: string
   frameId: string
-  request: { url: string }
+  request: { url: string; method: string }
 }
 
 /** Pode carregar com as contas? null = pode. Um ponto só para clique, redirecionamento e pop-up. */
@@ -829,6 +848,41 @@ async function filter(cdp: CDPSession, event: PausedEvent): Promise<void> {
   }
   // 'Aborted' cancela a navegação e a página de antes continua na aba.
   await cdp.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => undefined)
+}
+
+/**
+ * O mesmo no Chrome sem as contas (S29): a página de cada aba, e cada janela que ela tente abrir, só
+ * carrega de um site que pode. Quadros internos fazem parte da página, e passam.
+ */
+async function filterPublic(cdp: CDPSession, event: PausedEvent): Promise<void> {
+  const { requestId, frameId, request } = event
+  const host = exactHost(request.url)
+  const open = [...tabs.values()].filter((t) => !t.access)
+  const allows = async (tab: Tab): Promise<boolean> =>
+    !tab.gate || (host !== '' && (await tab.gate.mayRead(host).catch(() => false)))
+  const refuse = async (): Promise<void> =>
+    void (await cdp.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => undefined))
+  const tab = open.find((t) => t.frameId === frameId)
+  if (tab) {
+    if (!(await allows(tab))) {
+      tab.stopped.push({ url: request.url, why: 'ask', ...(request.method !== 'GET' && { post: true }) })
+      return refuse()
+    }
+  } else {
+    // O quadro principal de uma janela tem o mesmo número dela; um quadro interno não é janela.
+    const { targetInfo } = await cdp
+      .send('Target.getTargetInfo', { targetId: frameId })
+      .catch(() => ({ targetInfo: undefined }))
+    if (targetInfo?.type === 'page') {
+      const opener = open.find((t) => t.frameId === targetInfo.openerId)
+      for (const from of opener ? [opener] : open) {
+        if (await allows(from)) continue
+        if (from.popups.length < 10) from.popups.push(request.url)
+        return refuse()
+      }
+    }
+  }
+  await cdp.send('Fetch.continueRequest', { requestId }).catch(() => undefined)
 }
 
 const loginNoticeAt = new Map<string, number>()
@@ -979,6 +1033,10 @@ async function watch(
     await tab.page.goto('about:blank').catch(() => undefined)
     throw new Error(`O endereço ${host} não está liberado para usar as contas do dono. A aba foi esvaziada.`)
   }
+  if (tab.gate && host && !(await tab.gate.mayRead(host))) {
+    await tab.page.goto('about:blank').catch(() => undefined)
+    throw new Error(`O sim do dono para ${host} acabou, e a aba foi esvaziada. Abra de novo com web_open, que pede a ele.`)
+  }
   if (isLoginUrl(snap.url) || snap.login_form) return { stop: needsLogin(tab, snap.url) }
   return { snap }
 }
@@ -1004,8 +1062,9 @@ async function portrait(tab: Tab) {
   const outside = stopped.filter((s) => s.why === 'site').map((s) => s.url)
   if (toAsk.length) {
     extras.nao_abriu = toAsk
-    extras.aviso =
-      'O dono ainda não aprovou estes endereços com as contas, e a página não saiu do lugar. Se precisar deles, use web_open com com_contas: true, que pede a ele.'
+    extras.aviso = !tab.access
+      ? 'O dono ainda não aprovou estes sites, e a página não saiu do lugar. Se precisar deles, use web_open, que pede a ele.'
+      : 'O dono ainda não aprovou estes endereços com as contas, e a página não saiu do lugar. Se precisar deles, use web_open com com_contas: true, que pede a ele.'
   }
   if (outside.length) {
     extras.fora_dos_sites_permitidos = outside
@@ -1099,6 +1158,8 @@ async function preparePage(tab: Tab): Promise<void> {
 export interface OpenOptions {
   /** Com as contas do dono: quem decide. null = sem as contas. */
   access: Access | null
+  /** Sem as contas: quem decide cada site. Ausente = só o teste do conector. */
+  gate?: Gate
   /** Portas de localhost liberadas no projeto (só vale sem as contas). */
   localPorts: () => Promise<number[]>
   signal: AbortSignal
@@ -1118,13 +1179,34 @@ async function approve(
       `O site ${hostOf(url)} não está entre os sites permitidos com as contas (${allowedSites.join(', ')}). Para liberar, o dono adiciona o site em Conectores → Navegador.`
     )
   }
-  const what = `${from ? `${exactHost(from)} levou a este endereço.\n\n` : ''}Abrir ${url}`
-  await access.require(exactHost(url), 'read', what, signal)
+  await access.require(exactHost(url), 'read', reason(url, from), signal)
   return null
+}
+
+const reason = (url: string, from?: string): string =>
+  `${from ? `${exactHost(from)} levou a este endereço.\n\n` : ''}Abrir ${url}`
+
+/**
+ * Sem as contas: a página levou a outro site, que não carregou. Pergunta ao dono e segue de lá. Um
+ * formulário não segue: o endereço aberto de novo não levaria o que foi escrito nele.
+ */
+async function follow(tab: Tab, signal: AbortSignal): Promise<void> {
+  for (let hop = 0; tab.gate && hop < MAX_HOPS; hop++) {
+    const next = tab.stopped.at(-1)
+    if (!next || next.why !== 'ask' || next.post) return
+    tab.stopped = []
+    const from = tab.page.url().startsWith('http') ? tab.page.url() : tab.opening
+    await tab.gate.require(exactHost(next.url), reason(next.url, from), signal)
+    if (!tabs.has(tab.id)) throw new Error('A aba foi fechada enquanto o dono respondia.')
+    tab.lastUsed = Date.now()
+    tab.opening = next.url
+    await visit(tab, next.url)
+  }
 }
 
 export async function openTab(owner: string, rawUrl: unknown, options: OpenOptions) {
   const { access, localPorts, signal } = options
+  const gate = access ? null : (options.gate ?? null)
   let url = normalizeUrl(rawUrl)
   const mine = [...tabs.values()].filter((t) => t.owner === owner)
   if (mine.length >= MAX_TABS) {
@@ -1138,6 +1220,7 @@ export async function openTab(owner: string, rawUrl: unknown, options: OpenOptio
     refuseIfTaken(owner)
   }
   const login = access ? await approve(access, url, signal) : null
+  await gate?.require(exactHost(url), reason(url), signal)
 
   const room = enter(owner, access, !access && isLocal(url), localPorts)
   room.busy++
@@ -1148,6 +1231,7 @@ export async function openTab(owner: string, rawUrl: unknown, options: OpenOptio
       id: `aba-${++tabCounter}`,
       owner,
       access,
+      gate,
       room,
       page,
       frameId: '',
@@ -1178,6 +1262,7 @@ export async function openTab(owner: string, rawUrl: unknown, options: OpenOptio
       created.lastUsed = Date.now()
       url = next.url
     }
+    await follow(created, signal)
     created.opening = undefined
     return await portrait(created)
   } catch (err) {
@@ -1268,6 +1353,7 @@ async function act(
   }
   await run(tab)
   await settle(tab.page)
+  await follow(tab, signal).finally(() => (tab.opening = undefined))
   return portrait(tab)
 }
 

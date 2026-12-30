@@ -3,7 +3,8 @@
 // - Os imports do app não têm extensão (quem resolve é o Vite): completa com .ts.
 // - `electron` só existe dentro do app: entra um de mentira, com uma pasta de dados temporária.
 // - Os agentes de verdade gastariam o limite de uso: entram os de mentira (fakes/adapters.ts).
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +14,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const kept = process.env.THE_TREE_TEST_KEEP
 const data = kept ?? mkdtempSync(join(tmpdir(), 'the-tree-npm-test-'))
 process.env.THE_TREE_TEST_DATA = data
-if (!kept) process.on('exit', () => rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
+// O Chrome pode segurar um arquivo da pasta por alguns segundos depois de fechar, e o Windows recusa
+// apagar (EPERM). Isso não é uma falha do que foi testado: quem apaga é um processo à parte, que
+// insiste por um minuto.
+if (!kept) {
+  process.on('exit', () => {
+    const work = `require('node:fs').rmSync(process.argv[1], { recursive: true, force: true, maxRetries: 60, retryDelay: 100 })`
+    spawn(process.execPath, ['-e', work, data], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+  })
+}
 
 const fake = (name) => new URL(`./fakes/${name}.ts`, import.meta.url).href
 const REPLACED = {

@@ -124,6 +124,8 @@ mudar uma regra destas, confirme com ele antes.
     dela, cartão que o bypass não aprova, com o caminho; vale também para o CEO. Automação é recusada.
   - A skill guarda o limite (`limit` em `skills.json`) e `readInstructions` confere de novo a cada leitura: o
     atalho pode ter sido trocado. Vale também para nome e descrição na lista.
+  - **O sim num cartão que mostra o texto da skill vale para aquele texto** (criar com bypass, mudar agente, automação):
+    se o arquivo mudou com o cartão aberto, o pedido cai. Depois do sim, editar o arquivo continua valendo na próxima mensagem.
   - Caminho de rede (`\\` ou `//`, direto ou por atalho) é recusado antes de o arquivo ser olhado, em
     `skill_add` e no leitor de .md (`files/paths.ts`): só de olhar, o Windows se apresenta ao outro servidor.
   - Pela tela o dono continua livre, e adicionar por lá tira o limite. Limite honesto: skill que um agente
@@ -374,20 +376,30 @@ cadastrados".
   (`agents/passes.ts`). Vale a mensagem lida e as 4 seguintes, daquele agente para aquele destino, num sentido só. Cada
   uma chega citada e conta no limite de 10 (S3), cujo cartão aparece mesmo com saldo e sem o botão.
   - Só na memória. Acaba se o dono escrever a um dos dois, mudar um deles (por ele ou por agente), trocar o CEO,
-    cancelar na linha acima da caixa, usar "Parar todos" ou fechar o app. Envio que falha não gasta.
+    entregar a um deles um card só com texto dele, cancelar na linha acima da caixa, usar "Parar todos" ou fechar o app. Envio que falha não gasta.
   - O gasto é contado sem espera, antes de entregar: envios no mesmo instante não passam das 4. Nenhuma ferramenta liga.
 
 ## Integridade: o que dá poder é assinado (S21, v1.8)
 
 - **O que é assinado, item por item, no mesmo arquivo do dado** (`src/main/integrity/seal.ts`): marca de CEO,
   bypass, instruções e skills fixas, skills de projeto, automações, sites, execuções em espera ou na fila, regras
-  de coluna, MCPs, conectores e o caminho do Claude Code. Só o que dá poder: o histórico e os cards não entram.
+  de coluna, MCPs, conectores, o caminho do Claude Code e, por projeto, as ferramentas e as portas liberadas. Só o que dá poder: o histórico e os cards não entram.
 - A assinatura (HMAC, com contador) usa `integrity.key`, protegida pelo cofre do Windows. O registro com o
   contador de cada item fica em `integrity.json`, também assinado: arquivo antigo de volta, assinatura copiada de
-  outro item, registro ou chave apagados não passam, e nenhum deles vira uma nova "primeira vez".
+  outro item ou chave apagada não passam, e nenhum deles vira uma nova "primeira vez".
+- **Só o registro sumiu (ou não confere)**: a assinatura do dado ainda confere, mas pode ser de um dia em que o dono
+  pensava outra coisa. Por isso CEO, bypass e skill de fora voltam a pedir o sim, com "O registro de segurança
+  sumiu"; o resto segue como está. Tudo é assinado de novo com contador maior, e nenhuma cópia de antes vale depois.
 - **Errada, ausente ou velha: só aquele poder fica desligado.** Nada é apagado, a faixa do topo conta, e o dono
   vê o antes e o agora (`integrity/review.ts`, `IntegrityWindow.tsx`), com caracteres escondidos à mostra.
   Aceitar vale só para o texto que ele viu; se mudou depois, o sim é recusado. "Manter desligado" tira da faixa.
+- **Instrução ou skill fixa desligada não some** (Q7, M1): sumir em silêncio soltaria o agente das proibições que ela
+  traz. Vale a última versão assinada; sem ela, o envio é recusado com "confira as instruções na faixa do topo". Nunca
+  se diz ao agente que elas não valem mais. Só o "Manter desligado" do dono as tira.
+- **Ferramentas e portas do projeto** (Q7, M4): mudaram por fora, ficam bloqueadas as contas do dono, a conversa entre
+  agentes, criar com bypass e as portas, e continua bloqueado o que já estava (`projects/settings.ts`, `get` devolve o
+  que vale, não o que está no arquivo). O dono mexer nelas na tela é decidir; mudar só o modelo padrão, não.
+- Na tela "Confira quem tem poder", **toda skill de fora nasce desmarcada** (Q7, B1): até a 0.1.7 o app não sabia quem a pôs.
 - **Só o dono decide.** Nenhuma ferramenta de agente mexe nisso; para o agente a resposta é "desligado até o dono
   conferir", e agente nenhum troca um item desligado por outro valor.
 - **Primeira abertura da 0.1.8 (DV2, achado M1)**: CEO, bypass e skill de fora da pasta do projeto esperam o sim,
@@ -398,7 +410,7 @@ cadastrados".
 - Ao criar um poder novo que fica em arquivo, assine-o e use o valor conferido (`isOff`), nunca o do disco.
 - **Limite honesto**: denuncia, não impede. Um agente com bypass decidido roda como o dono e alcança o mesmo
   cofre. A conferência é na leitura do arquivo; com o app aberto, vale o que está na memória. Sem o cofre do
-  Windows não há assinatura. Fora da lista: ferramentas bloqueadas do projeto e `limit-resume.json`. Apagar
+  Windows não há assinatura. Fora da lista: `limit-resume.json`. Apagar
   `integrity.json` e `integrity.key` juntos volta à primeira abertura: CEO, bypass e skill de fora pedem o sim.
 
 ## Equipe pronta (S28, v1.8)
@@ -458,6 +470,9 @@ cadastrados".
     dono moveu não é entregue, e o histórico diz o que fazer.
   - Criado ou movido por agente: cartão com o texto inteiro na conversa dele (o CEO segue a S2). Não vale "próximas 5".
     Mudou o texto com o cartão aberto: pede de novo. `card_create` e `card_move` só respondem depois.
+  - **O dono corrigir o texto de um agente não o torna dele** (Q7, M3): uma vírgula do dono não faz do pedido do agente
+    uma ordem. O autor continua o mesmo, com "editado por você" (`touched`), chega citado e conta na S3. Só é do dono se
+    ele apagar tudo e escrever de novo (a tela avisa quando o campo passou pelo vazio, `rewritten`).
   - Movido por automação, ou por agente dentro de uma: ninguém é acionado. "Conversa entre agentes" bloqueada no
     projeto também bloqueia a entrega feita por agente.
 - **Continuar quando o limite renovar (S22, v1.8, `agents/limit-resume.ts`)**: só o dono liga, por conversa, na tela
@@ -1079,8 +1094,13 @@ Decididas com o dono numa conversa longa; estas são as escolhas dele:
   no projeto, as chaves `web-public` (sem as contas) e `web` (com). Quem vem da 0.1.7 não ganha nada
   ligado: `browser` antigo vira o sem contas, do jeito que estava, no app e em cada projeto.
 - **Retrato** = texto visível (até 8 mil caracteres) + até 150 clicáveis/campos com `ref`. Até 3 abas
-  por conversa. "Sites permitidos" (`web-browser.json`) é o teto para o uso **das contas**; sem as contas,
-  qualquer site público abre (confirmado pelo CEO, DV16).
+  por conversa. "Sites permitidos" (`web-browser.json`) é o teto para o uso **das contas**; sem as contas ele não vale (DV16).
+- **S29, site público pede 1 vez por site** (decisão do dono em 30/12): sem as contas, agente sem bypass pede cartão na
+  primeira vez em cada endereço exato, com o endereço inteiro. O sim vale naquela conversa (não só na sessão), fica na
+  memória e acaba com "Parar todos" e ao fechar o app. Redirecionar ou clicar para outro site pede de novo, antes de o
+  pedido sair (`filterPublic` em `web.ts`, `publicGateOf` em `web-access.ts`); janela nova não carrega e o agente recebe o
+  endereço; formulário enviado a outro site não é reenviado pelo app. Quadros internos são parte da página e passam. Bypass e
+  CEO, conferidos na hora, não pedem. Passo de automação não pede: ninguém está olhando. `localhost` e rede interna: só a trava de rede decide.
 - **Contas abertas**: nomes de sites com cookie seguro, httpOnly e de mais de um dia; no Google, só os
   cookies da sessão. A tela nunca vê cookie nem valor. "Sair de todas as contas" apaga o perfil.
 - O Chrome às vezes leva uns 10 segundos para fechar (até com a configuração de fábrica): o app espera

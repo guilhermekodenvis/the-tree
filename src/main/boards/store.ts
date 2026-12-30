@@ -347,11 +347,14 @@ export async function addCard(
   return { board, card: value }
 }
 
-/** Troca o título e/ou a descrição, e guarda quem trocou. */
+/**
+ * Troca o título e/ou a descrição, e guarda quem trocou. O texto de outro que o dono corrige continua
+ * sendo de quem escreveu; só é do dono se ele apagou tudo e escreveu de novo (`rewritten`, da tela).
+ */
 export async function updateCard(
   projectId: string,
   cardId: unknown,
-  change: { title?: unknown; description?: unknown },
+  change: { title?: unknown; description?: unknown; rewritten?: unknown },
   by: CardActor
 ): Promise<{ board: Board; card: BoardCard }> {
   const title =
@@ -368,10 +371,20 @@ export async function updateCard(
     if (title !== undefined && title !== card.title) fields.push('title')
     if (description !== undefined && description !== card.description) fields.push('description')
     if (fields.length === 0) return card
+    const was = { title: card.title, description: card.description }
     if (title !== undefined) card.title = title
     if (description !== undefined) card.description = description
     card.updatedAt = Date.now()
-    for (const field of fields) card.authors = { ...card.authors, [field]: by }
+    for (const field of fields) {
+      const theirs = card.authors?.[field]?.kind !== 'user' && was[field].trim() !== ''
+      const { [field]: _old, ...touched } = card.touched ?? {}
+      if (by.kind === 'user' && theirs && change.rewritten !== true) {
+        card.touched = { ...touched, [field]: true }
+        continue
+      }
+      card.touched = touched
+      card.authors = { ...card.authors, [field]: by }
+    }
     // A descrição grava a cada pausa na digitação: trocas seguidas da mesma pessoa somam numa
     // linha só, senão uma edição longa empurraria o resto do histórico para fora do limite.
     const last = card.history.at(-1)

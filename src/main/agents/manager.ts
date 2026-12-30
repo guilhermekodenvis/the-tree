@@ -95,6 +95,7 @@ import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
 import { toolsFor } from '../tools/agent-tools'
 import { releaseCaller } from '../tools/server'
+import { forgetPublic } from '../tools/web-access'
 import * as skillStore from '../skills/store'
 import { attachmentExists, cleanAttachments, isAttachment } from '../attachments/store'
 
@@ -127,7 +128,7 @@ function cardMessage({ moved, parts }: CardDelivery): string {
   }
   const texts = parts.map(
     (p) =>
-      `${p.field === 'title' ? 'Título' : 'Descrição'}. ${p.edited ? 'Editado' : 'Escrito'} por: ${who(p.by)}.\n${quoted(p.text)}`
+      `${p.field === 'title' ? 'Título' : 'Descrição'}. ${p.edited && !p.touched ? 'Editado' : 'Escrito'} por: ${who(p.by)}${p.touched ? ', editado pelo dono' : ''}.\n${quoted(p.text)}`
   )
   const mover = moved === null ? 'o dono' : `o agente ${JSON.stringify(moved)}`
   return (
@@ -198,6 +199,10 @@ function cleanDraft(value: unknown): ChatDraft {
     attachments: cleanAttachments(raw.attachments)
   }
 }
+
+/** As fixas mudaram por fora e o app não tem a versão de antes (S21): nada vai sem elas. */
+const CHECK_FIXED =
+  'As instruções ou skills fixas deste agente mudaram por fora do app: confira as instruções na faixa do topo e tente de novo.'
 
 /** Ajustes fixos com os padrões aplicados (conversas antigas não têm). */
 function presetOf(record: ConversationRecord): ConversationPreset {
@@ -544,7 +549,7 @@ export class AgentManager {
       ...(next.autoSummary !== current.autoSummary ? ['o resumo automático'] : [])
     ]
     if (what.length > 0) this.logChange(projectId, record, 'changed', null, what)
-    return next
+    return presetOf(history.effective(projectId, { ...record, preset: next }))
   }
 
   /** Conversa de uma sessão ativa (null se a sessão não é de uma conversa, ex.: automação). */
@@ -1170,6 +1175,8 @@ export class AgentManager {
   ): Promise<'delivered' | 'waiting' | 'paused'> {
     const message: WaitingMessage = { id: randomUUID(), from, text, skills: [], attachments: [] }
     if (from) markMessage({ projectId, conversationId }, from.name)
+    // Texto só do dono (um card dele) é o dono escrevendo a um dos dois, como em `send` (S26).
+    else this.endPasses(projectId, conversationId)
     const waiting = this.waitingOf(projectId, conversationId)
     if (this.isBusy(conversationId) || waiting.length > 0 || this.halting.has(projectId)) {
       // Um recado de quem ainda não parou acordaria de novo quem o dono acabou de parar.
@@ -1429,11 +1436,13 @@ export class AgentManager {
     const preset = presetOf(history.effective(projectId, record))
     const fixed: FixedSkill[] = []
     let missing = 0
+    const withheld = history.fixedWithheld(projectId, conversationId)
+    if (withheld === 'ask') throw new Error(CHECK_FIXED)
     for (const id of preset.skills.filter((id) => !skillIds.includes(id))) {
       try {
-        const [content] = await skillStore.contents(projectId, [id])
-        fixed.push({ ...content, id })
-      } catch {
+        fixed.push({ ...(await skillStore.fixedContents(projectId, id)), id })
+      } catch (err) {
+        if (err instanceof skillStore.SkillWithheld) throw new Error(CHECK_FIXED)
         missing++
       }
     }
@@ -1445,7 +1454,8 @@ export class AgentManager {
       skills,
       { instructions: preset.instructions, skills: fixed },
       this.given.get(session.id),
-      record.fixedSent,
+      // Desligadas pela conferência, elas não "deixaram de valer": o app só não tem o texto delas.
+      withheld ? undefined : record.fixedSent,
       preset.skills
     )
     // Por último: o relato conta o que há de novo na hora em que a mensagem sai.
@@ -1471,7 +1481,7 @@ export class AgentManager {
       throw err
     }
     const nothing = !record.fixedSent && !ever.instructions && Object.keys(ever.skills).length === 0
-    if (!nothing && ((!item.from && !item.byApp) || !record.fixedSent)) {
+    if (!withheld && !nothing && ((!item.from && !item.byApp) || !record.fixedSent)) {
       history.update(projectId, conversationId, (c) => ({ ...c, fixedSent: ever }))
     }
     if (news) this.briefed(projectId, conversationId, messageId, news)
@@ -1564,6 +1574,7 @@ export class AgentManager {
       .filter(({ id, session }) => this.isBusy(id) || (session && this.liveOf(session) !== null))
     this.halting.add(projectId)
     this.endPasses(projectId)
+    forgetPublic(projectId)
     this.resumes.cancelAll(projectId)
     try {
       // Primeiro todos seguram a espera; só então param, ao mesmo tempo.

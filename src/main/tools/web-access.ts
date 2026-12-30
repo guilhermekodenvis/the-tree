@@ -5,13 +5,17 @@
 // - O CEO não pede para ler. Para mexer, pede como os outros.
 // - Uma automação roda sem ninguém olhando: não há a quem pedir. Usa só os sites que o dono
 //   marcou nela, na tela; nenhuma ferramenta de agente muda essa lista.
+// - Sem as contas (S29): quem não tem bypass nem é o CEO pede na primeira vez em cada site. O sim
+//   vale naquela conversa até "Parar todos" ou o app fechar.
 // - O que o dono desliga vale na hora: tudo é conferido a cada uso.
+import { isIP } from 'node:net'
 import { SITE_LEVELS, type WebSite } from '../../shared/automation'
 import * as projectSettings from '../projects/settings'
+import { isInternal, LOOPBACK } from './net-guard'
 import { need } from './project'
 import type { Caller } from './server'
 import { modes } from './state'
-import type { Access, Level } from './web'
+import type { Access, Gate, Level } from './web'
 
 let changed: () => void = () => undefined
 
@@ -78,6 +82,66 @@ export async function tell(caller: Caller, text: string): Promise<void> {
   const { agents } = need()
   const id = agents.conversationOfSession(caller.owner)
   if (id) await agents.addNote(caller.projectId, id, text)
+}
+
+/** Sites abertos sem as contas, com o sim do dono: projeto → conversa → endereço exato. */
+const opened = new Map<string, Map<string, Set<string>>>()
+
+/** "Parar todos": os sins para sites públicos deste projeto acabam. */
+export function forgetPublic(projectId: string): void {
+  opened.delete(projectId)
+}
+
+/**
+ * Quem pode abrir um site sem as contas (S29). Um passo de automação não pergunta: ninguém está
+ * olhando, e a automação já é do dono.
+ */
+export function publicGateOf(caller: Caller): Gate {
+  const { owner, projectId } = caller
+  const self = async () => {
+    const { agents } = need()
+    const id = agents.conversationOfSession(owner)
+    return (await agents.list(projectId)).find((c) => c.id === id)
+  }
+  const mayRead = async (host: string): Promise<boolean> => {
+    const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '')
+    // Deste computador e da rede interna quem decide é a trava de rede: não há sim do dono que abra.
+    if (LOOPBACK.test(name) || (isIP(name) !== 0 && isInternal(name))) return true
+    if (automations.has(owner)) return true
+    const me = await self()
+    if (!me) return false
+    return me.bypass || me.ceo || opened.get(projectId)?.get(me.id)?.has(host) === true
+  }
+  return {
+    mayRead,
+    async require(host, what, signal) {
+      if (!host) throw new Error('Esta página não tem um endereço que o dono possa aprovar.')
+      if (await mayRead(host)) return
+      const me = await self()
+      if (!me) throw new Error('Só uma conversa pode pedir ao dono para abrir um site.')
+      const key = `site\n${owner}\n${host}`
+      const ask = async (): Promise<void> => {
+        const answer = await need().agents.askOwner(
+          owner,
+          `${me.name} quer abrir ${host}`,
+          `${what}\n\nSem as suas contas. Vale para este site, nesta conversa, até você usar "Parar todos" ou fechar o app.`,
+          signal
+        )
+        if (answer === 'denied') {
+          throw new Error(`O dono negou abrir ${host}. Não tente de novo sem ele pedir.`)
+        }
+        if (answer === 'cancelled') {
+          throw new Error('O pedido foi cancelado antes de o dono responder. Nada foi aberto.')
+        }
+        const mine = opened.get(projectId) ?? new Map<string, Set<string>>()
+        mine.set(me.id, (mine.get(me.id) ?? new Set()).add(host))
+        opened.set(projectId, mine)
+      }
+      const open = asking.get(key) ?? ask().finally(() => asking.delete(key))
+      asking.set(key, open)
+      await open
+    }
+  }
 }
 
 /** A sessão terminou: as autorizações dela acabam. */

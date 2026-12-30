@@ -231,9 +231,7 @@ function SitesSection({ conversationId }: { conversationId: string }) {
         <ul className="web-sites__list">
           {sites.map((site) => (
             <li key={site.host} className="web-sites__row">
-              <span className="truncate" title={site.host}>
-                {site.host}
-              </span>
+              <span>{site.host}</span>
               <span className="text-caption">{SITE_LEVELS[site.level]}</span>
               <Button
                 aria-label={`Retirar ${site.host}`}

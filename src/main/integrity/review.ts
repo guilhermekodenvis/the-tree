@@ -5,7 +5,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { STEP_LABELS, walk, type Step } from '../../shared/automation'
 import type { AcceptResult, OffPower } from '../../shared/integrity'
 import { beforeAfter } from '../../shared/lines'
-import { QUICK_PROJECT_ID } from '../../shared/types'
+import { QUICK_PROJECT_ID, type ProjectSettings } from '../../shared/types'
 import * as engines from '../agents/engines'
 import * as history from '../agents/history'
 import type { AgentManager } from '../agents/manager'
@@ -15,6 +15,7 @@ import * as automations from '../automations/store'
 import * as boards from '../boards/store'
 import * as connectors from '../connectors/store'
 import * as mcp from '../mcp/store'
+import * as settings from '../projects/settings'
 import * as projects from '../projects/store'
 import * as skills from '../skills/store'
 import * as tools from '../tools/state'
@@ -23,6 +24,7 @@ import {
   adopted,
   decided,
   isFirst,
+  isLost,
   keepOff,
   offList,
   offOf,
@@ -52,6 +54,8 @@ async function now(key: string): Promise<Power | undefined> {
       return history.powerOf(id, more, key)
     case 'rule':
       return boards.powerOf(id, more)
+    case 'tools':
+      return settings.powerOf(id)
     case 'automation':
     case 'run':
       return automations.powerOf(key)
@@ -86,6 +90,8 @@ async function save(key: string, value: unknown): Promise<void> {
       return agents.powerChecked(id, more)
     case 'rule':
       return boards.reseal(id)
+    case 'tools':
+      return settings.reseal(id)
     case 'automation':
       return automations.saveAutomations([...(await automations.loadAutomations())])
     case 'sites':
@@ -116,7 +122,9 @@ async function save(key: string, value: unknown): Promise<void> {
 export async function startReview(given: Services): Promise<void> {
   services = given
   if (!sealing()) return
-  const first = isFirst()
+  // O registro sumiu: tudo é assinado de novo, para nenhuma assinatura de antes valer depois.
+  const first = isFirst() || isLost()
+  const opening = isFirst()
   const step = async (what: string, work: () => Promise<unknown>): Promise<void> => {
     await work().catch((err) => console.error(`Falha ao conferir ${what}:`, err))
   }
@@ -124,15 +132,15 @@ export async function startReview(given: Services): Promise<void> {
   await step('o programa do Claude', async () => (first ? engines.reseal() : engines.powerOf()))
   await step('os conectores', async () => {
     await (first ? connectors.reseal() : connectors.list())
-    if (first) await connectors.bindSecrets()
+    if (opening) await connectors.bindSecrets()
   })
   await step('as ferramentas', async () => {
     await (first ? tools.reseal() : tools.powerOf())
-    if (first) await tools.bindSecrets()
+    if (opening) await tools.bindSecrets()
   })
   await step('os MCPs', async () => {
     await (first ? mcp.reseal() : mcp.list())
-    if (first) await mcp.bindSecrets()
+    if (opening) await mcp.bindSecrets()
   })
   await step('os sites', () => (first ? web.resealSites() : web.sitesPower()))
   await step('as skills', () => (first ? skills.reseal() : skills.listGlobal()))
@@ -151,6 +159,10 @@ export async function startReview(given: Services): Promise<void> {
       if (first && conversations.length > 0) await history.saveNow(id)
     })
     if (id === QUICK_PROJECT_ID) continue
+    await step(`as ferramentas de ${id}`, async () => {
+      const { value } = await settings.powerOf(id)
+      if (first && value !== null) await settings.reseal(id)
+    })
     await step(`o quadro de ${id}`, async () => {
       const board = await boards.get(id)
       if (first && board.columns.some((c) => c.rules)) await boards.reseal(id)
@@ -221,8 +233,21 @@ async function ruleNames(rule: Record<string, unknown>, projectId: string): Prom
   )
 }
 
+/** Só o que foi mudado no projeto: ferramenta que não aparece aqui está liberada, como nasce. */
+async function toolText(value: Pick<ProjectSettings, 'tools' | 'localPorts'> | null | undefined): Promise<string> {
+  if (!value) return 'Todas as ferramentas liberadas e nenhuma porta deste computador.'
+  const mcps = await mcp.list().catch(() => [])
+  const lines = Object.entries(value.tools).map(([key, on]) => {
+    const name = settings.TOOL_NAMES[key] ?? `MCP ${mcps.find((m) => key === `mcp:${m.id}`)?.title ?? key}`
+    return `${name}: ${on ? 'liberado' : 'bloqueado'}`
+  })
+  lines.push(`Portas deste computador: ${value.localPorts.join(', ') || 'nenhuma'}`)
+  return visible(lines.join('\n'))
+}
+
 /** Um valor por extenso, para o dono ler inteiro. */
 async function text(kind: Off['kind'], value: unknown, projectId: string | null): Promise<string> {
+  if (kind === 'tools') return toolText(value as Parameters<typeof toolText>[0])
   if (value === null || value === undefined) return kind === 'ceo' || kind === 'bypass' ? 'Não' : 'Nada'
   if (value === true) return 'Sim'
   if (typeof value === 'string') return visible(value)
@@ -249,6 +274,8 @@ async function text(kind: Off['kind'], value: unknown, projectId: string | null)
 
 function told(off: Off, value: unknown): { what: string; effect: string } {
   const { kind, name } = off
+  // Fixas não somem: vale a última versão assinada, ou o agente não recebe mensagens.
+  const kept = off.before !== undefined
   switch (kind) {
     case 'ceo':
       return {
@@ -261,9 +288,9 @@ function told(off: Off, value: unknown): { what: string; effect: string } {
         effect: `${name} pede autorização`
       }
     case 'instructions':
-      return { what: `As instruções de ${name} mudaram.`, effect: 'As instruções não são enviadas' }
+      return { what: `As instruções de ${name} mudaram.`, effect: kept ? 'Valem as instruções de antes' : `${name} não recebe mensagens até você conferir` }
     case 'skills':
-      return { what: `As skills fixas de ${name} mudaram.`, effect: 'As skills fixas não são enviadas' }
+      return { what: `As skills fixas de ${name} mudaram.`, effect: kept ? 'Valem as skills de antes' : `${name} não recebe mensagens até você conferir` }
     case 'skill':
       return { what: `A skill "${name}" mudou de lugar.`, effect: 'Os agentes não usam' }
     case 'automation':
@@ -280,6 +307,11 @@ function told(off: Off, value: unknown): { what: string; effect: string } {
       }
     case 'rule':
       return { what: `A regra da coluna "${name}" mudou.`, effect: 'A regra não dispara' }
+    case 'tools':
+      return {
+        what: 'As ferramentas liberadas neste projeto mudaram.',
+        effect: 'Sem as suas contas, sem conversa entre agentes, sem criar com bypass e sem portas'
+      }
     case 'mcp':
       return { what: `O MCP "${name}" mudou.`, effect: 'Os agentes não usam' }
     case 'connector':
@@ -311,6 +343,7 @@ export async function listOff(): Promise<OffPower[]> {
       key: off.key,
       kind: off.kind,
       first: off.first,
+      ...(off.lost && { lost: true }),
       projectId: off.projectId,
       project: off.projectId === QUICK_PROJECT_ID ? 'Chats rápidos' : (project?.name ?? ''),
       folderMissing: project

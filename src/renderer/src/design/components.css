@@ -2044,18 +2044,28 @@ button.group__title:hover {
 
 .web-sites__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--size-nav-item);
 }
 
+/* O nome do site é o que o dono precisa ler: ele nunca encolhe até sumir. Sem espaço, a escolha
+   desce para a linha de baixo, e um nome comprido quebra. */
 .web-sites__row > :first-child {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 var(--size-site-name);
+  min-width: min(100%, var(--size-site-name));
+  overflow-wrap: anywhere;
+}
+
+.web-sites__row > .field:not(:first-child) {
+  flex: none;
+  width: auto;
 }
 
 .web-sites__row--port > :first-child {
   flex: none;
+  min-width: 0;
 }
 
 .web-sites__off {

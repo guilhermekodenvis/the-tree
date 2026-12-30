@@ -80,9 +80,7 @@ export function WebSites({ automationId, stamp, hasAgent }: Props) {
         <ul className="web-sites__list">
           {sites.map((site) => (
             <li key={site.host} className="web-sites__row">
-              <span className="truncate" title={site.host}>
-                {site.host}
-              </span>
+              <span>{site.host}</span>
               <select
                 className="field"
                 value={site.level}

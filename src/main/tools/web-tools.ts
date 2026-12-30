@@ -5,7 +5,7 @@ import { ownPorts } from './ports'
 import type { Caller, Content, ToolDef } from './server'
 import { modes } from './state'
 import * as web from './web'
-import { accessOf, accountsAllowed, tell } from './web-access'
+import { accessOf, accountsAllowed, publicGateOf, tell } from './web-access'
 
 const json = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
 
@@ -48,7 +48,7 @@ async function stillAllowed(caller: Caller, accounts: boolean): Promise<void> {
 const PORTRAIT =
   'Devolve o retrato atualizado da aba: title, url, text (texto visível) e elements (clicáveis e ' +
   'campos, cada um com ref).'
-const ASKS = 'Numa aba com as contas, o app pede a autorização do dono na primeira vez em cada endereço.'
+const ASKS = 'O app pode pedir a autorização do dono na primeira vez em cada endereço.'
 
 const tab = { type: 'string', description: 'O tab_id devolvido por web_open (ex.: "aba-1").' }
 const ref = { type: 'string', description: 'A ref do elemento no retrato (ex.: "e12").' }
@@ -88,7 +88,8 @@ export const WEB_TOOLS: ToolDef[] = [
   def(
     'web_open',
     'Abre um site numa aba nova do navegador, que continua aberta para as próximas ferramentas. Por ' +
-      'padrão, sem conta nenhuma, como uma janela anônima. Com com_contas: true, usa as contas em que ' +
+      'padrão, sem conta nenhuma, como uma janela anônima; se você não tem bypass, o app pede ao dono ' +
+      'na primeira vez em cada site. Com com_contas: true, usa as contas em que ' +
       'o dono entrou (Search Console, Google Ads etc.), e o app pede a autorização dele para cada ' +
       `endereço: use só quando o pedido dele precisa disso. Devolve tab_id. ${PORTRAIT} No máximo 3 ` +
       'abas por conversa; aba parada por 10 minutos fecha sozinha. Se a resposta trouxer ' +
@@ -120,6 +121,7 @@ export const WEB_TOOLS: ToolDef[] = [
           accounts,
           await web.openTab(caller.owner, args.url, {
             access: accounts ? accessOf(caller) : null,
+            gate: publicGateOf(caller),
             localPorts: async () => {
               const { localPorts } = await projectSettings.get(caller.projectId)
               return localPorts.filter((port) => !ownPorts().includes(port))

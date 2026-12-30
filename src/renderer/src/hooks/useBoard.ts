@@ -18,7 +18,10 @@ export interface BoardState {
   removeColumn(columnId: string, moveCardsTo: string | null): Promise<void>
   /** Devolve o id do card criado (null se falhou). */
   addCard(columnId: string, title: string): Promise<string | null>
-  updateCard(cardId: string, change: { title?: string; description?: string }): Promise<void>
+  updateCard(
+    cardId: string,
+    change: { title?: string; description?: string; rewritten?: boolean }
+  ): Promise<void>
   moveCard(cardId: string, columnId: string, toIndex: number): Promise<void>
   removeCard(cardId: string): Promise<void>
   setRules(columnId: string, rules: ColumnRules): Promise<void>

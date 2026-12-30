@@ -140,6 +140,7 @@
   --size-control: 34px;
   --size-nav-item: 36px;
   --size-icon: 16px;
+  --size-site-name: 120px; /* menor largura do nome de um site numa lista */
   --size-side-list: 260px; /* lista lateral das abas (arquivos, agentes) */
   --size-tree-item: 28px;
   --size-project-card: 280px; /* largura mínima de um card na tela de projetos */

@@ -94,6 +94,11 @@ export interface BoardCard {
   description: string
   /** Quem escreveu cada texto como ele está agora. Ausente = card de antes da 0.1.8. */
   authors?: Partial<Record<CardField, CardActor>>
+  /**
+   * Textos de outra pessoa que o dono corrigiu. Continuam sendo de quem escreveu: uma vírgula do dono
+   * não transforma o que um agente pediu em ordem dele (S23).
+   */
+  touched?: Partial<Record<CardField, true>>
   createdAt: number
   updatedAt: number
   history: CardEvent[]
@@ -132,6 +137,8 @@ export interface CardPart {
   by: CardActor | null
   /** Quem escreveu o que está lá mudou um texto que já existia. */
   edited: boolean
+  /** O dono mexeu no texto de outro. */
+  touched?: boolean
   text: string
 }
 
@@ -148,13 +155,16 @@ export function cardParts(card: BoardCard): CardPart[] {
     field,
     by: card.authors?.[field] ?? null,
     edited: card.history.some((e) => e.kind === 'edited' && e.fields.includes(field)),
+    ...(card.touched?.[field] && { touched: true }),
     text: card[field]
   }))
 }
 
-/** "Escrito por Dev", "Editado por você", "Autor não registrado". */
-export function authorLabel({ by, edited }: Pick<CardPart, 'by' | 'edited'>): string {
-  if (!by) return 'Autor não registrado'
+/** "Escrito por Dev", "Editado por você", "Escrito por Dev, editado por você", "Autor não registrado". */
+export function authorLabel({ by, edited, touched }: Pick<CardPart, 'by' | 'edited' | 'touched'>): string {
+  const yours = touched ? ', editado por você' : ''
+  if (!by) return `Autor não registrado${yours}`
+  if (touched && by.kind !== 'user') return `Escrito por ${by.name}${yours}`
   return `${edited ? 'Editado' : 'Escrito'} por ${by.kind === 'user' ? 'você' : by.name}`
 }
 

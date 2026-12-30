@@ -38,6 +38,8 @@ export interface Power {
 
 export interface Off extends Power {
   first: boolean
+  /** O registro sumiu: o que o dono já tinha confirmado precisa do sim de novo. */
+  lost: boolean
   /** Último valor assinado; undefined = o app não guardou. */
   before: unknown
   /** A assinatura que estava no arquivo: volta para lá enquanto o dono não decide. */
@@ -48,8 +50,15 @@ interface Ledger {
   /** A primeira abertura terminou: daqui em diante, assinatura ausente é mudança por fora. */
   adopted: boolean
   items: Record<string, { n: number; value: unknown }>
-  /** Esperando o sim da primeira abertura. */
-  first: Record<string, true>
+  /** Esperando o sim da primeira abertura, ou de novo, porque o registro sumiu. */
+  first: Record<string, true | 'lost'>
+  /**
+   * O registro sumiu ou não confere, com a chave no lugar: só até tudo ser relido e assinado de novo.
+   * Sem registro, uma assinatura velha parece boa (era assim que um bypass desligado voltava).
+   */
+  lost?: boolean
+  /** Quando o registro sumiu, os contadores recomeçam daqui: nenhuma assinatura de antes passa. */
+  base?: number
   /** "Manter desligado", para o conteúdo com esta impressão. */
   quiet: Record<string, string>
 }
@@ -85,6 +94,12 @@ const read = (file: string): string | null => {
   }
 }
 
+/** Não há registro que valha. `hadKey`: a chave é a de antes, então as assinaturas ainda conferem. */
+function restart(known: boolean, hadKey: boolean): void {
+  ledger = { ...structuredClone(EMPTY), adopted: known }
+  if (hadKey) Object.assign(ledger, { lost: true, base: Date.now() })
+}
+
 /** Antes de ler qualquer dado. Sem o cofre do Windows não há como assinar: fica sem conferir. */
 export function startSeals(onChange: () => void): void {
   changed = onChange
@@ -114,15 +129,17 @@ export function startSeals(onChange: () => void): void {
   try {
     const { body, mac } = JSON.parse(saved ?? '{}') as { body?: string; mac?: string }
     if (body && mac && same(mac, sign(body))) ledger = { ...EMPTY, ...(JSON.parse(body) as Ledger) }
-    else ledger.adopted = known
+    else restart(known, savedKey !== null)
   } catch {
-    ledger.adopted = known
+    restart(known, savedKey !== null)
   }
 }
 
 /** A chave existe: o app está conferindo. (Nos testes que não são disto, não está.) */
 export const sealing = (): boolean => key !== null
 export const isFirst = (): boolean => sealing() && !ledger.adopted
+/** Falta reler e assinar tudo de novo, porque o registro sumiu. */
+export const isLost = (): boolean => sealing() && ledger.lost === true
 
 let queue: Promise<void> = Promise.resolve()
 let waiting = false
@@ -144,6 +161,7 @@ export const flushSeals = (): Promise<void> => queue
 /** Tudo o que já existia foi lido e assinado. */
 export function adopted(): void {
   ledger.adopted = true
+  delete ledger.lost
   saveLedger()
 }
 
@@ -158,7 +176,11 @@ function check(power: Power, seal: Seal | undefined): void {
   const nothing = value === null || value === undefined
   if (nothing && passing(power.kind)) return
   if (seal && Number.isInteger(seal.n) && same(String(seal.mac), macOf(item, seal.n, value))) {
-    if (!known || seal.n >= known.n) {
+    if (ledger.lost && !known && power.ask && !nothing) {
+      // A assinatura é boa, mas pode ser velha, e isto dá poder demais para valer na dúvida.
+      ledger.first[item] = 'lost'
+      saveLedger()
+    } else if (known ? seal.n >= known.n : ledger.lost || seal.n > (ledger.base ?? 0)) {
       if (!known || seal.n > known.n) {
         ledger.items[item] = { n: seal.n, value: value ?? null }
         saveLedger()
@@ -171,7 +193,7 @@ function check(power: Power, seal: Seal | undefined): void {
     ledger.first[item] = true
     saveLedger()
   }
-  off.set(item, { ...power, first: ledger.first[item] === true, before: known?.value, seal })
+  off.set(item, { ...power, first: item in ledger.first, lost: ledger.first[item] === 'lost', before: known?.value, seal })
   changed()
 }
 
@@ -207,7 +229,8 @@ export function closeAll<T extends object>(
         if (known) fresh.push({ power, n: 0 })
         continue
       }
-      const n = !known ? 1 : print(known.value) === print(power.value) ? known.n : known.n + 1
+      const next = !known ? 1 : print(known.value) === print(power.value) ? known.n : known.n + 1
+      const n = Math.max(next, (ledger.base ?? 0) + 1)
       seals[power.kind] = { n, mac: macOf(power.key, n, power.value) }
       if (n !== known?.n) fresh.push({ power, n })
     }
@@ -248,7 +271,7 @@ export function decided(item: string): Off | undefined {
 
 /** Não deu para gravar o sim: volta a ficar desligado. */
 export function undecided(was: Off): void {
-  if (was.first) ledger.first[was.key] = true
+  if (was.first) ledger.first[was.key] = was.lost ? 'lost' : true
   off.set(was.key, was)
   saveLedger()
   changed()

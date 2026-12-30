@@ -174,6 +174,10 @@ export function registerIpc(hooks: {
     if (['ceo', 'bypass', 'instructions', 'skills'].includes(kind)) {
       broadcast('projects:changed', { projectId, area: 'agents' })
     }
+    if (kind === 'tools') {
+      broadcast('projects:changed', { projectId, area: 'settings' })
+      agents.newsChanged(projectId)
+    }
     if (kind === 'automation' || kind === 'run' || kind === 'sites') {
       for (const p of (await projects.list()).projects) broadcast('automations:changed', p.id)
     }
@@ -441,11 +445,12 @@ export function registerIpc(hooks: {
     return (await rules.addCard(await boardOf(p), { columnId: c, title }, you)).board
   })
   ipcMain.handle('boards:updateCard', async (_e, p: unknown, k: unknown, change: unknown) => {
-    const { title, description } = (change && typeof change === 'object' ? change : {}) as {
+    const { title, description, rewritten } = (change && typeof change === 'object' ? change : {}) as {
       title?: unknown
       description?: unknown
+      rewritten?: unknown
     }
-    return (await boards.updateCard(await boardOf(p), k, { title, description }, you)).board
+    return (await boards.updateCard(await boardOf(p), k, { title, description, rewritten }, you)).board
   })
   ipcMain.handle('boards:moveCard', async (_e, p: unknown, k: unknown, c: unknown, at: unknown) => {
     return (await rules.moveCard(await boardOf(p), k, c, at, you)).board

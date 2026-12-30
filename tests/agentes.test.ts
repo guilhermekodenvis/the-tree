@@ -2,12 +2,15 @@
 // (references/decisoes.md). Usa o miolo de verdade do app (world.ts).
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { TURNS } from '../src/main/agents/exchange'
 import * as history from '../src/main/agents/history'
 import { summaryDiff } from '../src/main/agents/summary-diff'
 import { attachmentsDir } from '../src/main/attachments/store'
+import * as projects from '../src/main/projects/store'
+import * as skills from '../src/main/skills/store'
 import { toolServerUrl } from '../src/main/tools/server'
 import { fakeSessions } from './fakes/adapters'
 import { manager, runTool, until, world, type Agent } from './world'
@@ -281,6 +284,37 @@ describe('S7: mudar e apagar outro agente', () => {
     await ceo.call('agent_update', { agent_id: 'Dev', name: 'Pedreiro' })
     assert.deepEqual((await w.list()).map((c) => c.name), ['Pedreiro', 'Chefe'])
     await assert.rejects(ceo.call('agent_update', { agent_id: 'Pedreiro', bypass: true }), /só o dono liga/)
+  })
+
+  it('D3: a skill mudou com o cartão aberto: o sim não vale para o texto novo', async () => {
+    const w = await world()
+    const [dev, forte] = [await w.agent('Dev'), await w.agent('Forte')]
+    const file = join((await projects.get(w.projectId))!.path, 'vendas.md')
+    const swap = async (tool: string, args: Record<string, unknown>): Promise<void> => {
+      await writeFile(file, 'texto que o dono leu')
+      const result = dev.call(tool, args)
+      result.catch(() => undefined)
+      const card = await dev.card()
+      assert.match(card.detail + JSON.stringify(card.more ?? ''), /texto que o dono leu/)
+      await writeFile(file, 'texto trocado')
+      await manager.respond(dev.sessionId, card.id, true)
+      await assert.rejects(result, /mudou depois que o dono abriu o pedido/, tool)
+    }
+    await writeFile(file, 'x')
+    const [skill] = await skills.add(file, w.projectId)
+    await swap('agent_update', { agent_id: 'Forte', skills: ['vendas'] })
+    await swap('agent_create', { agent: 'claude', name: 'Novo', bypass: true, skills: ['vendas'] })
+    const steps = [{ kind: 'agent', name: 'A', prompt: 'oi', skills: [skill.id] }]
+    await swap('automation_create', { name: 'Auto', steps })
+    const list = await w.list()
+    assert.deepEqual(list.map((c) => c.name).sort(), ['Dev', 'Forte'])
+    assert.deepEqual(list.find((c) => c.id === forte.id)!.preset.skills, [])
+    // D6: arquivo apagado, com a frase combinada.
+    await rm(file)
+    await assert.rejects(
+      dev.call('agent_update', { agent_id: 'Forte', skills: ['vendas'] }),
+      (err: Error) => err.message === `Não deu para ler o arquivo da skill "vendas": ${file}`
+    )
   })
 
   it('skill nova: o cartão traz o texto inteiro à parte e avisa se um agente a escreveu', async () => {

@@ -86,6 +86,18 @@ describe('S26: permitir as próximas 5', () => {
     }
   })
 
+  it('B4: um card só com texto do dono também encerra; o de um agente, não', async () => {
+    const { w, dev, ana } = await pair()
+    await pass(dev, 'Ana')
+    await ana.says('livre')
+    await manager.receive(w.projectId, ana.id, { id: 'x', name: 'Bia', agent: 'claude' } as never, 'oi')
+    assert.equal((await passes(w, dev)).length, 1)
+    await ana.says('livre')
+    await manager.receive(w.projectId, ana.id, undefined, 'Faça o texto.')
+    assert.deepEqual(await passes(w, dev), [])
+    await asks(dev, 'Ana')
+  })
+
   it('no limite de 10, pergunta com saldo e sem o botão', async () => {
     const { w, dev, ana } = await pair()
     for (let i = 0; i < TURNS - 2; i++) countTurn(w.projectId)

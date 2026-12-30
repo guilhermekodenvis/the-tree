@@ -27,6 +27,10 @@ it('editar um card guarda quem editou, no histórico e em cada texto', async () 
     [['description', 'title'], agent],
     [['description'], you]
   ])
+  // A correção do dono não torna dele o texto do agente (S23); apagar tudo e escrever de novo, sim.
+  assert.deepEqual((await read()).authors, { title: agent, description: agent })
+  assert.deepEqual((await read()).touched, { description: true })
+  await store.updateCard(w.projectId, id, { description: 'Todo do dono', rewritten: true }, you)
   assert.deepEqual((await read()).authors, { title: agent, description: you })
 })
 
