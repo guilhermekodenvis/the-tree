@@ -377,6 +377,30 @@ cadastrados".
     cancelar na linha acima da caixa, usar "Parar todos" ou fechar o app. Envio que falha não gasta.
   - O gasto é contado sem espera, antes de entregar: envios no mesmo instante não passam das 4. Nenhuma ferramenta liga.
 
+## Integridade: o que dá poder é assinado (S21, v1.8)
+
+- **O que é assinado, item por item, no mesmo arquivo do dado** (`src/main/integrity/seal.ts`): marca de CEO,
+  bypass, instruções e skills fixas, skills de projeto, automações, sites, execuções em espera ou na fila, regras
+  de coluna, MCPs, conectores e o caminho do Claude Code. Só o que dá poder: o histórico e os cards não entram.
+- A assinatura (HMAC, com contador) usa `integrity.key`, protegida pelo cofre do Windows. O registro com o
+  contador de cada item fica em `integrity.json`, também assinado: arquivo antigo de volta, assinatura copiada de
+  outro item, registro ou chave apagados não passam, e nenhum deles vira uma nova "primeira vez".
+- **Errada, ausente ou velha: só aquele poder fica desligado.** Nada é apagado, a faixa do topo conta, e o dono
+  vê o antes e o agora (`integrity/review.ts`, `IntegrityWindow.tsx`), com caracteres escondidos à mostra.
+  Aceitar vale só para o texto que ele viu; se mudou depois, o sim é recusado. "Manter desligado" tira da faixa.
+- **Só o dono decide.** Nenhuma ferramenta de agente mexe nisso; para o agente a resposta é "desligado até o dono
+  conferir", e agente nenhum troca um item desligado por outro valor.
+- **Primeira abertura da 0.1.8 (DV2, achado M1)**: CEO, bypass e skill de fora da pasta do projeto esperam o sim,
+  projeto por projeto, sem "Confirmar todos". O resto entra como está. Até o sim: CEO age como comum, bypass pede
+  autorização, skill de fora não é usada (passo de automação falha dizendo por quê).
+- **Senha e chave presas ao servidor (ou programa) em que foram digitadas** (`secrets.ts`): mudou o destino, o
+  valor não é entregue e o app pede de novo, até se quem mudou foi o próprio dono na tela.
+- Ao criar um poder novo que fica em arquivo, assine-o e use o valor conferido (`isOff`), nunca o do disco.
+- **Limite honesto**: denuncia, não impede. Um agente com bypass decidido roda como o dono e alcança o mesmo
+  cofre. A conferência é na leitura do arquivo; com o app aberto, vale o que está na memória. Sem o cofre do
+  Windows não há assinatura. Fora da lista: ferramentas bloqueadas do projeto e `limit-resume.json`. Apagar
+  `integrity.json` e `integrity.key` juntos volta à primeira abertura: CEO, bypass e skill de fora pedem o sim.
+
 ## Equipe pronta (S28, v1.8)
 
 - No "+" da aba Agentes: "Criar equipe" e "Salvar esta equipe" (`agents/teams.ts`, `Teams.tsx`, `teams.json`). Só o

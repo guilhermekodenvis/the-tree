@@ -20,6 +20,9 @@ import { Readable, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip } from 'node:zlib'
 
+import { powerKey } from '../../shared/integrity'
+import { closeAll, isOff, openAll, type Power } from '../integrity/seal'
+
 const PLATFORM_PKG = `claude-agent-sdk-${process.platform}-${process.arch}`
 const EXE = process.platform === 'win32' ? 'claude.exe' : 'claude'
 const REGISTRY = `https://registry.npmjs.org/@anthropic-ai/${PLATFORM_PKG}/latest`
@@ -56,26 +59,62 @@ function bundled(): Installed {
   return { version, path: join(dir, EXE) }
 }
 
+const KEY = powerKey.one('engine', 'claude')
+const powersOf = (value: Installed): Power[] => [
+  { key: KEY, kind: 'engine', value: value.path, projectId: null, name: 'Claude' }
+]
+
 let updated: Installed | null = null
 let loaded = false
 
-/** O atualizado (se existir e for mais novo que o do app), lido uma vez do disco. */
-function current(): Installed | null {
+/** Lê uma vez do disco o que foi atualizado. */
+function readState(): Installed | null {
   if (!loaded) {
     loaded = true
     try {
-      const saved = JSON.parse(readFileSync(stateFile(), 'utf8')) as Installed
+      const read = JSON.parse(readFileSync(stateFile(), 'utf8')) as Installed
+      const [saved] = openAll([read], powersOf)
       if (saved.path && existsSync(saved.path)) updated = saved
     } catch {
       // Ainda não houve atualização.
     }
   }
+  return updated
+}
+
+/** O atualizado, se existir e for mais novo que o do app. */
+function current(): Installed | null {
+  readState()
   return updated && newer(updated.version, bundled().version) ? updated : null
 }
 
 /** Caminho do Claude Code a usar: o atualizado, ou o que veio com o app. */
 export function claudeExecutable(): string {
+  readState()
+  if (isOff(KEY)) {
+    throw new Error(
+      'O programa do Claude neste computador mudou de lugar. Os agentes do Claude ficam parados até o dono conferir, na faixa do topo.'
+    )
+  }
   return current()?.path ?? bundled().path
+}
+
+export function powerOf(): Power | undefined {
+  const found = readState()
+  return found ? powersOf(found)[0] : undefined
+}
+
+export async function reseal(): Promise<void> {
+  const found = readState()
+  if (found) await writeState(found)
+}
+
+async function writeState(value: Installed): Promise<void> {
+  const { items, done } = closeAll([value], powersOf)
+  await mkdir(dirname(stateFile()), { recursive: true })
+  await writeFile(`${stateFile()}.tmp`, JSON.stringify(items[0], null, 2), 'utf8')
+  await rename(`${stateFile()}.tmp`, stateFile())
+  done()
 }
 
 /** Versão em uso (para a tela e os registros). */
@@ -256,9 +295,7 @@ async function check(test: (exe: string) => Promise<void>): Promise<boolean> {
   }
 
   updated = { version: latest.version, path: join(dir, EXE) }
-  await mkdir(dirname(stateFile()), { recursive: true })
-  await writeFile(`${stateFile()}.tmp`, JSON.stringify(updated, null, 2), 'utf8')
-  await rename(`${stateFile()}.tmp`, stateFile())
+  await writeState(updated)
   console.log(`Claude Code atualizado para ${latest.version}.`)
   return true
 }

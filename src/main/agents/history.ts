@@ -7,6 +7,9 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { agentName } from '../../shared/agents'
 import { settleSaved } from '../../shared/chat'
+import { powerKey } from '../../shared/integrity'
+import { QUICK_PROJECT_ID } from '../../shared/types'
+import { closeAll, decided, forget, isOff, openAll, type Power } from '../integrity/seal'
 import * as drafts from './drafts'
 import type { AgentChangeLog } from './news'
 import type {
@@ -18,6 +21,59 @@ import type {
 } from '../../shared/types'
 
 const SAVE_DELAY_MS = 500
+
+/** O que dá poder numa conversa (S21). */
+const powersOf =
+  (projectId: string) =>
+  (c: ConversationRecord): Power[] => {
+    const power = (kind: 'ceo' | 'bypass' | 'instructions' | 'skills', value: unknown): Power => ({
+      key: powerKey[kind](projectId, c.id),
+      kind,
+      value,
+      projectId,
+      name: c.name,
+      ask: kind === 'ceo' || kind === 'bypass'
+    })
+    return [
+      ...(projectId === QUICK_PROJECT_ID ? [] : [power('ceo', c.ceo === true || null)]),
+      power('bypass', c.bypass === true || null),
+      power('instructions', c.preset?.instructions || null),
+      power('skills', c.preset?.skills?.length ? c.preset.skills : null)
+    ]
+  }
+
+/** A conversa como ela vale agora: sem o que está desligado até o dono conferir. */
+export function effective(projectId: string, c: ConversationRecord): ConversationRecord {
+  const off = (kind: 'ceo' | 'bypass' | 'instructions' | 'skills'): boolean =>
+    isOff(powerKey[kind](projectId, c.id))
+  if (!off('ceo') && !off('bypass') && !off('instructions') && !off('skills')) return c
+  return {
+    ...c,
+    ceo: c.ceo === true && !off('ceo'),
+    bypass: c.bypass === true && !off('bypass'),
+    ...(c.preset && {
+      preset: {
+        ...c.preset,
+        instructions: off('instructions') ? '' : c.preset.instructions,
+        skills: off('skills') ? [] : c.preset.skills
+      }
+    })
+  }
+}
+
+/** Um poder da conversa, como está gravado. */
+export async function powerOf(
+  projectId: string,
+  conversationId: string,
+  key: string
+): Promise<Power | undefined> {
+  await load(projectId)
+  const found = cached(projectId, conversationId)
+  return found && powersOf(projectId)(found).find((p) => p.key === key)
+}
+
+/** Grava já, e avisa se não der. */
+export const saveNow = (projectId: string): Promise<void> => write(projectId)
 
 interface ProjectChats {
   conversations: ConversationRecord[]
@@ -100,6 +156,7 @@ async function read(projectId: string, wanted: () => boolean): Promise<void> {
     const parsed = JSON.parse(await readFile(fileOf(projectId), 'utf8'))
     migrated = !Array.isArray((parsed as Partial<ProjectChats>).conversations)
     data = migrate(parsed)
+    data.conversations = openAll(data.conversations, powersOf(projectId))
     // Pedidos de autorização que ficaram sem resposta já não valem: o processo acabou.
     // Uma pergunta preenchida pela metade mostra o que você tinha posto nela (se o arquivo
     // dos rascunhos falhar, a conversa abre do mesmo jeito).
@@ -145,8 +202,10 @@ async function writeNow(projectId: string): Promise<void> {
   const file = fileOf(projectId)
   await mkdir(join(file, '..'), { recursive: true })
   const temp = `${file}.tmp`
-  await writeFile(temp, JSON.stringify(data), 'utf8')
+  const { items, done } = closeAll(data.conversations, powersOf(projectId))
+  await writeFile(temp, JSON.stringify({ ...data, conversations: items }), 'utf8')
   await rename(temp, file)
+  done()
 }
 
 function scheduleSave(projectId: string): void {
@@ -267,6 +326,7 @@ export async function setBypass(
   on: boolean
 ): Promise<void> {
   await get(projectId, conversationId)
+  decided(powerKey.bypass(projectId, conversationId))
   update(projectId, conversationId, (c) => ({ ...c, bypass: on }))
 }
 
@@ -279,6 +339,10 @@ export async function setCeo(
   await get(projectId, conversationId)
   const data = cache.get(projectId)
   if (!data) return
+  // Escolher um tira a marca dos outros. Tirar a de um não decide nada sobre os outros.
+  for (const c of data.conversations) {
+    if (on || c.id === conversationId) decided(powerKey.ceo(projectId, c.id))
+  }
   setConversations(
     projectId,
     data.conversations.map((c) => {
@@ -342,6 +406,7 @@ export async function remove(projectId: string, conversationId: string): Promise
     projectId,
     conversations.filter((c) => c.id !== conversationId)
   )
+  forget(conversationId)
 }
 
 export async function reorder(projectId: string, ids: string[]): Promise<void> {
@@ -362,6 +427,7 @@ export async function removeProject(projectId: string): Promise<void> {
   cache.delete(projectId)
   loading.delete(projectId)
   await rm(fileOf(projectId), { force: true })
+  if (projectId !== QUICK_PROJECT_ID) forget(projectId)
 }
 
 /** Grava já tudo o que estiver pendente (usado ao fechar o app). */

@@ -6,6 +6,7 @@
 // "Adicionar MCP" abre direto o formulário, já que só há um tipo para adicionar.
 import { useCallback, useEffect, useState } from 'react'
 import type { McpServerInfo } from '../../../shared/mcp'
+import { powerKey } from '../../../shared/integrity'
 import { messageOf } from '../lib/errors'
 import { ConnectionsPage, type AddedItem, type NewItem } from './connections/ConnectionsPage'
 import { McpAddView, McpEditView, McpTestView } from './connections/McpForm'
@@ -26,6 +27,7 @@ export function McpScreen() {
 
   const added: AddedItem[] = (mcps ?? []).map((m) => ({
     key: m.id,
+    powerKey: powerKey.one('mcp', m.id),
     logo: 'mcp',
     name: m.title,
     detail: [
@@ -36,6 +38,9 @@ export function McpScreen() {
           ? '1 ferramenta'
           : `${m.toolCount} ferramentas`
     ].join(' · '),
+    retype: m.addressChanged
+      ? `O programa ou o endereço de "${m.title}" mudou. A chave não foi enviada.`
+      : undefined,
     view: `edit:${m.id}`,
     removeWarning:
       'O MCP sai do The Tree e os agentes deixam de vê-lo nas próximas conversas. Nada é desinstalado do computador.',

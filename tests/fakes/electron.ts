@@ -15,7 +15,13 @@ export const nativeTheme = { shouldUseDarkColors: false }
 export const net = { fetch: nothing }
 export const protocol = { handle: nothing, registerSchemesAsPrivileged: nothing }
 export const session = { fromPartition: nothing }
-export const safeStorage = { isEncryptionAvailable: () => false }
+/** Cofre de mentira: só troca a ordem. Desligado, salvo no teste que precisa dele. */
+export const safeStorage = {
+  on: false,
+  isEncryptionAvailable: (): boolean => safeStorage.on,
+  encryptString: (text: string): Buffer => Buffer.from(text, 'utf8').reverse(),
+  decryptString: (data: Buffer): string => Buffer.from(data).reverse().toString('utf8')
+}
 // Sem página de verdade: o isolamento do código (S20) não abre nos testes sem Electron.
 export class WebContentsView {}
 export class BrowserWindow {

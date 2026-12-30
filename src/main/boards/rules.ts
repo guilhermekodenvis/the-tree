@@ -94,7 +94,8 @@ export class BoardRules {
   ): Promise<void> {
     const board = await store.get(projectId)
     const column = board.columns.find((c) => c.id === columnId)
-    if (column?.rules?.agent) {
+    const columnRules = store.rulesOf(projectId, column)
+    if (columnRules?.agent) {
       // Movido por agente: a ferramenta dele pede o dono e entrega (tools/board.ts). O movimento do
       // dono não espera o agente iniciar.
       if (by.kind === 'user') {
@@ -106,7 +107,7 @@ export class BoardRules {
       }
       return
     }
-    const automationId = column?.rules?.onEnter
+    const automationId = columnRules?.onEnter
     if (!column || !automationId) return
 
     if (!(await this.engine.exists(automationId, projectId))) {
@@ -207,7 +208,7 @@ export class BoardRules {
       }
 
       const origin = b.columns.find((col) => col.id === c.run?.columnId)
-      const rules = origin?.rules
+      const rules = store.rulesOf(run.projectId, origin)
       const target = run.status === 'succeeded' ? rules?.onSuccess : rules?.onFailure
       if (!target) return
       const originName = origin?.name ?? 'a coluna da regra'

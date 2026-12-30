@@ -4,9 +4,11 @@
 import { useEffect, useState } from 'react'
 import type { AutomationSummary } from '../../../../shared/automation'
 import type { Board, BoardColumn, ColumnRules } from '../../../../shared/board'
+import { powerKey } from '../../../../shared/integrity'
 import type { Conversation } from '../../../../shared/types'
 import type { BoardState } from '../../hooks/useBoard'
 import { messageOf } from '../../lib/errors'
+import { OffNote } from '../OffNote'
 import { IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 
@@ -81,6 +83,7 @@ export function RulesPanel({
         <IconButton icon="dismiss" label="Fechar" onClick={onClose} />
       </header>
       <div className="step-panel__body">
+        <OffNote keys={[powerKey.rule(projectId, column.id)]} />
         {error && (
           <p className="notice" role="alert">
             {error}

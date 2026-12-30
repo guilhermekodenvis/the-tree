@@ -79,7 +79,7 @@ export class CardHandoff {
     const board = await store.get(projectId)
     const card = board.cards.find((c) => c.id === cardId)
     const column = board.columns.find((c) => c.id === columnId)
-    const agentId = column?.rules?.agent
+    const agentId = store.rulesOf(projectId, column)?.agent
     return card && column && agentId && card.columnId === columnId ? { card, column, agentId } : null
   }
 

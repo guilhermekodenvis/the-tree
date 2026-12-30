@@ -24,7 +24,9 @@ import {
   type CardEvent,
   type ColumnRules
 } from '../../shared/board'
+import { powerKey } from '../../shared/integrity'
 import { QUICK_PROJECT_ID } from '../../shared/types'
+import { closeAll, decided, forget, isOff, openAll, type Power } from '../integrity/seal'
 
 const MAX_TITLE = 200
 const MAX_DESCRIPTION = 20_000
@@ -58,6 +60,32 @@ function defaultBoard(projectId: string): Board {
   }
 }
 
+const powersOf =
+  (projectId: string) =>
+  (column: BoardColumn): Power[] => [
+    {
+      key: powerKey.rule(projectId, column.id),
+      kind: 'rule',
+      value: column.rules ?? null,
+      projectId,
+      name: column.name
+    }
+  ]
+
+/** As regras da coluna que valem agora (S21): mudadas por fora, esperam o dono conferir. */
+export const rulesOf = (projectId: string, column: BoardColumn | undefined): ColumnRules | undefined =>
+  column && !isOff(powerKey.rule(projectId, column.id)) ? column.rules : undefined
+
+export async function powerOf(projectId: string, columnId: string): Promise<Power | undefined> {
+  const column = (await get(projectId)).columns.find((c) => c.id === columnId)
+  return column && powersOf(projectId)(column)[0]
+}
+
+/** Grava como está, com as assinaturas de agora. */
+export async function reseal(projectId: string): Promise<void> {
+  await update(projectId, { kind: 'automation', name: 'The Tree' }, () => undefined)
+}
+
 /** Confere o que veio do disco: descarta o que não tem forma de coluna ou card. */
 function clean(projectId: string, raw: unknown): Board {
   const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<Board>
@@ -65,7 +93,8 @@ function clean(projectId: string, raw: unknown): Board {
     (c): c is BoardColumn => typeof c?.id === 'string' && typeof c?.name === 'string'
   )
   if (columns.length === 0) return defaultBoard(projectId)
-  for (const column of columns) column.rules = cleanRules(column.rules) ?? undefined
+  const opened = openAll(columns, powersOf(projectId))
+  for (const column of opened) column.rules = cleanRules(column.rules) ?? undefined
   const ids = new Set(columns.map((c) => c.id))
   const cards = (Array.isArray(data.cards) ? data.cards : [])
     .filter((c): c is BoardCard => typeof c?.id === 'string' && typeof c?.title === 'string')
@@ -76,7 +105,7 @@ function clean(projectId: string, raw: unknown): Board {
       description: typeof c.description === 'string' ? c.description : '',
       history: Array.isArray(c.history) ? c.history : []
     }))
-  return { projectId, columns, cards }
+  return { projectId, columns: opened, cards }
 }
 
 const idOrNull = (value: unknown): string | null =>
@@ -119,8 +148,10 @@ async function save(board: Board): Promise<void> {
   await mkdir(join(file, '..'), { recursive: true })
   // Escreve num temporário e renomeia, para nunca deixar o arquivo pela metade.
   const temp = `${file}.tmp`
-  await writeFile(temp, JSON.stringify(board, null, 1), 'utf8')
+  const { items: columns, done } = closeAll(board.columns, powersOf(board.projectId))
+  await writeFile(temp, JSON.stringify({ ...board, columns }, null, 1), 'utf8')
   await rename(temp, file)
+  done()
   cache.set(board.projectId, board)
 }
 
@@ -158,6 +189,7 @@ export async function remove(projectId: string): Promise<void> {
   await queue
   cache.delete(projectId)
   await rm(fileOf(projectId), { force: true })
+  forget(projectId)
 }
 
 // ---- Ajudantes usados pelas operações ---------------------------------------------
@@ -434,6 +466,7 @@ export async function setColumnRules(
   rules: unknown
 ): Promise<Board> {
   const clean = cleanRules(rules)
+  decided(powerKey.rule(projectId, String(columnId)))
   return (
     await update(projectId, { kind: 'user' }, (board) => {
       const column = columnOf(board, columnId)

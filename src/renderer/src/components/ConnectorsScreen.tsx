@@ -12,6 +12,7 @@
 // (Os MCPs têm a tela própria "MCP", em McpScreen.tsx.)
 import { useCallback, useEffect, useState } from 'react'
 import { GMAIL_PRESET, type Connector, type ConnectorInput } from '../../../shared/automation'
+import { powerKey } from '../../../shared/integrity'
 import type { ToolConnectorId, ToolConnectorStatus, WebBrowserInfo } from '../../../shared/types'
 import { messageOf } from '../lib/errors'
 import { ConnectionsPage, type AddedItem, type NewItem } from './connections/ConnectionsPage'
@@ -59,9 +60,13 @@ export function ConnectorsScreen() {
   const added: AddedItem[] = [
     ...(smtp ?? []).map((c): AddedItem => ({
       key: c.id,
+      powerKey: powerKey.one('connector', c.id),
       logo: c.host === GMAIL_PRESET.host ? 'gmail' : 'smtp',
       name: c.name,
       detail: c.hasPassword ? c.user : `${c.user} · sem senha salva`,
+      retype: c.addressChanged
+        ? `O endereço de ${c.name} mudou. A senha não foi enviada ao endereço novo.`
+        : undefined,
       view: `smtp:${c.id}`,
       removeWarning: 'Os passos de e-mail que usam este conector vão falhar.',
       remove: () => window.api.connectors.remove(c.id),
@@ -81,6 +86,8 @@ export function ConnectorsScreen() {
       .filter((t) => t.connected)
       .map((t): AddedItem => ({
         key: t.id,
+        // Google Maps e Navegador são assinados juntos: moram no mesmo arquivo.
+        powerKey: powerKey.one('connector', 'tools'),
         logo: t.id,
         name: TOOLS[t.id].name,
         detail: t.detail ?? 'Conectado',

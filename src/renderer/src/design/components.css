@@ -5008,3 +5008,100 @@ button.group__title:hover {
 .resume-line__text {
   flex: 1;
 }
+
+/* ---- Conferir o que dá poder (integridade) -------------------------------------- */
+.review,
+.review__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.review__item {
+  padding: var(--space-4);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-card);
+}
+
+.review__done {
+  flex-direction: row;
+  align-items: center;
+}
+
+.review__title,
+.review__label {
+  font-weight: var(--weight-semibold);
+}
+
+.review__names {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.review__skills {
+  display: flex;
+  flex-direction: column;
+}
+
+.review__name {
+  overflow-wrap: anywhere;
+}
+
+.review__skills > div > .text-caption {
+  padding-left: var(--space-8);
+}
+
+.review__change {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.review__change > div {
+  min-width: 0;
+}
+
+.review__text {
+  max-height: 240px;
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.review__new {
+  color: var(--color-success);
+  font-weight: var(--weight-semibold);
+}
+
+.review__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.off-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-control);
+  background: var(--color-accent-subtle);
+}
+
+.off-note > .icon {
+  flex-shrink: 0;
+  color: var(--color-warning);
+}
+
+.off-note__text {
+  flex: 1;
+}

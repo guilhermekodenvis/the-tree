@@ -18,6 +18,7 @@ import type { ConversationActivity, PendingApproval } from './activity'
 import type { SearchPage } from './search'
 import type { SummaryEdit } from './summary'
 import type { DiffLine } from './lines'
+import type { AcceptResult, OffPower } from './integrity'
 import type { ConversationTiming } from './timing'
 
 // Este arquivo é o "contrato" do app: mudar aqui muda os dois lados.
@@ -236,6 +237,8 @@ export interface Skill {
   missing: boolean
   /** Um agente escreveu o arquivo (ferramenta skill_create). */
   byAgent?: boolean
+  /** Desligada até o dono conferir (S21). */
+  held?: boolean
 }
 
 /** O que se edita de uma skill no estúdio. O arquivo e a pasta quem escolhe é o app. */
@@ -896,6 +899,18 @@ export interface TreeApi {
     removeSite(conversationId: string, host: string): Promise<WebSite[]>
     /** Os sites liberados em alguma conversa mudaram. */
     onSites(listener: () => void): () => void
+  }
+  integrity: {
+    // Conferência do que dá poder (S21). Só a tela decide; nenhuma ferramenta chega aqui.
+    /** Tudo o que está desligado até o dono conferir. */
+    list(): Promise<OffPower[]>
+    /** Aceita o item como o dono está vendo (`print`); se mudou de novo, nada é aceito. */
+    accept(key: string, print: string): Promise<AcceptResult>
+    /** Deixa desligado e tira da faixa. */
+    keepOff(key: string, print: string): Promise<void>
+    /** Texto de uma skill desligada, inteiro, com caracteres escondidos à mostra. */
+    skillText(key: string): Promise<string>
+    onChanged(listener: () => void): () => void
   }
   boards: {
     // Quadro de atividades do projeto (aba Atividades). Toda ação devolve o quadro

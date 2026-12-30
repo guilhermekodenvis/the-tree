@@ -74,6 +74,7 @@ src/main/        processo principal (Node)
                    Automações, Skills e Configurações do projeto), talk.ts (um agente lê e escreve a
                    outro), agent-tools.ts (o que cada agente recebe ao
                    iniciar: servidor do app + MCPs liberados)
+  integrity/       assinatura do que dá poder: seal.ts (assina e confere), review.ts (o que o dono decide)
   mcp/             MCPs cadastrados: store.ts (mcp-servers.json + segredos), test.ts
                    ("Testar" com @modelcontextprotocol/sdk), command.ts (achar o comando)
   usage/           medidor de uso das contas: service.ts (quando ler), claude.ts e codex.ts
@@ -124,6 +125,8 @@ app instalado e o `npm run dev` compartilharem os mesmos dados):
 | `projects.json` | `{ projects, groups }` (formato antigo era só a lista; há migração) |
 | `chats/<projectId>.json` | conversas do projeto, ordem, histórico, resumeId, bypass, modelo/esforço, marca de CEO, mensagens em espera |
 | `drafts/<projectId>.json` | o que ainda não foi enviado em cada conversa: texto, skills e anexos da caixa |
+| `limit-resume.json` | conversas que vão continuar quando o limite renovar (S22) |
+| `integrity.json`, `integrity.key` | registro e chave das assinaturas do que dá poder (S21) |
 | `unseen.json` | conversas com resposta ou erro que o dono ainda não viu |
 | `response-times.json` | tempo das 1.000 respostas mais novas: só números e categorias, nunca texto |
 | `skills.json` | skills (só o caminho) e importações de globais por projeto |

@@ -22,7 +22,9 @@ import {
   type McpServerInfo,
   type McpTransport
 } from '../../shared/mcp'
-import { getSecret, hasSecret, removeSecret, removeSecretsWithPrefix, setSecret } from '../secrets'
+import { powerKey } from '../../shared/integrity'
+import { closeAll, decided, forget, isOff, openAll, type Power } from '../integrity/seal'
+import { bindSecret, getSecret, hasSecret, removeSecret, removeSecretsWithPrefix, setSecret } from '../secrets'
 
 interface StoredEntry {
   name: string
@@ -65,6 +67,33 @@ const secretName = (id: string, field: Field, name: string): `mcp:${string}` =>
 
 let cache: StoredServer[] | null = null
 
+const powersOf = (s: StoredServer): Power[] => {
+  // Quantas ferramentas o último teste achou não dá poder.
+  const { toolCount: _count, ...value } = s
+  return [{ key: powerKey.one('mcp', s.id), kind: 'mcp', value, projectId: null, name: s.title }]
+}
+
+export async function powerOf(id: string): Promise<Power | undefined> {
+  const found = (await load()).find((s) => s.id === id)
+  return found && powersOf(found)[0]
+}
+
+export const reseal = (): Promise<void> => serial(async () => save(await load()))
+
+/** Primeira abertura da 0.1.8: cada chave passa a valer só para o programa ou endereço de agora. */
+export async function bindSecrets(): Promise<void> {
+  for (const s of await load()) {
+    for (const e of s.env) if (e.secret) await bindSecret(secretName(s.id, 'env', e.name), targetOf(s))
+    for (const e of s.headers) {
+      if (e.secret) await bindSecret(secretName(s.id, 'header', e.name), targetOf(s))
+    }
+  }
+}
+
+/** Programa ou endereço que recebe as chaves: elas só valem para ele. */
+const targetOf = (s: Pick<StoredServer, 'kind' | 'command' | 'args' | 'url'>): string =>
+  s.kind === 'local' ? JSON.stringify([s.command, s.args]) : s.url
+
 function storeFile(): string {
   return join(app.getPath('userData'), 'mcp-servers.json')
 }
@@ -73,7 +102,7 @@ async function load(): Promise<StoredServer[]> {
   if (cache) return cache
   try {
     const parsed = JSON.parse(await readFile(storeFile(), 'utf8')) as unknown
-    cache = Array.isArray(parsed) ? (parsed as StoredServer[]) : []
+    cache = openAll(Array.isArray(parsed) ? (parsed as StoredServer[]) : [], powersOf)
   } catch (err) {
     // Arquivo ainda não existe: nenhum MCP. Qualquer outro erro sobe, para não gravar
     // por cima de uma lista que não conseguimos ler.
@@ -87,9 +116,11 @@ async function save(list: StoredServer[]): Promise<void> {
   const file = storeFile()
   await mkdir(join(file, '..'), { recursive: true })
   const temp = `${file}.tmp`
-  await writeFile(temp, JSON.stringify(list, null, 2), 'utf8')
+  const { items, done } = closeAll(list, powersOf)
+  await writeFile(temp, JSON.stringify(items, null, 2), 'utf8')
   await rename(temp, file)
   cache = list
+  done()
 }
 
 // Uma alteração por vez: duas ao mesmo tempo leriam a mesma lista e a segunda
@@ -102,7 +133,7 @@ function serial<T>(work: () => Promise<T>): Promise<T> {
   return run
 }
 
-function toInfo(server: StoredServer, saved: Set<string>): McpServerInfo {
+async function toInfo(server: StoredServer, saved: Set<string>): Promise<McpServerInfo> {
   const entry =
     (field: Field) =>
     (e: StoredEntry): McpEntryInfo => ({
@@ -111,6 +142,16 @@ function toInfo(server: StoredServer, saved: Set<string>): McpServerInfo {
       value: e.secret ? '' : (e.value ?? ''),
       saved: e.secret && saved.has(secretName(server.id, field, e.name))
     })
+  let addressChanged = false
+  for (const [field, entries] of [
+    ['env', server.env],
+    ['header', server.headers]
+  ] as const) {
+    for (const e of entries) {
+      const key = secretName(server.id, field, e.name)
+      if (e.secret && !saved.has(key) && (await hasSecret(key))) addressChanged = true
+    }
+  }
   return {
     id: server.id,
     title: server.title,
@@ -123,7 +164,8 @@ function toInfo(server: StoredServer, saved: Set<string>): McpServerInfo {
     transport: server.transport,
     headers: server.headers.map(entry('header')),
     approval: server.approval,
-    toolCount: server.toolCount
+    toolCount: server.toolCount,
+    addressChanged
   }
 }
 
@@ -138,7 +180,7 @@ async function savedSecrets(list: StoredServer[]): Promise<Set<string>> {
       for (const e of entries) {
         if (!e.secret) continue
         const key = secretName(server.id, field, e.name)
-        if (await hasSecret(key)) names.add(key)
+        if (await hasSecret(key, targetOf(server))) names.add(key)
       }
     }
   }
@@ -148,7 +190,7 @@ async function savedSecrets(list: StoredServer[]): Promise<Set<string>> {
 export async function list(): Promise<McpServerInfo[]> {
   const servers = await load()
   const saved = await savedSecrets(servers)
-  return servers.map((s) => toInfo(s, saved))
+  return Promise.all(servers.map((s) => toInfo(s, saved)))
 }
 
 export async function get(id: string): Promise<McpServerInfo | undefined> {
@@ -286,7 +328,9 @@ export function upsert(input: unknown): Promise<McpServerInfo> {
           continue
         }
         if (e.value) plan.set.push([key, e.value])
-        else if (!current || !(await hasSecret(key))) {
+        else if (current && targetOf(current) !== targetOf(draft)) {
+          throw new Error(`Você mudou o endereço. Digite de novo o valor de "${e.name}".`)
+        } else if (!current || !(await hasSecret(key, targetOf(current)))) {
           throw new Error(`Preencha o valor de "${e.name}" (ou desmarque "secreto" se ele for vazio).`)
         }
         out.push({ name: e.name, secret: true })
@@ -323,8 +367,9 @@ export function upsert(input: unknown): Promise<McpServerInfo> {
       createdAt: current?.createdAt ?? Date.now()
     }
 
-    for (const [key, value] of plan.set) await setSecret(key, value)
+    for (const [key, value] of plan.set) await setSecret(key, value, targetOf(next))
     for (const key of plan.remove) await removeSecret(key)
+    decided(powerKey.one('mcp', serverId))
     await save(current ? servers.map((s) => (s.id === serverId ? next : s)) : [...servers, next])
     return toInfo(next, await savedSecrets([next]))
   })
@@ -336,6 +381,7 @@ export function remove(id: string): Promise<void> {
     const servers = await load()
     await save(servers.filter((s) => s.id !== id))
     await removeSecretsWithPrefix(`mcp:${id}:`)
+    forget(id)
   })
 }
 
@@ -354,7 +400,7 @@ async function resolve(server: StoredServer): Promise<ResolvedMcp> {
   const values = async (field: Field, entries: StoredEntry[]): Promise<Record<string, string>> => {
     const out: Record<string, string> = {}
     for (const e of entries) {
-      const value = e.secret ? await getSecret(secretName(server.id, field, e.name)) : e.value
+      const value = e.secret ? await getSecret(secretName(server.id, field, e.name), targetOf(server)) : e.value
       if (value !== null && value !== undefined) out[e.name] = value
     }
     return out
@@ -381,6 +427,9 @@ async function resolve(server: StoredServer): Promise<ResolvedMcp> {
 export async function resolved(id: string): Promise<ResolvedMcp> {
   const server = (await load()).find((s) => s.id === id)
   if (!server) throw new Error('Este MCP não existe mais.')
+  if (isOff(powerKey.one('mcp', id))) {
+    throw new Error(`${server.title} está desligado até você conferir.`)
+  }
   return resolve(server)
 }
 
@@ -390,7 +439,10 @@ export async function resolved(id: string): Promise<ResolvedMcp> {
  */
 export async function resolvedWhere(allowed: (id: string) => Promise<boolean>): Promise<ResolvedMcp[]> {
   const out: ResolvedMcp[] = []
-  for (const server of await load()) if (await allowed(server.id)) out.push(await resolve(server))
+  for (const server of await load()) {
+    if (isOff(powerKey.one('mcp', server.id)) || !(await allowed(server.id))) continue
+    out.push(await resolve(server))
+  }
   return out
 }
 

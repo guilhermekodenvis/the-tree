@@ -53,6 +53,8 @@ export interface McpServerInfo {
   approval: McpApproval
   /** Ferramentas encontradas no último teste; null = ainda não testado. */
   toolCount: number | null
+  /** Há chave guardada de outro programa ou endereço: ela não vai para o novo (S21). */
+  addressChanged: boolean
 }
 
 /** Uma variável ou cabeçalho no formulário. */

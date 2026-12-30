@@ -7,11 +7,32 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import nodemailer from 'nodemailer'
 import type { Connector, ConnectorInput } from '../../shared/automation'
-import { getSecret, hasSecret, removeSecret, setSecret } from '../secrets'
+import { powerKey } from '../../shared/integrity'
+import { closeAll, decided, forget, isOff, openAll, type Power } from '../integrity/seal'
+import { bindSecret, getSecret, hasSecret, removeSecret, setSecret } from '../secrets'
 
-type Stored = Omit<Connector, 'hasPassword'>
+type Stored = Omit<Connector, 'hasPassword' | 'addressChanged'>
 
 let cache: Stored[] | null = null
+
+const powersOf = (c: Stored): Power[] => [
+  { key: powerKey.one('connector', c.id), kind: 'connector', value: c, projectId: null, name: c.name }
+]
+
+export async function powerOf(id: string): Promise<Power | undefined> {
+  const found = (await load()).find((c) => c.id === id)
+  return found && powersOf(found)[0]
+}
+
+export const reseal = async (): Promise<void> => save(await load())
+
+/** Primeira abertura da 0.1.8: cada senha passa a valer só para o servidor de agora. */
+export async function bindSecrets(): Promise<void> {
+  for (const c of await load()) await bindSecret(secretOf(c.id), serverOf(c))
+}
+
+/** Servidor que recebe a senha: ela só vale para ele. */
+const serverOf = (c: Pick<Stored, 'host' | 'port'>): string => `${c.host.toLowerCase()}:${c.port}`
 
 function storeFile(): string {
   return join(app.getPath('userData'), 'connectors.json')
@@ -23,7 +44,7 @@ async function load(): Promise<Stored[]> {
   if (cache) return cache
   try {
     const parsed = JSON.parse(await readFile(storeFile(), 'utf8')) as unknown
-    cache = Array.isArray(parsed) ? (parsed as Stored[]) : []
+    cache = openAll(Array.isArray(parsed) ? (parsed as Stored[]) : [], powersOf)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     cache = []
@@ -35,13 +56,16 @@ async function save(list: Stored[]): Promise<void> {
   const file = storeFile()
   await mkdir(dirname(file), { recursive: true })
   const temp = `${file}.tmp`
-  await writeFile(temp, JSON.stringify(list, null, 2), 'utf8')
+  const { items, done } = closeAll(list, powersOf)
+  await writeFile(temp, JSON.stringify(items, null, 2), 'utf8')
   await rename(temp, file)
   cache = list
+  done()
 }
 
 async function withPassword(c: Stored): Promise<Connector> {
-  return { ...c, hasPassword: await hasSecret(secretOf(c.id)) }
+  const hasPassword = await hasSecret(secretOf(c.id), serverOf(c))
+  return { ...c, hasPassword, addressChanged: !hasPassword && (await hasSecret(secretOf(c.id))) }
 }
 
 export async function list(): Promise<Connector[]> {
@@ -77,20 +101,25 @@ export async function upsert(input: ConnectorInput): Promise<Connector> {
   if (input.id) {
     const current = all.find((c) => c.id === input.id)
     if (!current) throw new Error('Este conector não existe mais.')
+    if (!password && serverOf(current) !== serverOf(data)) {
+      throw new Error('Você mudou o endereço. Digite a senha de novo.')
+    }
     stored = { ...current, ...data }
+    decided(powerKey.one('connector', stored.id))
     await save(all.map((c) => (c.id === stored.id ? stored : c)))
   } else {
     if (!password) throw new Error('Cole a senha (no Gmail, a senha de app).')
     stored = { id: randomUUID(), kind: 'smtp', ...data }
     await save([...all, stored])
   }
-  if (password) await setSecret(secretOf(stored.id), password)
+  if (password) await setSecret(secretOf(stored.id), password, serverOf(stored))
   return withPassword(stored)
 }
 
 export async function remove(id: string): Promise<void> {
   await save((await load()).filter((c) => c.id !== id))
   await removeSecret(secretOf(id))
+  forget(id)
 }
 
 export async function get(id: string): Promise<Connector | null> {
@@ -110,7 +139,15 @@ export interface Mail {
 export async function send(id: string, mail: Mail): Promise<void> {
   const connector = (await load()).find((c) => c.id === id)
   if (!connector) throw new Error('O conector de e-mail deste passo não existe mais.')
-  const password = await getSecret(secretOf(id))
+  if (isOff(powerKey.one('connector', id))) {
+    throw new Error(`${connector.name} está desligado até o dono conferir.`)
+  }
+  const password = await getSecret(secretOf(id), serverOf(connector))
+  if (!password && (await hasSecret(secretOf(id)))) {
+    throw new Error(
+      `O endereço de ${connector.name} mudou. A senha não foi enviada ao endereço novo. Digite-a de novo em Conectores.`
+    )
+  }
   if (!password) throw new Error(`O conector "${connector.name}" está sem senha.`)
   const transport = nodemailer.createTransport({
     host: connector.host,

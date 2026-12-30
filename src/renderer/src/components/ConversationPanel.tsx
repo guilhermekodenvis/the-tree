@@ -7,8 +7,10 @@
 //   instruções fixas, resumo automático) e, nos projetos, a marca de CEO.
 import { useEffect, useRef, useState } from 'react'
 import { SITE_LEVELS, type WebSite } from '../../../shared/automation'
+import { powerKey } from '../../../shared/integrity'
 import type { Conversation, ConversationPreset, Skill } from '../../../shared/types'
 import { NewsLine } from './NewsList'
+import { OffNote } from './OffNote'
 import { SummaryTab } from './summary/SummaryTab'
 import { Button, IconButton } from './ui/Button'
 import { ResizeHandle, useSize } from './ui/ResizeHandle'
@@ -250,6 +252,7 @@ function SitesSection({ conversationId }: { conversationId: string }) {
 }
 
 function SettingsTab({
+  projectId,
   conversationId,
   preset,
   onPresetChange,
@@ -276,9 +279,11 @@ function SettingsTab({
 
   return (
     <div className="conv-settings">
+      <OffNote keys={[powerKey.ceo(projectId, conversationId)]} />
       {ceo && <CeoSection ceo={ceo} title={title} />}
       <section className="conv-settings__section">
         <h3 className="settings-section__title">Skills fixas</h3>
+        <OffNote keys={[powerKey.skills(projectId, conversationId)]} />
         <p className="text-caption">
           Valem em toda a conversa, sem precisar escolher com &quot;/&quot;. Vão no começo e de novo
           sempre que mudarem.
@@ -332,6 +337,7 @@ function SettingsTab({
 
       <section className="conv-settings__section">
         <h3 className="settings-section__title">Instruções fixas</h3>
+        <OffNote keys={[powerKey.instructions(projectId, conversationId)]} />
         <p className="text-caption">
           Texto que vale em toda a conversa (ex.: &quot;responda em tópicos curtos&quot;). Vai no
           começo e de novo sempre que mudar.

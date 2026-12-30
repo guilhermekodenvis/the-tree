@@ -46,6 +46,7 @@ export type IconName =
   | 'server'
   | 'login'
   | 'search'
+  | 'shield'
 
 const paths: Record<IconName, ReactNode> = {
   folder: (
@@ -55,6 +56,9 @@ const paths: Record<IconName, ReactNode> = {
     <path d="M9.25 1.75h-4.5c-.83 0-1.5.67-1.5 1.5v9.5c0 .83.67 1.5 1.5 1.5h6.5c.83 0 1.5-.67 1.5-1.5v-7.5l-3.5-3.5Zm0 0v2.5c0 .55.45 1 1 1h2.5" />
   ),
   search: <path d="M7 2.25a4.75 4.75 0 1 1 0 9.5 4.75 4.75 0 0 1 0-9.5ZM10.5 10.5l3.25 3.25" />,
+  shield: (
+    <path d="M8 1.75c1.6 1.2 3.3 1.8 5.25 1.8v4.2c0 3.1-2 5.3-5.25 6.5-3.25-1.2-5.25-3.4-5.25-6.5v-4.2c1.95 0 3.65-.6 5.25-1.8ZM8 5v3.25M8 10.75v.01" />
+  ),
   chevron: <path d="m6 3.75 4.25 4.25L6 12.25" />,
   refresh: <path d="M13.25 8a5.25 5.25 0 1 1-1.54-3.71M13.25 2.5v2.75H10.5" />,
   send: <path d="M2.25 2.5 14 8 2.25 13.5 4 8 2.25 2.5ZM4 8h5" />,

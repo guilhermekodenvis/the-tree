@@ -87,6 +87,8 @@ import {
 import type { ProjectNews } from '../../shared/news'
 import * as drafts from './drafts'
 import { LimitResume } from './limit-resume'
+import { powerKey } from '../../shared/integrity'
+import { decided, flushSeals, isOff } from '../integrity/seal'
 import { withFixed, type FixedSkill, type Given } from './fixed'
 import * as history from './history'
 import * as projects from '../projects/store'
@@ -202,7 +204,9 @@ function presetOf(record: ConversationRecord): ConversationPreset {
   return { ...DEFAULT_PRESET, ...record.preset }
 }
 
-function summary(projectId: string, record: ConversationRecord): Conversation {
+/** Vale o que o dono já conferiu: o que mudou por fora do app aparece desligado (S21). */
+function summary(projectId: string, raw: ConversationRecord): Conversation {
+  const record = history.effective(projectId, raw)
   return {
     id: record.id,
     projectId,
@@ -530,6 +534,9 @@ export class AgentManager {
       autoSummary:
         typeof change.autoSummary === 'boolean' ? change.autoSummary : current.autoSummary
     }
+    // O dono escreveu de novo: vale o texto dele, e não o que mudou por fora.
+    if (change.instructions !== undefined) decided(powerKey.instructions(projectId, conversationId))
+    if (change.skills !== undefined) decided(powerKey.skills(projectId, conversationId))
     await history.setPreset(projectId, conversationId, next)
     const what = [
       ...(next.instructions !== current.instructions ? ['as instruções fixas'] : []),
@@ -570,7 +577,7 @@ export class AgentManager {
   }
 
   async setBypass(projectId: string, conversationId: string, on: boolean): Promise<void> {
-    const record = await history.get(projectId, conversationId)
+    const record = history.effective(projectId, await history.get(projectId, conversationId))
     await history.setBypass(projectId, conversationId, on)
     if ((record.bypass === true) !== on) {
       this.logChange(projectId, record, 'changed', null, [`o bypass, agora ${on ? 'ligado' : 'desligado'}`])
@@ -585,6 +592,16 @@ export class AgentManager {
       )
     if (!session || !pending) return
     for (const item of pending) this.autoApprove(session, item.id)
+  }
+
+  /** O dono conferiu um poder desta conversa (S21): a tela e o que espera nela mudam. */
+  async powerChecked(projectId: string, conversationId: string): Promise<void> {
+    const record = await history.get(projectId, conversationId)
+    if (history.effective(projectId, record).bypass) {
+      await this.setBypass(projectId, conversationId, true)
+    }
+    this.endPasses(projectId)
+    this.newsChanged(projectId)
   }
 
   /** Marca o CEO do projeto. Só a tela chama (nenhuma ferramenta de agente muda isto). */
@@ -629,7 +646,18 @@ export class AgentManager {
     /** Quem mudou e o quê, para as novidades do CEO. */
     author?: { by: MessageAuthor; what: string[] }
   ): Promise<void> {
-    await history.get(projectId, conversationId)
+    const raw = await history.get(projectId, conversationId)
+    const { preset } = change
+    if (preset) {
+      const seen = presetOf(history.effective(projectId, raw))
+      for (const field of ['instructions', 'skills'] as const) {
+        if (!isOff(powerKey[field](projectId, conversationId))) continue
+        if (JSON.stringify(preset[field]) !== JSON.stringify(seen[field])) {
+          throw new Error('As instruções e skills fixas deste agente estão desligadas até o dono conferir.')
+        }
+        change = { ...change, preset: { ...(change.preset ?? preset), [field]: presetOf(raw)[field] } }
+      }
+    }
     const session = this.sessionFor(conversationId)
     // Primeiro o agente que está rodando: se ele recusar, nada foi gravado.
     if (change.settings && session) {
@@ -777,7 +805,7 @@ export class AgentManager {
       this.record(session, event)
       // Bypass ligado: aprova na hora. Fica para depois do evento para o adaptador
       // já ter registrado o pedido e a tela já ter o cartão para marcar.
-      if (event.type === 'permission' && history.cached(projectId, conversationId)?.bypass) {
+      if (event.type === 'permission' && this.hasBypass(projectId, conversationId)) {
         setImmediate(() => this.autoApprove(session, event.requestId))
       }
       // Resposta terminou (ou o limite acabou): o medidor de uso lê de novo.
@@ -934,6 +962,11 @@ export class AgentManager {
 
   // ---- Sinais e avisos --------------------------------------------------------
 
+  private hasBypass(projectId: string, conversationId: string): boolean {
+    const record = history.cached(projectId, conversationId)
+    return record !== undefined && history.effective(projectId, record).bypass === true
+  }
+
   /**
    * Sinal da conversa agora. "Aguardando você" vem dos cartões sem resposta: com dois
    * pedidos abertos, responder um não basta para ele sumir.
@@ -950,7 +983,7 @@ export class AgentManager {
         // Com bypass, o pedido é aprovado sozinho logo em seguida (menos os que são do dono).
         (item.kind === 'permission' &&
           item.state === 'pending' &&
-          (!record.bypass || item.ownerOnly === true))
+          (!this.hasBypass(session.projectId, session.conversationId) || item.ownerOnly === true))
     )
     if (card?.kind !== 'question' && card?.kind !== 'permission') return { state: 'working' }
     return { state: 'waiting', wait: { id: card.id, type: card.kind, at: card.at } }
@@ -968,7 +1001,7 @@ export class AgentManager {
     if (!this.sessions.has(session.id)) return
     const record = history.cached(session.projectId, session.conversationId)
     if (!record) return
-    if (event.type === 'permission' && (!record.bypass || event.ownerOnly)) {
+    if (event.type === 'permission' && (!this.hasBypass(session.projectId, session.conversationId) || event.ownerOnly)) {
       const notice = this.asks.get(event.requestId)?.notice
       void this.tell(session, null, 'espera a sua autorização', event.title, notice)
     }
@@ -1321,7 +1354,8 @@ export class AgentManager {
   }
 
   private async gatherNews(projectId: string, conversationId: string): Promise<News | null> {
-    const { conversations, changes } = await history.load(projectId)
+    const { conversations: raw, changes } = await history.load(projectId)
+    const conversations = raw.map((c) => history.effective(projectId, c))
     const ceo = conversations.find((c) => c.id === conversationId)
     if (!ceo?.ceo || projectId === QUICK_PROJECT_ID) return null
     return collectNews(ceo, conversations, changes ?? [])
@@ -1337,7 +1371,8 @@ export class AgentManager {
     from: MessageAuthor | { n: number } | undefined
   ): Promise<{ report: string; news: News | null; failed: boolean }> {
     const nothing = { report: '', news: null, failed: false }
-    const ceo = history.cached(projectId, conversationId)?.ceo === true
+    const asked = history.cached(projectId, conversationId)
+    const ceo = asked !== undefined && history.effective(projectId, asked).ceo === true
     if (from || !ceo || projectId === QUICK_PROJECT_ID) return nothing
     try {
       // A chave do dono desliga tudo entre agentes, inclusive isto.
@@ -1391,7 +1426,7 @@ export class AgentManager {
     const skills = await skillStore.contents(projectId, skillIds)
     // As fixas valem em toda mensagem (ver fixed.ts). Uma fixa que sumiu do disco não
     // impede o envio (você não escolheu ela agora): fica de fora, com um aviso.
-    const preset = presetOf(record)
+    const preset = presetOf(history.effective(projectId, record))
     const fixed: FixedSkill[] = []
     let missing = 0
     for (const id of preset.skills.filter((id) => !skillIds.includes(id))) {
@@ -1573,6 +1608,7 @@ export class AgentManager {
     await flushActivity()
     await flushTiming()
     await this.resumes.flush()
+    await flushSeals()
   }
 
   private async stopWhere(match: (session: AgentSession) => boolean): Promise<void> {

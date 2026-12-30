@@ -6,6 +6,7 @@
 import { app, safeStorage } from 'electron'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isFirst, sealing } from './integrity/seal'
 
 export type SecretName = `connector:${string}` | `mcp:${string}`
 
@@ -34,14 +35,38 @@ async function writeAll(data: Stored): Promise<void> {
   await rename(temp, file())
 }
 
-export async function hasSecret(name: SecretName): Promise<boolean> {
+// Cada segredo guarda junto, criptografado, o servidor (ou o programa) para o qual foi digitado
+// (S21): mudou o destino, ele não é entregue, e o dono digita de novo.
+const MARK = 'the-tree:1:'
+
+function unpack(encrypted: string): { value: string; server: string | null } {
+  const text = safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
+  if (!text.startsWith(MARK)) return { value: text, server: null }
+  return JSON.parse(text.slice(MARK.length)) as { value: string; server: string }
+}
+
+/** Existe? Com `server`: existe e vale para ele. */
+export async function hasSecret(name: SecretName, server?: string): Promise<boolean> {
+  if (server !== undefined) return (await getSecret(name, server)) !== null
   return Boolean((await readAll())[name])
 }
 
-export async function getSecret(name: SecretName): Promise<string | null> {
+/** O valor, só para o servidor em que foi digitado; null = não existe, ou é de outro servidor. */
+export async function getSecret(name: SecretName, server: string): Promise<string | null> {
   const encrypted = (await readAll())[name]
   if (!encrypted) return null
-  return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
+  const found = unpack(encrypted)
+  // De antes da 0.1.8, sem servidor guardado: só vale até a primeira abertura prendê-lo.
+  if (found.server === null) return !sealing() || isFirst() ? found.value : null
+  return found.server === server ? found.value : null
+}
+
+/** Primeira abertura da 0.1.8: prende ao servidor de agora um segredo que ainda não tem um. */
+export async function bindSecret(name: SecretName, server: string): Promise<void> {
+  const encrypted = (await readAll())[name]
+  if (!encrypted) return
+  const found = unpack(encrypted)
+  if (found.server === null) await setSecret(name, found.value, server)
 }
 
 // Uma alteração por vez: duas ao mesmo tempo leriam o mesmo arquivo e a segunda
@@ -58,11 +83,13 @@ function change(apply: (data: Stored) => void): Promise<void> {
   return run
 }
 
-export async function setSecret(name: SecretName, value: string): Promise<void> {
+export async function setSecret(name: SecretName, value: string, server: string): Promise<void> {
   if (!safeStorage.isEncryptionAvailable()) {
     throw new Error('O cofre do sistema não está disponível; a chave não foi salva.')
   }
-  const encrypted = safeStorage.encryptString(value).toString('base64')
+  const encrypted = safeStorage
+    .encryptString(MARK + JSON.stringify({ value, server }))
+    .toString('base64')
   await change((data) => {
     data[name] = encrypted
   })

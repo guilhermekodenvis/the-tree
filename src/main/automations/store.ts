@@ -6,6 +6,8 @@ import { app } from 'electron'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { cleanSites, type Automation, type AutomationRun } from '../../shared/automation'
+import { powerKey } from '../../shared/integrity'
+import { closeAll, forget, openAll, type Power } from '../integrity/seal'
 
 const MAX_RUNS = 100
 
@@ -37,11 +39,70 @@ async function writeJson(file: string, data: unknown): Promise<void> {
   }
 }
 
+/** O que dá poder (S21). Quando disparou pela última vez não dá: muda sozinho a cada horário. */
+const powersOf = (a: Automation): Power[] => [
+  {
+    key: powerKey.one('automation', a.id),
+    kind: 'automation',
+    value: {
+      projectId: a.projectId,
+      name: a.name,
+      enabled: a.enabled,
+      trigger: a.trigger,
+      whenMissed: a.whenMissed,
+      steps: a.steps
+    },
+    projectId: a.projectId,
+    name: a.name
+  },
+  {
+    key: powerKey.one('sites', a.id),
+    kind: 'sites',
+    value: a.webSites?.length ? { sites: a.webSites, seal: a.webSeal ?? null } : null,
+    projectId: a.projectId,
+    name: a.name
+  }
+]
+
+/** Uma execução dá poder enquanto espera: o que ela vai rodar está no arquivo dela. */
+const runPowers = (run: AutomationRun): Power[] => [
+  {
+    key: powerKey.run(run.automationId, run.id),
+    kind: 'run',
+    value:
+      run.status === 'waiting' || run.status === 'queued'
+        ? {
+            automationId: run.automationId,
+            projectId: run.projectId,
+            steps: run.steps,
+            vars: run.vars,
+            guidance: run.guidance,
+            foreignCard: run.foreignCard,
+            cardId: run.cardId,
+            approval: run.approval,
+            resume: run.resume
+          }
+        : null,
+    projectId: run.projectId,
+    name: run.automationName
+  }
+]
+
+export async function powerOf(key: string): Promise<Power | undefined> {
+  const [kind, id, runId] = key.split(':')
+  if (kind === 'run') {
+    const run = (await loadRuns(id)).get(runId)
+    return run && runPowers(run)[0]
+  }
+  const found = (await loadAutomations()).find((a) => a.id === id)
+  return found && powersOf(found).find((p) => p.key === key)
+}
+
 export async function loadAutomations(): Promise<Automation[]> {
   if (automations) return automations
   try {
     const parsed = JSON.parse(await readFile(automationsFile(), 'utf8')) as unknown
-    automations = Array.isArray(parsed) ? (parsed as Automation[]) : []
+    automations = openAll(Array.isArray(parsed) ? (parsed as Automation[]) : [], powersOf)
     for (const a of automations) if (a.webSites) a.webSites = cleanSites(a.webSites)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
@@ -51,8 +112,10 @@ export async function loadAutomations(): Promise<Automation[]> {
 }
 
 export async function saveAutomations(list: Automation[]): Promise<void> {
-  await writeJson(automationsFile(), list)
+  const { items, done } = closeAll(list, powersOf)
+  await writeJson(automationsFile(), items)
   automations = list
+  done()
 }
 
 export async function loadRuns(automationId: string): Promise<Map<string, AutomationRun>> {
@@ -63,7 +126,8 @@ export async function loadRuns(automationId: string): Promise<Map<string, Automa
   for (const name of names) {
     if (!name.endsWith('.json')) continue
     try {
-      const run = JSON.parse(await readFile(join(runsDir(automationId), name), 'utf8')) as AutomationRun
+      const saved = JSON.parse(await readFile(join(runsDir(automationId), name), 'utf8')) as AutomationRun
+      const [run] = openAll([saved], runPowers)
       map.set(run.id, run)
     } catch {
       // Arquivo pela metade (app fechado no meio da gravação): ignora.
@@ -77,7 +141,9 @@ export async function loadRuns(automationId: string): Promise<Map<string, Automa
 export async function saveRun(run: AutomationRun): Promise<void> {
   const map = await loadRuns(run.automationId)
   map.set(run.id, run)
-  await writeJson(join(runsDir(run.automationId), `${run.id}.json`), run)
+  const { items, done } = closeAll([run], runPowers)
+  await writeJson(join(runsDir(run.automationId), `${run.id}.json`), items[0])
+  done()
   if (map.size > MAX_RUNS) {
     const old = [...map.values()]
       .filter((r) => r.status !== 'running' && r.status !== 'waiting' && r.status !== 'queued')
@@ -94,4 +160,5 @@ export async function saveRun(run: AutomationRun): Promise<void> {
 export async function removeRuns(automationId: string): Promise<void> {
   runs.delete(automationId)
   await rm(runsDir(automationId), { recursive: true, force: true })
+  forget(automationId)
 }

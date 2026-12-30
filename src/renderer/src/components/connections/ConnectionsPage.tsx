@@ -8,6 +8,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { IconName } from '../ui/Icon'
 import { messageOf } from '../../lib/errors'
+import { OffNote } from '../OffNote'
 import { Button, IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { Logo, type LogoName } from '../ui/Logo'
@@ -28,6 +29,10 @@ export interface ItemAction {
 /** Algo já conectado. `view` é o formulário de edição. */
 export interface AddedItem {
   key: string
+  /** Chave dele na conferência de segurança (S21). */
+  powerKey?: string
+  /** O endereço mudou e a senha guardada é do antigo: ela precisa ser digitada de novo. */
+  retype?: string
   logo: LogoName
   name: string
   detail: string
@@ -170,6 +175,8 @@ export function ConnectionsPage(props: Props) {
                 <div className="text-caption truncate" title={item.detail}>
                   {item.detail}
                 </div>
+                {item.powerKey && <OffNote keys={[item.powerKey]} />}
+                {item.retype && <Retype text={item.retype} onClick={() => edit(item)} />}
               </div>
               {confirming === item.key ? (
                 <div className="connector-card__confirm">
@@ -317,6 +324,13 @@ function ConnectionsModal(
                     <div className="card__body">
                       <div className="connector-card__name">{item.name}</div>
                       <div className="text-caption truncate">{item.detail}</div>
+                      {item.powerKey && <OffNote keys={[item.powerKey]} />}
+                      {item.retype && (
+                        <Retype
+                          text={item.retype}
+                          onClick={() => props.setModal({ tab: 'added', view: item.view, editing: true })}
+                        />
+                      )}
                       {props.confirming === item.key && (
                         <div className="connector-row__confirm">
                           <span className="text-caption">{item.removeWarning}</span>
@@ -370,6 +384,17 @@ function ConnectionsModal(
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+/** A senha é do endereço antigo: o dono digita de novo, no formulário. */
+function Retype({ text, onClick }: { text: string; onClick(): void }) {
+  return (
+    <div className="off-note" role="status">
+      <Icon name="shield" />
+      <span className="off-note__text">{text}</span>
+      <Button onClick={onClick}>Digitar de novo</Button>
     </div>
   )
 }

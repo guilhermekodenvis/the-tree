@@ -14,6 +14,8 @@ import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'nod
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { SKILL_MAX, type ProjectSkills, type Skill, type SkillDraft } from '../../shared/types'
 import { isInside, realLocalPath, refuseNetwork } from '../files/paths'
+import { powerKey } from '../../shared/integrity'
+import { closeAll, decided, forget, isFirst, isOff, openAll, type Power } from '../integrity/seal'
 import * as projects from '../projects/store'
 
 interface StoredSkill {
@@ -60,12 +62,76 @@ function storeFile(): string {
   return join(app.getPath('userData'), 'skills.json')
 }
 
+const powersOf =
+  (outside: Set<string>) =>
+  (s: StoredSkill): Power[] => [
+    {
+      key: powerKey.one('skill', s.id),
+      kind: 'skill',
+      value: s,
+      projectId: s.projectId,
+      name: fallbackName(s.path),
+      // Achado M1: até a 0.1.7, um agente adicionava skill de qualquer pasta. O app não sabe quem a
+      // adicionou, então o dono confirma as de projeto cujo arquivo fica fora dele.
+      ask: outside.has(s.id)
+    }
+  ]
+
+async function outsideProject(list: StoredSkill[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  if (!isFirst()) return out
+  for (const s of list) {
+    if (s.projectId === null || s.limit) continue
+    const home = (await projects.get(s.projectId).catch(() => undefined))?.path
+    const inside = await (async () => {
+      if (!home) return false
+      const real = await realLocalPath(instructionsOf(s.path), home)
+      return isInside(await realLocalPath(home, home), real)
+    })().catch(() => false)
+    if (!inside) out.add(s.id)
+  }
+  return out
+}
+
+/** Desligada até o dono conferir (S21). */
+export const isHeld = (id: string): boolean => isOff(powerKey.one('skill', id))
+
+export async function powerOf(id: string): Promise<Power | undefined> {
+  const found = (await load()).skills.find((s) => s.id === id)
+  return found && powersOf(new Set())(found)[0]
+}
+
+/** Para o dono conferir: onde está o arquivo de verdade, e se ele ainda existe. */
+export async function fileFor(id: string): Promise<{ file: string; missing: boolean; byAgent: boolean }> {
+  const found = (await load()).skills.find((s) => s.id === id)
+  if (!found) return { file: '', missing: true, byAgent: false }
+  const asked = instructionsOf(found.path)
+  const file = await realpath(asked).catch(() => null)
+  return { file: file ?? asked, missing: file === null, byAgent: found.byAgent === true }
+}
+
+/** Grava como está. `confirmed`: a de fora do projeto passa a valer só para o arquivo de agora. */
+export async function reseal(confirmed?: string): Promise<void> {
+  const data = await load()
+  const at = data.skills.find((s) => s.id === confirmed)
+  if (at?.projectId && !at.limit) {
+    const { file, missing } = await fileFor(at.id)
+    if (missing) throw new Error('O arquivo não existe mais.')
+    at.limit = { file }
+  }
+  await save(data)
+}
+
 async function load(): Promise<SkillsData> {
   if (cache) return cache
   try {
     const parsed = JSON.parse(await readFile(storeFile(), 'utf8')) as Partial<SkillsData>
+    const list = Array.isArray(parsed.skills) ? parsed.skills : []
+    const outside = await outsideProject(list)
+    // Outra leitura pode ter terminado enquanto esta conferia as pastas.
+    if (cache) return cache
     cache = {
-      skills: Array.isArray(parsed.skills) ? parsed.skills : [],
+      skills: openAll(list, powersOf(outside)),
       imports: parsed.imports && typeof parsed.imports === 'object' ? parsed.imports : {}
     }
   } catch (err) {
@@ -81,9 +147,11 @@ async function save(data: SkillsData): Promise<void> {
   const file = storeFile()
   await mkdir(dirname(file), { recursive: true })
   const temp = `${file}.tmp`
-  await writeFile(temp, JSON.stringify(data, null, 2), 'utf8')
+  const { items: skills, done } = closeAll(data.skills, powersOf(new Set()))
+  await writeFile(temp, JSON.stringify({ ...data, skills }, null, 2), 'utf8')
   await rename(temp, file)
   cache = data
+  done()
 }
 
 function samePath(a: string, b: string): boolean {
@@ -213,7 +281,8 @@ async function describe(stored: StoredSkill): Promise<Skill> {
     id: stored.id,
     path: stored.path,
     projectId: stored.projectId,
-    ...(stored.byAgent ? { byAgent: true } : {})
+    ...(stored.byAgent ? { byAgent: true } : {}),
+    ...(isHeld(stored.id) ? { held: true } : {})
   }
   try {
     const { meta } = parseFrontmatter(await readInstructions(stored))
@@ -364,6 +433,7 @@ async function store(
       (s) => s.projectId === projectId && samePath(s.path, p)
     )
     if (existing) {
+      if (!limit && !byAgent) decided(powerKey.one('skill', existing.id))
       if (byAgent) existing.byAgent = true
       // Adicionada pelo dono, ela fica livre, e um agente não a prende de novo.
       if (!limit) delete existing.limit
@@ -481,6 +551,7 @@ export async function remove(id: string): Promise<void> {
     Object.entries(data.imports).map(([project, ids]) => [project, ids.filter((i) => i !== id)])
   )
   await save({ skills: data.skills.filter((s) => s.id !== id), imports })
+  forget(id)
 }
 
 export async function importToProject(projectId: string, skillId: string): Promise<void> {
@@ -522,6 +593,9 @@ export async function contents(projectId: string, ids: string[]): Promise<SkillC
       throw new Error('Esta skill não está disponível neste projeto.')
     }
     const file = instructionsOf(stored.path)
+    if (isHeld(id)) {
+      throw new Error(`A skill "${fallbackName(stored.path)}" está desligada até você conferir.`)
+    }
     let text: string
     try {
       text = await readInstructions(stored)

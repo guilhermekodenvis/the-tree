@@ -1,6 +1,8 @@
 // Lista de skills em cartões, usada no menu Skills e na aba Skills do projeto.
 import { useState } from 'react'
+import { powerKey } from '../../../shared/integrity'
 import type { Skill } from '../../../shared/types'
+import { OffNote } from './OffNote'
 import { Button, IconButton } from './ui/Button'
 import { Icon } from './ui/Icon'
 
@@ -41,6 +43,7 @@ export function SkillList({ skills, empty, removeLabel, confirmText, onRemove, o
             <p className="text-caption text-mono truncate" title={skill.path}>
               {skill.path}
             </p>
+            <OffNote keys={[powerKey.one('skill', skill.id)]} />
             {confirming === skill.id && (
               <div className="skill-card__confirm">
                 <span className="text-caption">{confirmText(skill)}</span>

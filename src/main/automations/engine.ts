@@ -53,6 +53,8 @@ import type { RunSites } from '../tools/web-access'
 import { keepReady, openCell, type Cell } from './isolation'
 import { coerce, render, show } from './js'
 import { changesBetween, sealOf, skillPrint } from './seal'
+import { powerKey } from '../../shared/integrity'
+import { decided, isOff } from '../integrity/seal'
 import * as store from './store'
 
 /** Atraso a partir do qual um disparo conta como "perdido". */
@@ -101,6 +103,13 @@ const sameIteration = (a: number[], b: number[]): boolean =>
 function summary(run: AutomationRun): RunSummary {
   const { id, automationId, trigger, status, createdAt, startedAt, endedAt, seen, error } = run
   return { id, automationId, trigger, status, createdAt, startedAt, endedAt, seen, error }
+}
+
+/** Mudou por fora do app (S21): só o dono religa, na janela de conferir. */
+const held = (automationId: string): boolean => isOff(powerKey.one('automation', automationId))
+const runHeld = (run: AutomationRun): boolean => isOff(powerKey.run(run.automationId, run.id))
+const refuseHeld = ({ id, name }: Automation): void => {
+  if (held(id)) throw new Error(`A automação "${name}" está desligada até o dono conferir.`)
 }
 
 export class AutomationEngine {
@@ -249,6 +258,8 @@ export class AutomationEngine {
   ): Promise<AutomationSites> {
     const found = (await store.loadAutomations()).find((a) => a.id === id)
     if (!found) throw new Error('Esta automação não existe mais.')
+    refuseHeld(found)
+    decided(powerKey.one('sites', id))
     const made = await change(found)
     // Entre ler e gravar, um agente pode ter mudado os passos: grava por cima da de agora.
     const all = await store.loadAutomations()
@@ -295,6 +306,9 @@ export class AutomationEngine {
   private async sitesFor(run: AutomationRun, used: Map<string, string>): Promise<RunSites> {
     const automation = (await store.loadAutomations()).find((a) => a.id === run.automationId)
     if (!automation || !automation.webSites?.length) return { sites: [] }
+    if (isOff(powerKey.one('sites', automation.id)) || held(automation.id)) {
+      return { sites: [], off: 'changed' }
+    }
     const seal = automation.webSeal
     const [now, running] = [
       await sealOf(automation.projectId, automation.steps),
@@ -318,6 +332,7 @@ export class AutomationEngine {
     const all = await store.loadAutomations()
     const current = all.find((a) => a.id === input.id)
     if (!current) throw new Error('Esta automação não existe mais.')
+    refuseHeld(current)
     const name = String(input.name ?? '').trim().slice(0, 80)
     if (!name) throw new Error('O nome não pode ficar vazio.')
     const trigger = cleanTrigger(input.trigger)
@@ -459,6 +474,9 @@ export class AutomationEngine {
     if (run.status !== 'waiting' || !run.approval || !run.resume) {
       throw new Error('Esta execução não está mais esperando aprovação.')
     }
+    if (runHeld(run)) {
+      throw new Error('Os passos desta execução mudaram por fora do The Tree. Confira antes de responder.')
+    }
     const record = [...run.nodes].reverse().find((n) => n.stepId === run.approval?.stepId && n.status === 'waiting')
     const step = locate(run.steps, run.approval.stepId)?.step
     const branch = step?.kind === 'approval' ? (step.rejected ?? []) : []
@@ -490,6 +508,7 @@ export class AutomationEngine {
   ): Promise<string> {
     const automation = (await store.loadAutomations()).find((a) => a.id === automationId)
     if (!automation) throw new Error('Esta automação não existe mais.')
+    refuseHeld(automation)
     const run: AutomationRun = {
       id: card?.runId ?? randomUUID(),
       automationId,
@@ -516,6 +535,11 @@ export class AutomationEngine {
     return run.id
   }
 
+  /** O dono conferiu uma execução que estava na fila. */
+  checked(automationId: string): void {
+    void this.processQueue(automationId)
+  }
+
   /** Começa a próxima da fila, se nenhuma estiver rodando ou esperando. */
   private async processQueue(automationId: string): Promise<void> {
     if (this.busy.has(automationId)) return
@@ -523,7 +547,7 @@ export class AutomationEngine {
     try {
       const runs = [...(await store.loadRuns(automationId)).values()]
       if (runs.some((r) => r.status === 'running' || r.status === 'waiting')) return
-      const next = runs.filter((r) => r.status === 'queued').sort((a, b) => a.createdAt - b.createdAt)[0]
+      const next = runs.filter((r) => r.status === 'queued' && !runHeld(r)).sort((a, b) => a.createdAt - b.createdAt)[0]
       if (next) void this.execute(next, null, 0)
     } finally {
       this.busy.delete(automationId)
@@ -992,7 +1016,7 @@ export class AutomationEngine {
         }
       }
 
-      if (!automation.enabled) continue
+      if (!automation.enabled || held(automation.id)) continue
       const due = this.nextRun(automation)
       if (due === null || due > now) continue
       automation.lastFireAt = now

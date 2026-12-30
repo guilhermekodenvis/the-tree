@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { agentInfo, menuModels, type Choice } from '../../../shared/agents'
 import { MAX_WAITING, RESUMES } from '../../../shared/chat'
 import { authorLabel } from '../../../shared/board'
+import { powerKey } from '../../../shared/integrity'
 import { whenText } from '../../../shared/usage'
 import type {
   AgentId,
@@ -28,6 +29,7 @@ import { ConversationPanel, type CeoChoice } from './ConversationPanel'
 import { Markdown } from './Markdown'
 import { MarkdownReader } from './MarkdownReader'
 import { NewsTag } from './NewsList'
+import { OffNote } from './OffNote'
 import { QuestionCard } from './QuestionCard'
 import { PassList } from './PassList'
 import { ResumeLine } from './ResumeLine'
@@ -291,6 +293,7 @@ export function ChatView(props: Props) {
             />
           )}
         </header>
+        <OffNote keys={[powerKey.bypass(projectId, conversationId)]} />
 
         <div
           className="chat__messages"

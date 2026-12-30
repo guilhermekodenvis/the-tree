@@ -15,9 +15,11 @@ import {
   type RunResult,
   type RunSummary
 } from '../../../../shared/automation'
+import { powerKey } from '../../../../shared/integrity'
 import { useRun } from '../../hooks/useAutomations'
 import { messageOf } from '../../lib/errors'
 import { ChatItemView } from '../ChatView'
+import { OffNote } from '../OffNote'
 import { Button, IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { FlowCanvas, STEP_ICONS, TRIGGER_ID } from './FlowCanvas'
@@ -209,6 +211,7 @@ function ApprovalCard({ run }: { run: AutomationRun }) {
         Aprovação pendente
       </div>
       <p className="approval__message">{run.approval.message}</p>
+      <OffNote keys={[powerKey.run(run.automationId, run.id)]} />
       {run.guidance && (
         <div className="approval__guidance">
           <span className="text-caption">

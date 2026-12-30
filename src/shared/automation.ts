@@ -366,6 +366,8 @@ export interface Connector {
   fromName: string
   /** A senha está guardada (ela nunca volta para a tela). */
   hasPassword: boolean
+  /** Há senha guardada, mas de outro servidor: o endereço mudou, e ela não vai para o novo (S21). */
+  addressChanged: boolean
 }
 
 /** Dados para criar ou alterar um conector. Sem `password`, a senha salva continua. */

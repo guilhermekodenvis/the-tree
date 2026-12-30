@@ -28,6 +28,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { BrowserContext, CDPSession, Page } from 'playwright-core'
 import type { WebBrowserInfo } from '../../shared/types'
+import { powerKey } from '../../shared/integrity'
+import { closeAll, decided, isOff, openAll, type Power } from '../integrity/seal'
 import { LOOPBACK, openGuard, type NetGuard } from './net-guard'
 
 /** Abas por conversa (ou passo de automação) ao mesmo tempo. */
@@ -65,6 +67,21 @@ interface Stored {
 
 let stored: Stored | null = null
 
+const SITES_KEY = powerKey.one('sites', 'web')
+const powersOf = (value: Stored): Power[] => [
+  {
+    key: SITES_KEY,
+    kind: 'sites',
+    value: value.allowedSites?.length ? value.allowedSites : null,
+    projectId: null,
+    name: 'Navegador'
+  }
+]
+export const sitesPower = async (): Promise<Power> => powersOf(await load())[0]
+export const resealSites = async (): Promise<void> => void (await update((current) => current))
+/** A lista de sites permitidos mudou por fora (S21): as contas ficam de fora até o dono conferir. */
+export const accountsHeld = async (): Promise<boolean> => (await load(), isOff(SITES_KEY))
+
 function storeFile(): string {
   return join(app.getPath('userData'), 'web-browser.json')
 }
@@ -76,7 +93,7 @@ export function profileDir(): string {
 async function load(): Promise<Stored> {
   if (stored) return stored
   try {
-    const raw = JSON.parse(await readFile(storeFile(), 'utf8')) as Partial<Stored>
+    const [raw] = openAll([JSON.parse(await readFile(storeFile(), 'utf8')) as Stored], powersOf)
     stored = {
       allowedSites: Array.isArray(raw.allowedSites) ? raw.allowedSites.filter(isString) : [],
       accounts: Array.isArray(raw.accounts) ? raw.accounts.filter(isString) : []
@@ -97,9 +114,11 @@ function update(change: (current: Stored) => Stored): Promise<Stored> {
   const run = queue.then(async () => {
     const next = change(await load())
     const file = storeFile()
-    await writeFile(`${file}.tmp`, JSON.stringify(next, null, 2), 'utf8')
+    const { items, done } = closeAll([next], powersOf)
+    await writeFile(`${file}.tmp`, JSON.stringify(items[0], null, 2), 'utf8')
     await rename(`${file}.tmp`, file)
     stored = next
+    done()
     return next
   })
   queue = run.catch(() => undefined)
@@ -128,6 +147,7 @@ export function cleanHost(raw: string): string | null {
 
 export async function setAllowedSites(sites: string[]): Promise<void> {
   const clean = [...new Set(sites.map(cleanSite).filter((s): s is string => !!s))].slice(0, 50)
+  decided(SITES_KEY)
   await update((current) => ({ ...current, allowedSites: clean }))
 }
 

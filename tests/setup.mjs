@@ -9,9 +9,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const data = mkdtempSync(join(tmpdir(), 'the-tree-npm-test-'))
+// Com THE_TREE_TEST_KEEP, a pasta é a de outra "abertura" do app, e quem a criou é que a apaga.
+const kept = process.env.THE_TREE_TEST_KEEP
+const data = kept ?? mkdtempSync(join(tmpdir(), 'the-tree-npm-test-'))
 process.env.THE_TREE_TEST_DATA = data
-process.on('exit', () => rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
+if (!kept) process.on('exit', () => rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))
 
 const fake = (name) => new URL(`./fakes/${name}.ts`, import.meta.url).href
 const REPLACED = {

@@ -147,6 +147,13 @@ const api: TreeApi = {
       ipcRenderer.invoke('webBrowser:removeSite', conversationId, host),
     onSites: (listener) => listen<null>('webBrowser:sites', listener)
   },
+  integrity: {
+    list: () => ipcRenderer.invoke('integrity:list'),
+    accept: (key, print) => ipcRenderer.invoke('integrity:accept', key, print),
+    keepOff: (key, print) => ipcRenderer.invoke('integrity:keepOff', key, print),
+    skillText: (key) => ipcRenderer.invoke('integrity:skillText', key),
+    onChanged: (listener) => listen<null>('integrity:changed', listener)
+  },
   boards: {
     get: (projectId) => ipcRenderer.invoke('boards:get', projectId),
     addColumn: (projectId, name) => ipcRenderer.invoke('boards:addColumn', projectId, name),

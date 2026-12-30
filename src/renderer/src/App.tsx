@@ -23,6 +23,7 @@ import { SearchWindow } from './components/SearchWindow'
 import { WaitingForYou } from './components/WaitingForYou'
 import { BackupsWindow } from './components/BackupsWindow'
 import { UpdateBanner } from './components/UpdateBanner'
+import { IntegrityReview } from './components/IntegrityWindow'
 import type { WaitingRow } from '../../shared/activity'
 import { useActivity } from './lib/activity'
 import { jumpTo } from './lib/jump'
@@ -243,6 +244,7 @@ export function App() {
       </NavMenu>
       <div className="workspace">
         <UpdateBanner />
+        <IntegrityReview order={openProjects.map((p) => p.id)} />
         {inProjects && openProjects.length > 0 && (
           <ProjectTabs
             projects={openProjects}

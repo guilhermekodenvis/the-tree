@@ -17,6 +17,8 @@ import * as projectSettings from './projects/settings'
 import * as mcpStore from './mcp/store'
 import * as boards from './boards/store'
 import { CardHandoff } from './boards/handoff'
+import { accept, listOff, refuse, skillText, startReview } from './integrity/review'
+import { startSeals } from './integrity/seal'
 import { BoardRules, type RuleHooks } from './boards/rules'
 import { setBoardActions } from './tools/board'
 import { setProjectActions } from './tools/project'
@@ -78,6 +80,15 @@ export function registerIpc(hooks: {
   agents: AgentManager
   engine: AutomationEngine
 } {
+  // Antes de ler qualquer dado: confere a assinatura do que dá poder (S21).
+  let telling: NodeJS.Timeout | null = null
+  startSeals(() => {
+    telling ??= setTimeout(() => {
+      telling = null
+      broadcast('integrity:changed', null)
+    }, 100)
+  })
+
   // Modelos de cada IA: o guardado vale desde já (antes de qualquer conversa); depois o
   // app consulta o Claude Code e o Codex e avisa a tela se a lista mudou.
   loadCatalog()
@@ -145,6 +156,30 @@ export function registerIpc(hooks: {
       if (area === 'settings') agents.newsChanged(projectId)
     }
   })
+
+  const reviewed = startReview({ agents, engine })
+  ipcMain.handle('integrity:list', async () => {
+    // Na primeira abertura, só depois de ler tudo a lista está inteira.
+    await reviewed
+    return listOff()
+  })
+  ipcMain.handle('integrity:accept', async (_e, key: unknown, shown: unknown) => {
+    const result = await accept(text(key), text(shown))
+    // As telas abertas mostram o item ligado de novo.
+    const [kind, projectId] = text(key).split(':')
+    if (['ceo', 'bypass', 'instructions', 'skills'].includes(kind)) {
+      broadcast('projects:changed', { projectId, area: 'agents' })
+    }
+    if (kind === 'automation' || kind === 'run' || kind === 'sites') {
+      for (const p of (await projects.list()).projects) broadcast('automations:changed', p.id)
+    }
+    if (kind === 'rule') broadcast('boards:changed', projectId)
+    return result
+  })
+  ipcMain.handle('integrity:keepOff', (_e, key: unknown, shown: unknown) =>
+    refuse(text(key), text(shown))
+  )
+  ipcMain.handle('integrity:skillText', (_e, key: unknown) => skillText(text(key)))
 
   ipcMain.handle('projects:list', () => projects.list())
   ipcMain.handle('projects:add', (_e, path: string, groupId: string | null) =>

@@ -15,9 +15,11 @@ import {
   type AutomationSummary
 } from '../../../../shared/automation'
 import type { Board } from '../../../../shared/board'
+import { powerKey } from '../../../../shared/integrity'
 import type { Project } from '../../../../shared/types'
 import { useAutomationList, useRuns } from '../../hooks/useAutomations'
 import { messageOf } from '../../lib/errors'
+import { OffNote } from '../OffNote'
 import { Button, IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
@@ -301,6 +303,7 @@ function AutomationView({
           <IconButton icon="delete" label="Apagar automação" danger onClick={() => setConfirmRemove(true)} />
         )}
       </header>
+      <OffNote keys={[powerKey.one('automation', draft.id), powerKey.one('sites', draft.id)]} />
 
       <div className="automation__tabs">
         <Tabs
