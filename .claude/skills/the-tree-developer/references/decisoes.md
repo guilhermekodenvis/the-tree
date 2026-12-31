@@ -408,6 +408,8 @@ cadastrados".
 - **Instrução ou skill fixa desligada não some** (Q7, M1): sumir em silêncio soltaria o agente das proibições que ela
   traz. Vale a última versão assinada; sem ela, o envio é recusado com "confira as instruções na faixa do topo". Nunca
   se diz ao agente que elas não valem mais. Só o "Manter desligado" do dono as tira.
+- **Das skills fixas o app assina quais são e onde ficam, não o texto** (Q9). O arquivo pode mudar sem aviso, e o agente
+  recebe o texto novo na mensagem seguinte. A tela diz isso. Não conte com essa proteção.
 - **Ferramentas e portas do projeto** (Q7, M4): mudaram por fora, ficam bloqueadas as contas do dono, a conversa entre
   agentes, criar com bypass e as portas, e continua bloqueado o que já estava (`projects/settings.ts`, `get` devolve o
   que vale, não o que está no arquivo). O dono mexer nelas na tela é decidir; mudar só o modelo padrão, não.
@@ -1126,7 +1128,9 @@ Um endereço da internet que roda **uma** automação. Código em `src/main/webh
 - **Só o dono liga**, por automação, no Gatilho, depois de rolar o conteúdo até o fim (passos, códigos, prompts,
   texto das skills, conectores, destinatários, sites). O sim vale para a impressão digital desse conteúdo, a mesma
   dos sites (`automations/seal.ts`). Mudou, por quem for, inclusive o dono: **pausa** e avisa; voltar ao texto antigo
-  não religa. É conferido de novo ao começar e retomar a execução, antes de cada agente e de cada e-mail.
+  não religa. É conferido de novo ao começar, antes de cada agente e de cada e-mail. Ao seguir depois de uma aprovação
+  confere-se também que a chamada continua ligada e não pausada (E5): desligar segura quem já esperava.
+- **Automação com horário "Desligada" não recebe chamada**: o mesmo 404. Sem horário a chave não existe na tela, e não conta.
 - **Agente nenhum fica sabendo**, nem o CEO: ferramentas, relatos e listas não mostram o webhook nem as execuções de
   fora (`engine.list` só as mostra à tela).
 - **Chave** de 32 bytes, mostrada uma vez; o app guarda só o resumo (sha256). Vai no cabeçalho `Authorization`, nunca
@@ -1138,18 +1142,24 @@ Um endereço da internet que roda **uma** automação. Código em `src/main/webh
   o excesso é recusado e contado. As execuções de fora têm teto próprio e não empurram as outras do histórico. "Parar
   todos" cancela a que roda e a que espera; a chamada continua ligada.
 - **O texto é dado**: entra citado (`guidance.ts`, origem `outside`), nunca em código. E-mail só vai a endereço
-  **escrito no passo**.
+  **escrito no passo**, comparado inteiro: `dono@empresa.com` não é `dono@empresa.com.br` (E7).
 - **Roda limitado e sem bypass** (`agents/limited.ts`): só Claude, só Read, Glob, Grep, Write e Edit, dentro da pasta do
   projeto pelo caminho real. Sem comandos, internet, MCP, ferramentas do app nem configurações do Claude Code da
-  pasta. Não escreve em pastas com ponto, CLAUDE.md, AGENTS.md e parecidos: mudariam como outros programas agem.
+  pasta.
   Passo com ChatGPT (ele lê o disco todo por comandos) ou "Mover card" impede ligar. Não há opção de afrouxar.
+  - **Só escreve em `recebidos/`** do projeto, que o app cria (E3). Uma skill, um guia ou um programa do projeto trocado por
+    ele viraria ordem para um agente com mais poder. Nem ali escreve CLAUDE.md, AGENTS.md ou nome com ponto na frente.
+  - **Não lê `.env`, `.git` nem arquivos de chave** (`SECRETS`): a resposta pode sair por e-mail. Nas buscas quem os pula é
+    o próprio Claude Code, pelas regras `UNREADABLE`; `tests/limitado.test.ts` confere isso no programa de verdade. A lista
+    é por nome: senha dentro de um arquivo comum ele lê.
 - **Túnel** (`tunnel.ts`): o app não configura a Cloudflare. O dono diz, em Conectores, o endereço e o arquivo
   `<número>.json`; o app guarda o caminho e **nunca o abre**. Escreve `<dados>/tunnel/config.yml` com um destino só, o
-  receptor, e sobe o `cloudflared` apenas com automação ligada. A configuração é local de propósito: no site da
+  receptor, **a cada abertura do programa**, também na volta de uma queda (E2); sem conseguir escrever, não abre. Sobe o
+  `cloudflared` apenas com automação ligada. A configuração é local de propósito: no site da
   Cloudflare, outra pessoa poderia mudar o destino. O menu lateral avisa enquanto recebe. O app caiu? O programa que
   sobrou é encerrado na abertura seguinte, conferindo o processo (`closeLeftover`).
 - Limites honestos: a Cloudflare consegue ler o texto que passa; os arquivos do projeto que o agente lê não fazem
-  parte da impressão digital; o agente pode ser enganado pelo texto e escrever algo errado dentro da pasta do projeto.
+  parte da impressão digital; o agente pode ser enganado pelo texto e escrever algo errado em `recebidos/`.
 
 ## Atualização automática
 

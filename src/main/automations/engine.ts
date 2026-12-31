@@ -634,7 +634,7 @@ export class AutomationEngine {
 
     try {
       if (!project) throw new Error('O projeto desta automação não existe mais.')
-      if (run.trigger === 'webhook') await this.refuseChanged(run, !resume)
+      if (run.trigger === 'webhook') await this.refuseChanged(run, true)
       if (!resume) {
         const problems = flowProblems(run.steps)
         if (run.steps.length === 0) throw new Error('A automação não tem passos.')
@@ -681,20 +681,20 @@ export class AutomationEngine {
   }
 
   /**
-   * Chamada de fora: o sim do dono vale para um conteúdo exato. Ao começar, a automação de agora tem
-   * de ser a autorizada; depois disso (os passos já são uma cópia), o que ainda pode mudar é o texto
-   * das skills e a conta de e-mail.
+   * Chamada de fora: o sim do dono vale para um conteúdo exato. Ao começar e ao seguir
+   * depois de uma aprovação (`gate`), a chamada tem de continuar ligada e a automação de agora ser a
+   * autorizada; no meio (os passos já são uma cópia), o que pode mudar é a skill e a conta de e-mail.
    */
   private async refuseChanged(
     run: AutomationRun,
-    starting: boolean,
+    gate: boolean,
     used = new Map<string, string>()
   ): Promise<void> {
-    const allowed = starting ? ((await this.hooks.outsideMayStart?.(run)) ?? false) : true
+    const allowed = gate ? ((await this.hooks.outsideMayStart?.(run)) ?? false) : true
     const now = await sealOf(run.projectId, run.steps)
     const read = [...used].every(([id, print]) => now.skills.some((s) => s.id === id && s.print === print))
     if (!allowed || !read || now.print !== run.outside) {
-      throw new Error('A chamada de fora não rodou: o que ela faz mudou, ou as chamadas foram desligadas.')
+      throw new Error('A chamada de fora parou aqui: o que ela faz mudou, ou ela foi desligada.')
     }
   }
 
@@ -968,9 +968,11 @@ export class AutomationEngine {
    * o uso direto; aqui para o endereço que chegou por outro caminho, como a resposta de um agente.
    */
   private refuseGivenAddress(ctx: Ctx, written: string, to: string[]): void {
+    // Endereços inteiros: "dono@empresa.com" não é "dono@empresa.com.br".
+    const literal = new Set(written.toLowerCase().match(/[^\s@,;'"`<>(){}]+@[^\s@,;'"`<>(){}]+/g))
     // Com texto de fora (S15) nem a resposta de um agente vale: ele leu aquele texto.
     const unwritten =
-      ctx.run.trigger === 'webhook' && to.find((address) => !written.toLowerCase().includes(address.toLowerCase()))
+      ctx.run.trigger === 'webhook' && to.find((address) => !literal.has(address.toLowerCase()))
     if (unwritten) {
       throw new Error(
         `Em chamadas de fora, o e-mail só vai para endereços escritos no passo. ${unwritten} não está lá.`
@@ -980,7 +982,7 @@ export class AutomationEngine {
       name === 'orientacao' ? (ctx.run.guidance?.text ?? '') : ctx.run.nodes.map((n) => n.decision?.reason ?? '').join('\n')
     )
     const has = (text: string, address: string): boolean => text.toLowerCase().includes(address.toLowerCase())
-    const refused = to.find((address) => !has(written, address) && texts.some((text) => has(text, address)))
+    const refused = to.find((address) => !literal.has(address.toLowerCase()) && texts.some((text) => has(text, address)))
     if (refused) {
       throw new Error(
         `O endereço ${refused} está na orientação ou no motivo, que não podem dizer para quem o e-mail vai. Escreva o endereço no passo.`

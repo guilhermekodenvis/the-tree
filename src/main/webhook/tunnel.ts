@@ -4,8 +4,8 @@
 // configuração. O destino fica aqui, e não no site do provedor, para ninguém o trocar de fora.
 import { app } from 'electron'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import type { TunnelStatus } from '../../shared/webhook'
 import { findCommand } from '../mcp/command'
@@ -101,10 +101,26 @@ export async function closeLeftover(): Promise<void> {
   await rm(pidFile(), { force: true })
 }
 
+/** Tenta abrir outra vez, com espera cada vez maior. */
+function later(): void {
+  become('retrying')
+  retry = setTimeout(launch, wait)
+  wait = Math.min(wait * 2, MAX_WAIT_MS)
+}
+
 function launch(): void {
   retry = null
   const program = findTunnelProgram()
   if (!wanted || !program) return become('closed')
+  // A cada abertura, também na volta de uma queda: o arquivo pode ter sido trocado enquanto isso, e o
+  // destino seria outro. Sem conseguir escrever, não abre; tenta de novo como numa queda.
+  try {
+    mkdirSync(folder(), { recursive: true })
+    writeFileSync(configFile(), tunnelConfig(wanted.tunnel, wanted.port), 'utf8')
+  } catch (err) {
+    console.error('Não deu para escrever a configuração do túnel:', err)
+    return later()
+  }
   become(wait === FIRST_WAIT_MS ? 'opening' : 'retrying')
   const args = [...(pretend?.args ?? []), 'tunnel', '--config', configFile(), '--no-autoupdate', 'run']
   const mine = spawn(program, args, { cwd: folder(), env: cleanEnv(), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
@@ -134,9 +150,7 @@ function launch(): void {
     if (child !== mine) return
     child = null
     if (!wanted) return become('closed')
-    become('retrying')
-    retry = setTimeout(launch, wait)
-    wait = Math.min(wait * 2, MAX_WAIT_MS)
+    later()
   }
   mine.on('error', ended)
   mine.on('exit', ended)
@@ -149,12 +163,9 @@ export async function openTunnel(tunnel: Tunnel, port: number): Promise<void> {
     return
   }
   await closeTunnel()
-  const mine = { tunnel, port }
-  wanted = mine
+  wanted = { tunnel: { ...tunnel }, port }
   wait = FIRST_WAIT_MS
-  await mkdir(folder(), { recursive: true })
-  await writeFile(configFile(), tunnelConfig(tunnel, port), 'utf8')
-  if (wanted === mine) launch()
+  launch()
 }
 
 export async function closeTunnel(): Promise<void> {

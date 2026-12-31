@@ -28,7 +28,7 @@ import { clip, mcpToolLabel, shortPath, treeToolDetail, treeToolLabel } from './
 import { claudeExecutable } from './engines'
 import { limitText } from '../../shared/usage'
 import { knownReset, limitReached } from '../usage/state'
-import { LIMITED_TOOLS, limitedProblem } from './limited'
+import { LIMITED_TOOLS, UNREADABLE, limitedProblem } from './limited'
 import { LOCAL_START_TIMEOUT_MS } from '../mcp/command'
 import { redact, redacting } from '../mcp/redact'
 import { OWNER_WAIT_MS, TOOL_SERVER_NAME } from '../tools/server'
@@ -146,6 +146,8 @@ function mcpConfig(tools: AgentTools): {
 export function limitedOptions(cwd: string): Partial<Options> {
   return {
     tools: LIMITED_TOOLS,
+    // A busca abre muitos arquivos de uma vez: quem pula os de senha é o próprio Claude Code.
+    disallowedTools: UNREADABLE,
     // Sem as regras, os ganchos e os textos de ~/.claude e do projeto.
     settingSources: [],
     persistSession: false,

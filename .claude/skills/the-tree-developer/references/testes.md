@@ -16,6 +16,8 @@ computador ocupado. `npm run teste:fuga` roda só ele e mostra a tabela, antes e
   faria, `asks` faz o dono responder ao cartão, `ownerSays` é o dono escrevendo.
 - Cobrem as regras S1 a S14, S18, S20 e S25 (ler, enviar, criar, mudar, apagar, limite de 10, citação, automações), a
   fila de mensagens, a estimativa de tempo, o medidor e a leitura e edição do resumo.
+- `tests/limitado.test.ts` abre o Claude Code **de verdade** (o que vem com o app), com um servidor local no lugar da
+  IA: confere que ele obedece à trava das chamadas de fora. Não usa conta nem internet.
 - Mudou ou criou uma regra de segurança? O teste dela vai no mesmo commit. Confira que ele acusa:
   desfaça a regra no código por um instante e veja o teste falhar.
 - Um módulo que o Node não abre (tela, `.tsx`) não se testa aqui: separe a conta numa função pura.

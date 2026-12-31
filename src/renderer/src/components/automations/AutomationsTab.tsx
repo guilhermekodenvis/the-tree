@@ -273,7 +273,7 @@ function AutomationView({
             role="switch"
             aria-checked={draft.enabled}
             className="switch switch--accent"
-            title={draft.enabled ? 'Ligada: dispara no horário.' : 'Desligada: o horário não dispara.'}
+            title={draft.enabled ? 'Ligada: dispara no horário.' : 'Desligada: nem o horário nem chamadas de fora a rodam.'}
             onClick={() => update({ enabled: !draft.enabled })}
           >
             Ligada

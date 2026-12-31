@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import { addUserMessage, applyEvent } from '../../shared/chat'
 import type { AgentEvent, AgentId, AgentSettings, ChatItem } from '../../shared/types'
+import { prepareReceived } from '../agents/limited'
 import { adapters } from '../agents/manager'
 import { setWorking } from '../agents/working'
 import { toolsFor } from '../tools/agent-tools'
@@ -54,6 +55,7 @@ export async function runAgentOnce(input: AgentRunInput): Promise<AgentRunOutput
   if (input.limited && input.agent !== 'claude') {
     throw new Error('Em chamadas de fora só o Claude roda: o ChatGPT lê arquivos do computador inteiro.')
   }
+  if (input.limited) await prepareReceived(input.cwd)
   const sessionId = randomUUID()
   let items = addUserMessage([], input.display)
   const errors: string[] = []

@@ -44,7 +44,14 @@ export function WebhookPaused({ automationId, onOpen }: { automationId: string; 
   )
 }
 
-export function Webhook({ automationId, name }: { automationId: string; name: string }) {
+interface Props {
+  automationId: string
+  name: string
+  /** A chave "Ligada" do horário: desligada, a automação também recusa chamadas. */
+  enabled: boolean
+}
+
+export function Webhook({ automationId, name, enabled }: Props) {
   const state = useWebhook(automationId)
   const [reading, setReading] = useState(false)
   const [key, setKey] = useState<(WebhookKey & { fresh: boolean }) | null>(null)
@@ -94,6 +101,9 @@ export function Webhook({ automationId, name }: { automationId: string; name: st
       <OffNote keys={[powerKey.one('webhook', automationId)]} />
       {on && !address && (
         <p className="notice">O endereço saiu de Conectores. Nada chega até você preparar outro.</p>
+      )}
+      {on && !enabled && (
+        <p className="notice">Esta automação está desligada: as chamadas são recusadas até você ligá-la.</p>
       )}
       {on && paused && (
         <div className="web-sites__off" role="alert">
@@ -244,8 +254,9 @@ function ReadWindow({
               Quem tiver a chave roda tudo o que está abaixo, sem perguntar a você. Leia até o fim.
             </p>
             <p className="text-caption">
-              O agente só lê e escreve arquivos na pasta do projeto: sem comandos, sem internet, sem as suas
-              contas e sem as ferramentas do projeto. O texto que chega é só informação. A Cloudflare consegue
+              O agente lê os arquivos do projeto, menos senhas e chaves (.env, .git e parecidos), e só escreve
+              na pasta &quot;recebidos&quot; dele. Sem comandos, sem internet, sem as suas contas e sem as
+              ferramentas do projeto. O texto que chega é só informação. A Cloudflare consegue
               ver o texto que passa. O texto fica no histórico.
             </p>
             {content.changes.length > 0 && (

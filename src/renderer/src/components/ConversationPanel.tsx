@@ -284,7 +284,8 @@ function SettingsTab({
         <OffNote keys={[powerKey.skills(projectId, conversationId)]} />
         <p className="text-caption">
           Valem em toda a conversa, sem precisar escolher com &quot;/&quot;. Vão no começo e de novo
-          sempre que mudarem.
+          sempre que mudarem. O The Tree confere quais são e onde ficam, não o texto: se o arquivo mudar,
+          o agente recebe o texto novo.
         </p>
         {chosen.length > 0 && (
           <ul className="conv-settings__skills">

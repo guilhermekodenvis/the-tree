@@ -2,7 +2,7 @@
 // nada sai para a internet. Os seis primeiros testes são os de "Como provar" da revisão de segurança.
 import assert from 'node:assert/strict'
 import { safeStorage } from 'electron'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, Server } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { after, before, beforeEach, describe, it } from 'node:test'
 import { limitedOptions } from '../src/main/agents/claude'
 import { codexAdapter } from '../src/main/agents/codex'
-import { limitedProblem } from '../src/main/agents/limited'
+import { limitedProblem, prepareReceived } from '../src/main/agents/limited'
 import { loadAutomations, saveRun } from '../src/main/automations/store'
 import * as connectors from '../src/main/connectors/store'
 import * as skills from '../src/main/skills/store'
@@ -23,6 +23,7 @@ import type { AutomationRun, RunStatus, Step } from '../src/shared/automation'
 import type { WebhookKey } from '../src/shared/webhook'
 import { fakeSessions, type FakeSession } from './fakes/adapters'
 import { cells } from './fakes/isolation'
+import * as projects from '../src/main/projects/store'
 import { engine, until, world, type World } from './world'
 
 const vault = safeStorage as unknown as { on: boolean }
@@ -235,6 +236,33 @@ describe('Chamadas de fora (S15)', () => {
     await webhooks.turnOff(id)
   })
 
+  it('E2: o túnel que cai volta com a configuração do app, e não com a que estiver no arquivo', async () => {
+    const id = await make(w, [result()])
+    await on(id)
+    await until('o túnel abrir', () => tunnelStatus() === 'open')
+    const [config, seen] = [join(data, 'tunnel', 'config.yml'), join(data, 'tunnel', 'config.yml.chamada.json')]
+    const good = readFileSync(config, 'utf8')
+    const drop = async (): Promise<void> => {
+      const pid = Number(readFileSync(join(data, 'tunnel', 'pid.txt'), 'utf8'))
+      rmSync(seen)
+      process.kill(pid)
+      await until('a queda', () => tunnelStatus() === 'retrying')
+    }
+    writeFileSync(config, good.replace(String(webhooks.port), '1').replace(/ {4}path:.*\n/, ''))
+    await drop()
+    await until('o túnel voltar', () => tunnelStatus() === 'open', 5000)
+    assert.equal(JSON.parse(readFileSync(seen, 'utf8')).config, good)
+    // Sem conseguir escrever (aqui, uma pasta no lugar do arquivo), o programa nem começa.
+    rmSync(config)
+    mkdirSync(config)
+    await drop()
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+    assert.equal(tunnelStatus(), 'retrying')
+    assert.ok(!existsSync(seen))
+    rmSync(config, { recursive: true })
+    await webhooks.turnOff(id)
+  })
+
   it('prova 5: o receptor só conhece o Node, e a pasta dele não importa as ferramentas', () => {
     const folder = join(process.cwd(), 'src/main/webhook')
     const imports = (file: string): string[] =>
@@ -279,6 +307,7 @@ describe('Chamadas de fora (S15)', () => {
     const run = await reach(id, 'succeeded')
     assert.deepEqual([run.trigger, run.guidance?.from.kind, run.guidance?.text], ['webhook', 'outside', text])
     assert.equal(run.result?.value, 'resumo')
+    assert.ok(statSync(join((await projects.get(w.projectId))!.path, 'recebidos')).isDirectory())
     await webhooks.turnOff(id)
   })
 
@@ -305,7 +334,8 @@ describe('Chamadas de fora (S15)', () => {
     }
     const yes: [string, Record<string, unknown>][] = [
       ['Read', { file_path: join(cwd, 'a.txt') }], ['Read', { file_path: 'notas/a.txt' }],
-      ['Write', { file_path: join(cwd, 'notas', 'nova', 'b.md') }], ['Edit', { file_path: 'notas/b.md' }],
+      ['Write', { file_path: join(cwd, 'recebidos', 'nova', 'b.md') }], ['Edit', { file_path: 'Recebidos/b.md' }],
+      ['Read', { file_path: 'ambiente.md' }], ['Read', { file_path: '.gitignore' }],
       ['Glob', { pattern: '**/*.md' }], ['Grep', { pattern: 'a..b', path: 'notas' }]
     ]
     const no: [string, Record<string, unknown>][] = [
@@ -318,11 +348,23 @@ describe('Chamadas de fora (S15)', () => {
       ['Glob', { pattern: '../**' }], ['Glob', { pattern: 'C:/**' }], ['Glob', { pattern: '*', path: home }],
       ['Grep', { pattern: 'x', path: '..' }], ['Grep', { pattern: 'x', glob: '../*' }],
       ...['.git/hooks/pre-commit', '.claude/settings.json', '.mcp.json', 'CLAUDE.md', 'notas/claude.local.md', 'AGENTS.md',
-        'CLAUDE.md.', 'CLAUDE.md ', 'CLAUDE.md::$DATA', 'CLAUDE~1.MD'
-      ].map((file_path): [string, Record<string, unknown>] => ['Write', { file_path }])
+        'CLAUDE.md.', 'CLAUDE.md ', 'CLAUDE.md::$DATA', 'CLAUDE~1.MD', '.env'
+      ].map((file_path): [string, Record<string, unknown>] => ['Write', { file_path: `recebidos/${file_path}` }]),
+      // E3: fora de "recebidos", nada, nem o que outro agente segue ou o computador roda.
+      ...['SKILL.md', 'guia.md', 'notas/a.txt', 'package.json', 'rodar.bat', 'recebidos.md', 'recebidos/../a.md', 'recebidos-2/a.md'
+      ].flatMap((file_path): [string, Record<string, unknown>][] => [['Write', { file_path }], ['Edit', { file_path }]]),
+      ...['.env', '.ENV.local', 'notas/.env', 'prod.env', '.env.', '.env::$DATA', '.git/config', '.git', 'chave.PEM', 'chave.pem ',
+        'id_rsa', '.ssh/x', '.npmrc', 'credentials.json', `recebidos/${TUNNEL_ID}.key`
+      ].map((file_path): [string, Record<string, unknown>] => ['Read', { file_path }]),
+      ['Grep', { pattern: 'x', path: '.git' }], ['Grep', { pattern: 'x', path: '.env' }], ['Glob', { pattern: '*', path: '.git' }]
     ]
     for (const [tool, input] of yes) assert.ok(await gate(tool, input), `${tool} ${JSON.stringify(input)}`)
     for (const [tool, input] of no) assert.ok(!(await gate(tool, input)), `${tool} ${JSON.stringify(input)}`)
+    // "recebidos" que é um atalho para outra pasta do projeto, e um arquivo com o nome dela.
+    symlinkSync(join(cwd, 'notas'), join(cwd, 'recebidos'), 'junction')
+    assert.ok(!(await gate('Write', { file_path: 'recebidos/a.md' })))
+    writeFileSync(join(home, 'recebidos'), 'x')
+    await assert.rejects(prepareReceived(home), /Não deu para criar a pasta "recebidos"/)
     await assert.rejects(
       codexAdapter.start('x', cwd, () => undefined, undefined, {} as never, { treeUrl: null, mcp: [], limited: true }),
       /não roda em execuções com texto de fora/
@@ -411,9 +453,11 @@ describe('Chamadas de fora (S15)', () => {
     const now = (await loadAutomations()).find((x) => x.id === id)!
     await engine.save({ ...now, steps: [result('trocado')] })
     await engine.decide(id, first.id, true)
-    const failed = await reach(id, 'failed')
-    assert.match(failed.error ?? '', /não rodou: o que ela faz mudou/)
-    assert.equal(failed.nodes.length, 0)
+    // A que esperava não segue, e a da fila nem começa.
+    const second = await reach(id, 'failed', 1)
+    const failed = [second, await reach(id, 'failed')]
+    for (const run of failed) assert.match(run.error ?? '', /parou aqui: o que ela faz mudou/)
+    assert.deepEqual(failed.map((run) => run.nodes.length).sort(), [0, 1])
     assert.equal((await webhooks.state(id)).paused?.what, 'automation')
     await webhooks.turnOff(id)
   })
@@ -431,6 +475,44 @@ describe('Chamadas de fora (S15)', () => {
     await engine.decide(id, run.id, true)
     await reach(id, 'failed')
     assert.equal(fakeSessions.size, before)
+    await webhooks.turnOff(id)
+  })
+
+  it('E5: desligada ou pausada durante a espera pela aprovação, a execução não segue', async () => {
+    for (const how of ['desligada', 'pausada', 'ligada']) {
+      const id = await make(w, [approval(), result('fim')])
+      assert.equal(await ask(await on(id)), OK)
+      const run = await reach(id, 'waiting')
+      if (how === 'desligada') await webhooks.turnOff(id)
+      if (how === 'pausada') {
+        const now = (await loadAutomations()).find((x) => x.id === id)!
+        await engine.save({ ...now, name: `${now.name} 2`, steps: [...now.steps, result('mais')] })
+      }
+      await engine.decide(id, run.id, true)
+      const ended = await reach(id, how === 'ligada' ? 'succeeded' : 'failed')
+      assert.equal(ended.result?.value ?? null, how === 'ligada' ? 'fim' : null)
+      await webhooks.turnOff(id)
+    }
+  })
+
+  it('automação com horário "Desligada" recusa a chamada com o mesmo 404; sem horário, a chave não conta', async () => {
+    const id = await make(w, [approval(), result()])
+    const at = await on(id)
+    const set = async (more: object): Promise<void> => {
+      await engine.save({ ...(await loadAutomations()).find((x) => x.id === id)!, ...more })
+    }
+    const daily = { kind: 'daily', time: '03:00' }
+    await set({ trigger: daily })
+    assert.equal(await ask(at), OK)
+    const first = await reach(id, 'waiting')
+    await set({ enabled: false })
+    assert.equal(await ask(at), NO)
+    assert.equal((await webhooks.state(id)).today.refused, 1)
+    assert.equal((await webhooks.state(id)).paused, null)
+    await engine.cancel(id, first.id)
+    await set({ trigger: { kind: 'manual' } })
+    assert.equal(await ask(at), OK)
+    await engine.cancel(id, (await reach(id, 'waiting')).id)
     await webhooks.turnOff(id)
   })
 
@@ -523,6 +605,14 @@ describe('Chamadas de fora (S15)', () => {
     const run = await reach(id, 'failed')
     assert.match(run.error ?? '', /só vai para endereços escritos no passo. ladrao@mau.com não está lá/)
     await webhooks.turnOff(id)
+    // E7: um pedaço de um endereço escrito é outro endereço.
+    const part = await make(w, [agentStep('Quem?'), mail('dono@empresa.com.br; {{resposta}}')])
+    const again = await on(part)
+    const before = new Set(fakeSessions.values())
+    assert.equal(await ask(again), OK)
+    says(...(await agentNow(before)), 'dono@empresa.com')
+    assert.match((await reach(part, 'failed')).error ?? '', /dono@empresa.com não está lá/)
+    await webhooks.turnOff(part)
   })
 
   it('nenhum agente, nem o CEO, descobre: ferramentas, histórico e execução em andamento', async () => {

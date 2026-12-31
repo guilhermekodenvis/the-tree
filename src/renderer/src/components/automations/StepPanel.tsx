@@ -192,7 +192,12 @@ export function TriggerPanel({
         </>
       )}
 
-      <Webhook key={automation.id} automationId={automation.id} name={automation.name} />
+      <Webhook
+        key={automation.id}
+        automationId={automation.id}
+        name={automation.name}
+        enabled={automation.enabled || automation.trigger.kind === 'manual'}
+      />
 
       <WebSites automationId={automation.id} stamp={stamp} hasAgent={hasAgent(automation.steps)} />
 

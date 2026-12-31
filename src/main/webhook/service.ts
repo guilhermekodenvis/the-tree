@@ -158,6 +158,8 @@ export class Webhooks {
       }
       // Daqui em diante quem chama tem a chave: o que for recusado é contado.
       if (hook.paused || this.full(hook)) return this.refused(hook)
+      // "Desligada" vale para tudo o que a roda sozinha, e não só para o horário.
+      if (!(await this.enabled(hook.automationId))) return this.refused(hook)
       return (text) => this.inTurn(() => this.take(hook, text))
     }
   }
@@ -185,7 +187,7 @@ export class Webhooks {
     // O dono pode ter desligado, ou a hora enchido, enquanto o texto chegava.
     if (!hook.on || this.full(hook)) return no()
     await this.check(hook)
-    if (hook.paused || !hook.seal) return no()
+    if (hook.paused || !hook.seal || !(await this.enabled(hook.automationId))) return no()
     const run = await this.hooks.engine
       .runFromOutside(hook.automationId, clean(raw).trim(), hook.seal.content.print)
       .catch(() => null)
@@ -195,6 +197,12 @@ export class Webhooks {
     await save()
     this.hooks.changed()
     return true
+  }
+
+  private async enabled(id: string): Promise<boolean> {
+    const found = (await loadAutomations()).find((a) => a.id === id)
+    // Sem horário a chave não aparece na tela, e o dono não teria como ligar.
+    return found !== undefined && (found.enabled || found.trigger.kind === 'manual')
   }
 
   /** Recusas podem ser muitas: gravam juntas. */
@@ -249,10 +257,10 @@ export class Webhooks {
     if (hooks.filter((h) => h.on).length !== before) await this.sync()
   }
 
-  /** Na hora de começar a rodar: o conteúdo ainda é o que o dono autorizou, e não foi desligado. */
+  /** Ao começar e ao seguir depois de uma aprovação: é o que o dono autorizou, e não foi desligado. */
   async mayStart(run: AutomationRun): Promise<boolean> {
     const hook = (await load()).hooks.find((h) => h.automationId === run.automationId)
-    if (!hook) return false
+    if (!hook || !(await this.enabled(run.automationId))) return false
     await this.check(hook)
     return hook.on && !hook.paused && !isOff(keyOf(hook.automationId)) && hook.seal?.content.print === run.outside
   }

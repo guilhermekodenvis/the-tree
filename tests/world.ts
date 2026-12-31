@@ -33,8 +33,8 @@ export const toolNames = TOOLS.map((t) => t.name)
 type Card = Extract<ChatItem, { kind: 'permission' }>
 
 /** Espera algo que o app faz em seguida, sem dormir um tempo fixo. */
-export async function until<T>(what: string, read: () => T | Promise<T>): Promise<NonNullable<T>> {
-  for (let tries = 0; tries < 400; tries++) {
+export async function until<T>(what: string, read: () => T | Promise<T>, ms = 2000): Promise<NonNullable<T>> {
+  for (let tries = 0; tries < ms / 5; tries++) {
     const value = await read()
     if (value) return value
     await new Promise((resolve) => setTimeout(resolve, 5))
@@ -108,7 +108,8 @@ export async function world(): Promise<World> {
       fake: { emit: () => undefined, received: [], responded: [], interrupted: 0 },
       items,
       cards,
-      card: () => until(`o cartão em ${name}`, async () => (await cards())[0]),
+      // Com folga: alguns cartões só vêm depois de o Chrome responder, e a bateria enche o computador.
+      card: () => until(`o cartão em ${name}`, async () => (await cards())[0], 10_000),
       notes: async () => (await items()).flatMap((i) => (i.kind === 'note' ? [i.text] : [])),
       call: (tool, args = {}, signal) => runTool(tool, args, agent.caller, signal),
       async asks(tool, args, allow) {

@@ -311,7 +311,7 @@ function told(off: Off, value: unknown): { what: string; effect: string } {
     case 'instructions':
       return { what: `As instruções de ${name} mudaram.`, effect: kept ? 'Valem as instruções de antes' : `${name} não recebe mensagens até você conferir` }
     case 'skills':
-      return { what: `As skills fixas de ${name} mudaram.`, effect: kept ? 'Valem as skills de antes' : `${name} não recebe mensagens até você conferir` }
+      return { what: `A lista de skills fixas de ${name} mudou.`, effect: kept ? 'Valem as skills de antes' : `${name} não recebe mensagens até você conferir` }
     case 'skill':
       return { what: `A skill "${name}" mudou de lugar.`, effect: 'Os agentes não usam' }
     case 'automation':
