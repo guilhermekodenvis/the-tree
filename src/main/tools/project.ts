@@ -60,6 +60,7 @@ import { clean, oneLine, quoted, visible } from '../agents/text'
 import { askTurns, countTurn, turnsOver, TURNS } from '../agents/exchange'
 import type { AutomationEngine } from '../automations/engine'
 import { cleanText } from '../automations/guidance'
+import * as boards from '../boards/store'
 import * as projects from '../projects/store'
 import * as projectSettings from '../projects/settings'
 import * as skills from '../skills/store'
@@ -1083,6 +1084,108 @@ async function authorizeAutomation(
     throw new Error('Esta ferramenta está bloqueada neste projeto.')
   }
   return true
+}
+
+/**
+ * As automações que um card nesta coluna faz rodar: a dela e as das colunas para onde ele segue
+ * sozinho (regra de fim e passo "Mover card"). Sem isso, uma coluna inofensiva levaria a outra.
+ */
+async function firedBy(projectId: string, columnId: string): Promise<Automation[]> {
+  const [{ columns }, all] = [await boards.get(projectId), await need().engine.list(projectId, false)]
+  const [seen, fired] = [new Set<string>(), new Map<string, Automation>()]
+  const next = [columnId]
+  for (let id = next.pop(); id !== undefined; id = next.pop()) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    const rules = boards.rulesOf(projectId, columns.find((c) => c.id === id))
+    // Coluna ligada a um agente tem o cartão dela (S23), e uma automação nunca o aciona.
+    if (!rules?.onEnter || rules.agent) continue
+    const automation = all.find((s) => s.automation.id === rules.onEnter)?.automation
+    if (!automation) continue
+    fired.set(automation.id, automation)
+    const follow = [rules.onSuccess, rules.onFailure]
+    walk(automation.steps, (step) => void (step.kind === 'moveCard' && follow.push(step.columnId)))
+    next.push(...follow.filter((to): to is string => Boolean(to)))
+  }
+  return [...fired.values()]
+}
+
+/**
+ * Regra S30: criar ou mover um card para uma coluna que roda automação é outro jeito de a rodar, com
+ * o texto do card como pedido. Quem não é o CEO passa pelo mesmo cartão de automation_run. Lança se
+ * o dono negar: o card não entra. `card`: null = vai ser criado, com o texto de `text`.
+ */
+export async function authorizeCard(
+  caller: Caller,
+  columnId: string,
+  cardId: string | null,
+  text: { title: string; description: string },
+  signal: AbortSignal
+): Promise<void> {
+  const { projectId } = caller
+  const read = async () => {
+    const board = await boards.get(projectId)
+    const card = board.cards.find((c) => c.id === cardId)
+    if (cardId !== null && !card) throw new Error('Este card não existe mais.')
+    const { title, description } = card ?? text
+    const automations = (await firedBy(projectId, columnId)).filter(needsOwner)
+    const parts = await Promise.all(
+      automations.map(async (a) => `Automação "${shortName(a)}"\n${await describeForOwner(projectId, a)}`)
+    )
+    return { title, description, column: board.columns.find((c) => c.id === columnId)?.name ?? '', automations, parts }
+  }
+  const shown = await read()
+  if (shown.automations.length === 0) return
+  const { agents } = need()
+  const id = agents.conversationOfSession(caller.owner)
+  const self = (await agents.list(projectId)).find((c) => c.id === id)
+  if (!self) {
+    throw new Error(
+      'Em automações, um agente não põe card em coluna que roda automação com passo de agente, com código ou com e-mail. Nada mudou. O dono pode usar o passo "Mover card" ou a regra da coluna.'
+    )
+  }
+  if (self.ceo) return
+  const cardName = visible(clip(oneLine(shown.title), 80))
+  const names = shown.automations.map(shortName).join(', ')
+  await askOwner(
+    caller,
+    `${self.name} quer ${cardId === null ? 'criar' : 'mover'} o card "${cardName}" ${cardId === null ? 'em' : 'para'} "${visible(oneLine(shown.column))}", que roda a automação ${names}`,
+    [
+      `Título do card:\n${quoted(visible(shown.title))}`,
+      `Descrição do card:\n${shown.description ? quoted(visible(shown.description)) : '(vazia)'}`,
+      ...shown.parts
+    ].join('\n\n'),
+    signal
+  )
+  const now = await read()
+  const same = (r: typeof now): string =>
+    JSON.stringify([r.title, r.description, r.column, r.parts, r.automations.map(contentOf)])
+  if (same(now) !== same(shown)) {
+    throw new Error('O card, a coluna ou a automação mudou enquanto o dono decidia. Nada foi feito. Peça de novo.')
+  }
+  if (!(await projectSettings.allows(projectId, 'board'))) {
+    throw new Error('Esta ferramenta está bloqueada neste projeto.')
+  }
+}
+
+/**
+ * O outro lado da S30: com o card na fila, ou ainda a caminho de outra coluna que roda automação,
+ * trocar o texto dele seria trocar o pedido que o dono leu.
+ */
+export async function refuseCardEdit(caller: Caller, cardId: unknown): Promise<void> {
+  const { projectId, owner } = caller
+  const run = (await boards.get(projectId)).cards.find((c) => c.id === cardId)?.run
+  if (!run || !['queued', 'running', 'waiting'].includes(run.status)) return
+  const { agents } = need()
+  const id = agents.conversationOfSession(owner)
+  const self = (await agents.list(projectId)).find((c) => c.id === id)
+  if (!self || self.ceo) return
+  const ahead = (await firedBy(projectId, run.columnId)).filter(
+    (a) => run.status === 'queued' || a.id !== run.automationId
+  )
+  if (ahead.some(needsOwner)) {
+    throw new Error('Uma automação ainda vai ler este card. Espere ela terminar para mudar o texto.')
+  }
 }
 
 /** O dono decidiu sobre o que leu no cartão: se a automação mudou nesse meio tempo, não vale. */

@@ -3,9 +3,10 @@
 // como qualquer movimento seu, e contam no limite de movimentos automáticos.
 //
 // Nesta versão os agentes não excluem cards nem colunas (decisão do dono).
-import type { Board } from '../../shared/board'
-import type { CardActor } from '../../shared/board'
+// Coluna que roda automação com agente, código ou e-mail pede o dono antes (S30).
+import type { Board, CardActor } from '../../shared/board'
 import * as store from '../boards/store'
+import { authorizeCard, refuseCardEdit } from './project'
 import type { Caller, Content, ToolDef } from './server'
 
 /** O que as ferramentas precisam das regras do quadro (ligado em ipc.ts). */
@@ -91,7 +92,7 @@ export const BOARD_TOOLS: ToolDef[] = [
     connector: 'board',
     name: 'card_create',
     description:
-      'Cria um card no quadro de atividades do projeto. Coluna pelo nome ou id (padrão: a primeira). Se a coluna tiver regra, ela dispara como se você tivesse criado o card. Se ela entregar a outro agente, o dono pode ter de autorizar, e a resposta só vem depois.',
+      'Cria um card no quadro de atividades do projeto. Coluna pelo nome ou id (padrão: a primeira). Se a coluna tiver regra, ela dispara como se você tivesse criado o card. Se ela entregar a outro agente ou rodar uma automação, o dono pode ter de autorizar, e a resposta só vem depois.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -104,10 +105,12 @@ export const BOARD_TOOLS: ToolDef[] = [
     waits: true,
     async run(args, caller, signal) {
       const board = await store.get(caller.projectId)
-      const columnId = args.column === undefined ? undefined : findColumn(board, args.column)
+      const columnId = args.column === undefined ? board.columns[0].id : findColumn(board, args.column)
+      const text = store.cardText(args)
+      await authorizeCard(caller, columnId, null, text, signal)
       const { card } = await need().addCard(
         caller.projectId,
-        { columnId, title: args.title, description: args.description },
+        { columnId, ...text },
         agent(caller)
       )
       const mover = { owner: caller.owner, signal, created: true }
@@ -132,6 +135,7 @@ export const BOARD_TOOLS: ToolDef[] = [
       if (args.title === undefined && args.description === undefined) {
         throw new Error('Informe "title" e/ou "description".')
       }
+      await refuseCardEdit(caller, args.card_id)
       await store.updateCard(
         caller.projectId,
         args.card_id,
@@ -145,7 +149,7 @@ export const BOARD_TOOLS: ToolDef[] = [
     connector: 'board',
     name: 'card_move',
     description:
-      'Move um card para outra coluna do quadro (pelo nome ou id da coluna); ele vai para o fim dela. As regras da coluna de destino disparam como num movimento feito pelo usuário. Se ela entregar a outro agente, o dono pode ter de autorizar, e a resposta só vem depois.',
+      'Move um card para outra coluna do quadro (pelo nome ou id da coluna); ele vai para o fim dela. As regras da coluna de destino disparam como num movimento feito pelo usuário. Se ela entregar a outro agente ou rodar uma automação, o dono pode ter de autorizar, e a resposta só vem depois.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -158,6 +162,8 @@ export const BOARD_TOOLS: ToolDef[] = [
     async run(args, caller, signal) {
       const board = await store.get(caller.projectId)
       const columnId = findColumn(board, args.column)
+      const card = board.cards.find((c) => c.id === args.card_id)
+      if (card && card.columnId !== columnId) await authorizeCard(caller, columnId, card.id, card, signal)
       const result = await need().moveCard(
         caller.projectId,
         args.card_id,

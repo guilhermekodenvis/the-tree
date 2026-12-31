@@ -317,14 +317,18 @@ export async function removeColumn(
 // ---- Cards ------------------------------------------------------------------------
 
 /** Cria um card no fim da coluna (sem coluna: a primeira). */
+/** O texto de um card novo, como vai ser guardado. */
+export const cardText = (input: { title?: unknown; description?: unknown }): { title: string; description: string } => ({
+  title: cleanText(input.title, MAX_TITLE, 'O título do card'),
+  description: typeof input.description === 'string' ? input.description.slice(0, MAX_DESCRIPTION) : ''
+})
+
 export async function addCard(
   projectId: string,
   input: { columnId?: unknown; title: unknown; description?: unknown },
   by: CardActor
 ): Promise<{ board: Board; card: BoardCard }> {
-  const title = cleanText(input.title, MAX_TITLE, 'O título do card')
-  const description =
-    typeof input.description === 'string' ? input.description.slice(0, MAX_DESCRIPTION) : ''
+  const { title, description } = cardText(input)
   const { board, value } = await update(projectId, by, (board) => {
     const column =
       input.columnId === undefined || input.columnId === null

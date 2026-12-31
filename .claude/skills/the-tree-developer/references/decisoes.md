@@ -165,7 +165,9 @@ comandos sozinho.
 | S16 | Orientação e motivo são dados: entram citados no pedido, nunca como código nem destinatário | Podem vir de outro agente, e o agente da automação roda com bypass |
 | S14 | Automação com passo de e-mail, criada, mudada ou rodada por quem não é o CEO, pede o cartão, com Para, Assunto e Texto | O e-mail sai da conta do dono |
 
-Onde está cada uma: S1 a S5, S7, S8 e S12 a S14 nesta seção, S15 em "Chamadas de fora", S16 em "Automações" (S5 também em "Agentes cuidando do projeto", S1 em "Anexos no chat"); S6 em
+| S30 | Agente que não é o CEO pede o cartão de `automation_run` para criar ou mover card para coluna cuja automação precisa do dono; negado, o card não entra | O card era um jeito de rodar a automação, com o texto do agente, sem o dono ver |
+
+Onde está cada uma: S1 a S5, S7, S8, S12 a S14 e S30 nesta seção, S15 em "Chamadas de fora", S16 em "Automações" (S5 também em "Agentes cuidando do projeto", S1 em "Anexos no chat"); S6 em
 "Medidor de uso"; S9 em "O resumo como painel"; S10 em "Quanto tempo a resposta vai levar"; S11 em "MCPs
 cadastrados".
 
@@ -379,6 +381,15 @@ cadastrados".
   - Só na memória. Acaba se o dono escrever a um dos dois, mudar um deles (por ele ou por agente), trocar o CEO,
     entregar a um deles um card só com texto dele, cancelar na linha acima da caixa, usar "Parar todos" ou fechar o app. Envio que falha não gasta.
   - O gasto é contado sem espera, antes de entregar: envios no mesmo instante não passam das 4. Nenhuma ferramenta liga.
+
+- **Card que dispara automação (S30, v1.8, `authorizeCard` em `tools/project.ts`)**: muda o que a 0.1.7 aceitava (M6). O
+  cartão traz o texto do card e a automação inteira; o bypass não o aprova. O sim vale para o que o dono leu: card,
+  coluna ou automação que mudou nesse meio tempo, nada feito.
+  - Olha também **para onde o card segue sozinho** (regra de fim e passo "Mover card"): sem isso, uma coluna inofensiva
+    levaria a outra que não é.
+  - Depois do sim, `card_update` de quem não é o CEO é recusado enquanto uma automação ainda vai ler o card.
+  - Agente **dentro de automação** não tem a quem pedir: é recusado, como em `automation_run`. O passo "Mover card" e as
+    regras de coluna, que o dono montou, continuam livres.
 
 ## Integridade: o que dá poder é assinado (S21, v1.8)
 
